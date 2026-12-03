@@ -8,6 +8,7 @@ import { GoogleGenAI, Type } from '@google/genai';
 import type { Request, Response } from 'express';
 import { createBrandDb, VALID_QUEUE_STATUSES } from './server/db.ts';
 import {
+  closeSharedBrowser,
   detectRenderCapabilities,
   renderCarouselToJpegs,
   renderReelsToMp4,
@@ -375,7 +376,9 @@ async function startServer() {
   const handleShutdown = () => {
     telegramBridge.stop();
     db.close();
-    process.exit(0);
+    void closeSharedBrowser().finally(() => {
+      process.exit(0);
+    });
   };
   process.once('SIGINT', handleShutdown);
   process.once('SIGTERM', handleShutdown);

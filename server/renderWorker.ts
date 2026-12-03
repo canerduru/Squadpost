@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { chromium } from 'playwright-core';
+import { chromium, type Browser } from 'playwright-core';
 import type { BrandProfile, ContentPack, ReelsScene } from '../src/types/content.ts';
 import {
   buildWorkerRenderPayload,
@@ -96,9 +96,18 @@ export function buildReelSceneHtml(params: {
   captionPosition: 'bottom' | 'center';
   elapsedLabel: string;
   screenImageDataUri?: string;
+  transparentOverlay?: boolean;
 }): string {
-  const { scene, sceneIndex, totalScenes, brand, captionPosition, elapsedLabel, screenImageDataUri } =
-    params;
+  const {
+    scene,
+    sceneIndex,
+    totalScenes,
+    brand,
+    captionPosition,
+    elapsedLabel,
+    screenImageDataUri,
+    transparentOverlay = false,
+  } = params;
   const safeAccent = safeColorInputValue(brand.visualKit.accentColor || brand.accentColor, '#111111');
   const headingFontCss =
     brand.visualKit.fontStyle === 'editorial'
@@ -107,8 +116,9 @@ export function buildReelSceneHtml(params: {
         ? "'JetBrains Mono', ui-monospace, monospace"
         : "'Plus Jakarta Sans', 'DM Sans', sans-serif";
 
-  const backgroundCss =
-    scene.type === 'ai_broll_hook'
+  const backgroundCss = transparentOverlay
+    ? 'linear-gradient(180deg, rgba(0,0,0,0.62) 0%, rgba(0,0,0,0.08) 28%, rgba(0,0,0,0.12) 62%, rgba(0,0,0,0.78) 100%)'
+    : scene.type === 'ai_broll_hook'
       ? `linear-gradient(160deg, #18181B 0%, #27272A 52%, ${safeAccent}55 100%)`
       : scene.type === 'screen_demo'
         ? 'linear-gradient(180deg, #111111 0%, #1C1917 100%)'
@@ -137,7 +147,7 @@ export function buildReelSceneHtml(params: {
       width: 1080px;
       height: 1920px;
       overflow: hidden;
-      background: #111111;
+      background: ${transparentOverlay ? 'transparent' : '#111111'};
       color: #FFFFFF;
       font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
       -webkit-font-smoothing: antialiased;
@@ -251,7 +261,32 @@ export function buildReelSceneHtml(params: {
 </html>`;
 }
 
-async function launchBrowser() {
+const BROWSER_IDLE_TIMEOUT_MS = 120_000;
+let sharedBrowser: Browser | null = null;
+let sharedBrowserPromise: Promise<Browser> | null = null;
+let browserIdleTimer: ReturnType<typeof setTimeout> | null = null;
+let activeBrowserUsers = 0;
+
+function clearBrowserIdleTimer(): void {
+  if (browserIdleTimer !== null) {
+    clearTimeout(browserIdleTimer);
+    browserIdleTimer = null;
+  }
+}
+
+function scheduleBrowserIdleClose(): void {
+  clearBrowserIdleTimer();
+  if (activeBrowserUsers > 0 || !sharedBrowser) return;
+  browserIdleTimer = setTimeout(() => {
+    browserIdleTimer = null;
+    if (activeBrowserUsers === 0) {
+      void closeSharedBrowser();
+    }
+  }, BROWSER_IDLE_TIMEOUT_MS);
+  browserIdleTimer.unref?.();
+}
+
+async function launchBrowser(): Promise<Browser> {
   const executablePath = resolveChromeExecutable();
   if (!executablePath) {
     throw new Error(
@@ -263,6 +298,56 @@ async function launchBrowser() {
     headless: true,
     args: ['--no-sandbox', '--disable-gpu', '--font-render-hinting=none'],
   });
+}
+
+async function acquireSharedBrowser(): Promise<Browser> {
+  clearBrowserIdleTimer();
+  if (sharedBrowser && sharedBrowser.isConnected()) {
+    return sharedBrowser;
+  }
+  if (!sharedBrowserPromise) {
+    sharedBrowserPromise = launchBrowser()
+      .then((browser) => {
+        sharedBrowser = browser;
+        browser.once('disconnected', () => {
+          if (sharedBrowser === browser) {
+            sharedBrowser = null;
+          }
+        });
+        return browser;
+      })
+      .finally(() => {
+        sharedBrowserPromise = null;
+      });
+  }
+  return sharedBrowserPromise;
+}
+
+export async function closeSharedBrowser(): Promise<void> {
+  clearBrowserIdleTimer();
+  const pending = sharedBrowserPromise;
+  const current = sharedBrowser;
+  sharedBrowser = null;
+  sharedBrowserPromise = null;
+  try {
+    const resolved = current ?? (pending ? await pending.catch(() => null) : null);
+    if (resolved && resolved.isConnected()) {
+      await resolved.close();
+    }
+  } catch {
+    // Ignore close errors during shutdown
+  }
+}
+
+async function withSharedBrowser<T>(fn: (browser: Browser) => Promise<T>): Promise<T> {
+  activeBrowserUsers += 1;
+  try {
+    const browser = await acquireSharedBrowser();
+    return await fn(browser);
+  } finally {
+    activeBrowserUsers = Math.max(0, activeBrowserUsers - 1);
+    scheduleBrowserIdleClose();
+  }
 }
 
 async function waitForPageFonts(page: { evaluate: (fn: () => Promise<void>) => Promise<void> }) {
@@ -297,56 +382,57 @@ export async function renderCarouselToJpegs(
   fs.mkdirSync(absOutputDir, { recursive: true });
 
   const stepPrefix = brand.outputLanguage === 'TR' ? 'ADIM' : 'STEP';
-  const browser = await launchBrowser();
 
-  try {
+  return withSharedBrowser(async (browser) => {
     const page = await browser.newPage({
       viewport: { width: job.viewport.width, height: job.viewport.height },
       deviceScaleFactor: 1,
     });
 
-    const files: string[] = [];
-    const publicUrls: string[] = [];
+    try {
+      const files: string[] = [];
+      const publicUrls: string[] = [];
 
-    for (let idx = 0; idx < job.slides.length; idx++) {
-      const slide = job.slides[idx];
-      const html = buildSlidePlaywrightHtml({
-        slide,
-        index: idx,
-        totalSlides: job.slides.length,
-        brand,
-        stepPrefix,
-      });
+      for (let idx = 0; idx < job.slides.length; idx++) {
+        const slide = job.slides[idx];
+        const html = buildSlidePlaywrightHtml({
+          slide,
+          index: idx,
+          totalSlides: job.slides.length,
+          brand,
+          stepPrefix,
+        });
 
-      await page.setContent(html, { waitUntil: 'domcontentloaded' });
-      await waitForPageFonts(page);
+        await page.setContent(html, { waitUntil: 'domcontentloaded' });
+        await waitForPageFonts(page);
 
-      const fileName = `slide-${String(idx + 1).padStart(2, '0')}.jpg`;
-      const absFilePath = path.join(absOutputDir, fileName);
-      await page.screenshot({
-        path: absFilePath,
-        type: 'jpeg',
-        quality: 92,
-      });
+        const fileName = `slide-${String(idx + 1).padStart(2, '0')}.jpg`;
+        const absFilePath = path.join(absOutputDir, fileName);
+        await page.screenshot({
+          path: absFilePath,
+          type: 'jpeg',
+          quality: 92,
+        });
 
-      const relFilePath = path.join(job.outputDir, fileName);
-      files.push(relFilePath);
-      publicUrls.push(toPosixPublicUrl(relFilePath));
+        const relFilePath = path.join(job.outputDir, fileName);
+        files.push(relFilePath);
+        publicUrls.push(toPosixPublicUrl(relFilePath));
+      }
+
+      return {
+        status: 'completed',
+        packId: pack.id,
+        outputDir: job.outputDir,
+        files,
+        publicUrls,
+        slideCount: files.length,
+        renderedAt: new Date().toISOString(),
+        durationMs: Date.now() - startedAt,
+      };
+    } finally {
+      await page.close();
     }
-
-    return {
-      status: 'completed',
-      packId: pack.id,
-      outputDir: job.outputDir,
-      files,
-      publicUrls,
-      slideCount: files.length,
-      renderedAt: new Date().toISOString(),
-      durationMs: Date.now() - startedAt,
-    };
-  } finally {
-    await browser.close();
-  }
+  });
 }
 
 const FAL_REQUEST_TIMEOUT_MS = 120_000;
@@ -433,6 +519,78 @@ function extractMediaUrl(payload: Record<string, unknown>, keys: string[]): stri
   return null;
 }
 
+export function parseFfmpegDurationSec(stderr: string): number | null {
+  const match = stderr.match(/Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/);
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  const seconds = Number(match[3]);
+  const total = hours * 3600 + minutes * 60 + seconds;
+  return Number.isFinite(total) && total > 0 ? Number(total.toFixed(2)) : null;
+}
+
+export async function probeMediaDurationSec(
+  ffmpegBin: string,
+  mediaPath: string,
+): Promise<number | null> {
+  try {
+    const { stderr } = await execFileAsync(ffmpegBin, ['-hide_banner', '-i', mediaPath]);
+    return parseFfmpegDurationSec(stderr || '');
+  } catch (err) {
+    const stderr =
+      err && typeof err === 'object' && 'stderr' in err
+        ? String((err as { stderr?: unknown }).stderr ?? '')
+        : '';
+    return parseFfmpegDurationSec(stderr);
+  }
+}
+
+export function scaleSceneDurationsToAudio(
+  baseDurations: number[],
+  actualAudioSec: number,
+  tailPadSec = 0.15,
+): number[] {
+  if (baseDurations.length === 0 || !Number.isFinite(actualAudioSec) || actualAudioSec <= 0.3) {
+    return baseDurations;
+  }
+  const baseSum = baseDurations.reduce((sum, d) => sum + Math.max(0.5, d), 0);
+  if (baseSum <= 0) return baseDurations;
+
+  const targetTotal = Number((actualAudioSec + Math.max(0, tailPadSec)).toFixed(2));
+  const ratio = targetTotal / baseSum;
+  const scaled = baseDurations.map((d) =>
+    Number(Math.max(0.8, Math.max(0.5, d) * ratio).toFixed(2)),
+  );
+
+  // Absorb rounding drift on the last scene so total segment length matches targetTotal closely
+  const currentSum = scaled.reduce((sum, d) => sum + d, 0);
+  const delta = Number((targetTotal - currentSum).toFixed(2));
+  const lastIdx = scaled.length - 1;
+  if (scaled[lastIdx] + delta >= 0.8) {
+    scaled[lastIdx] = Number((scaled[lastIdx] + delta).toFixed(2));
+  }
+
+  return scaled;
+}
+
+const SEGMENT_H264_ARGS = [
+  '-c:v',
+  'libx264',
+  '-preset',
+  'veryfast',
+  '-profile:v',
+  'high',
+  '-level',
+  '4.1',
+  '-pix_fmt',
+  'yuv420p',
+  '-r',
+  '30',
+  '-video_track_timescale',
+  '30000',
+  '-an',
+] as const;
+
 export async function renderReelsToMp4(
   pack: ContentPack,
   brand: BrandProfile,
@@ -466,17 +624,14 @@ export async function renderReelsToMp4(
   fs.mkdirSync(assetsDir, { recursive: true });
 
   const timing = calculateReelsTiming(job.scenes);
-  const sceneDurations = job.scenes.map((scene, idx) => {
+  const baseSceneDurations = job.scenes.map((scene, idx) => {
     const est = timing.sceneDurations[idx];
     if (Number.isFinite(est) && est >= 1.5) return Number(est.toFixed(2));
     const explicit = scene.endSec - scene.startSec;
     return Number(Math.max(2, explicit > 0 ? explicit : 4).toFixed(2));
   });
-  const totalDurationSec = Number(
-    sceneDurations.reduce((sum, d) => sum + d, 0).toFixed(2),
-  );
 
-  // 1. Optional fal.ai TTS + B-roll generation (only when FAL_KEY is configured)
+  // 1. Optional fal.ai TTS + B-roll generation in parallel (only when FAL_KEY is configured)
   //    Uses content-hash caching in renders/.cache so re-rendering after copy/layout tweaks costs $0.
   const falKey = (options?.falKey ?? process.env.FAL_KEY ?? '').trim();
   const fetchImpl = options?.fetchImpl ?? fetch;
@@ -489,8 +644,8 @@ export async function renderReelsToMp4(
 
   if (shouldUseFal && falKey) {
     fs.mkdirSync(falCacheDir, { recursive: true });
-    for (const task of job.falTasks) {
-      try {
+    const settled = await Promise.allSettled(
+      job.falTasks.map(async (task) => {
         const isTts = task.sceneNumber === 0;
         const cacheKey = buildFalCacheKey(task.endpoint, task.input);
         const cachePath = path.join(
@@ -504,151 +659,180 @@ export async function renderReelsToMp4(
         const hasValidCache = fs.existsSync(cachePath) && fs.statSync(cachePath).size > 0;
         if (hasValidCache) {
           fs.copyFileSync(cachePath, dest);
-          if (isTts) {
-            ttsAudioPath = dest;
-          } else {
-            brollClipMap.set(task.sceneNumber, dest);
-          }
-          falUsed = true;
-          continue;
+          return { isTts, sceneNumber: task.sceneNumber, dest };
         }
 
-        if (isTts) {
-          const result = await callFalSyncEndpoint(task.endpoint, task.input, falKey, fetchImpl);
-          const audioUrl = extractMediaUrl(result, ['audio', 'audio_url', 'url']);
-          if (audioUrl) {
-            await downloadFile(audioUrl, cachePath, fetchImpl);
-            fs.copyFileSync(cachePath, dest);
-            ttsAudioPath = dest;
-            falUsed = true;
-          }
-        } else {
-          const result = await callFalSyncEndpoint(task.endpoint, task.input, falKey, fetchImpl);
-          const videoUrl = extractMediaUrl(result, ['video', 'video_url', 'url']);
-          if (videoUrl) {
-            await downloadFile(videoUrl, cachePath, fetchImpl);
-            fs.copyFileSync(cachePath, dest);
-            brollClipMap.set(task.sceneNumber, dest);
-            falUsed = true;
-          }
+        const result = await callFalSyncEndpoint(task.endpoint, task.input, falKey, fetchImpl);
+        const mediaUrl = extractMediaUrl(
+          result,
+          isTts ? ['audio', 'audio_url', 'url'] : ['video', 'video_url', 'url'],
+        );
+        if (!mediaUrl) {
+          return null;
         }
-      } catch (err) {
-        falWarnings.push(err instanceof Error ? err.message : 'fal.ai task failed');
+        await downloadFile(mediaUrl, cachePath, fetchImpl);
+        fs.copyFileSync(cachePath, dest);
+        return { isTts, sceneNumber: task.sceneNumber, dest };
+      }),
+    );
+
+    for (const outcome of settled) {
+      if (outcome.status === 'rejected') {
+        falWarnings.push(
+          outcome.reason instanceof Error ? outcome.reason.message : 'fal.ai task failed',
+        );
+      } else if (outcome.value) {
+        falUsed = true;
+        if (outcome.value.isTts) {
+          ttsAudioPath = outcome.value.dest;
+        } else {
+          brollClipMap.set(outcome.value.sceneNumber, outcome.value.dest);
+        }
       }
     }
   } else if (!falKey) {
     falWarnings.push('FAL_KEY not set — rendered local kinetic 1080x1920 preview without AI voiceover/B-roll.');
   }
 
-  // 2. Render each 1080x1920 scene card via Playwright
-  const browser = await launchBrowser();
+  // Sync scene durations to actual spoken TTS length so voiceover is never clipped
+  let sceneDurations = baseSceneDurations;
+  if (ttsAudioPath && fs.existsSync(ttsAudioPath)) {
+    const probedSec = await probeMediaDurationSec(ffmpegBin, ttsAudioPath);
+    if (probedSec) {
+      sceneDurations = scaleSceneDurationsToAudio(baseSceneDurations, probedSec);
+    }
+  }
+  const totalDurationSec = Number(
+    sceneDurations.reduce((sum, d) => sum + d, 0).toFixed(2),
+  );
+
+  // 2. Render each 1080x1920 scene card/overlay via shared Playwright browser
   const segmentFiles: string[] = [];
 
-  try {
+  await withSharedBrowser(async (browser) => {
     const page = await browser.newPage({
       viewport: { width: job.resolution.width, height: job.resolution.height },
       deviceScaleFactor: 1,
     });
 
-    let cursorSec = 0;
-    for (let idx = 0; idx < job.scenes.length; idx++) {
-      const scene = job.scenes[idx];
-      const dur = sceneDurations[idx];
-      const elapsedLabel = `${cursorSec.toFixed(0)}s / ${Math.round(totalDurationSec)}s`;
-      cursorSec += dur;
+    try {
+      let cursorSec = 0;
+      for (let idx = 0; idx < job.scenes.length; idx++) {
+        const scene = job.scenes[idx];
+        const dur = sceneDurations[idx];
+        const elapsedLabel = `${cursorSec.toFixed(0)}s / ${Math.round(totalDurationSec)}s`;
+        cursorSec += dur;
 
-      const brollPath = brollClipMap.get(scene.sceneNumber);
-      const uploadedMediaAbs =
-        scene.type === 'screen_demo' && scene.mediaPath
-          ? path.resolve(rootDir, scene.mediaPath)
-          : null;
-      const hasUploadedVideo =
-        Boolean(uploadedMediaAbs && fs.existsSync(uploadedMediaAbs)) &&
-        /\.(mp4|mov|webm|m4v)$/i.test(uploadedMediaAbs!);
-      const hasUploadedImage =
-        Boolean(uploadedMediaAbs && fs.existsSync(uploadedMediaAbs)) &&
-        /\.(png|jpe?g|webp)$/i.test(uploadedMediaAbs!);
-      const segmentPath = path.join(framesDir, `segment-${String(idx + 1).padStart(2, '0')}.mp4`);
-
-      const videoSourcePath =
-        brollPath && fs.existsSync(brollPath)
-          ? brollPath
-          : hasUploadedVideo
-            ? uploadedMediaAbs!
+        const brollPath = brollClipMap.get(scene.sceneNumber);
+        const uploadedMediaAbs =
+          scene.type === 'screen_demo' && scene.mediaPath
+            ? path.resolve(rootDir, scene.mediaPath)
             : null;
+        const hasUploadedVideo =
+          Boolean(uploadedMediaAbs && fs.existsSync(uploadedMediaAbs)) &&
+          /\.(mp4|mov|webm|m4v)$/i.test(uploadedMediaAbs!);
+        const hasUploadedImage =
+          Boolean(uploadedMediaAbs && fs.existsSync(uploadedMediaAbs)) &&
+          /\.(png|jpe?g|webp)$/i.test(uploadedMediaAbs!);
+        const segmentPath = path.join(framesDir, `segment-${String(idx + 1).padStart(2, '0')}.mp4`);
 
-      if (videoSourcePath) {
-        // Normalize B-roll or uploaded screen demo video to exact 1080x1920 30fps segment duration
-        await execFileAsync(ffmpegBin, [
-          '-y',
-          '-stream_loop',
-          '-1',
-          '-i',
-          videoSourcePath,
-          '-t',
-          String(dur),
-          '-vf',
-          'scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,format=yuv420p',
-          '-c:v',
-          'libx264',
-          '-preset',
-          'veryfast',
-          '-an',
-          segmentPath,
-        ]);
-      } else {
-        let screenImageDataUri: string | undefined;
-        if (hasUploadedImage && uploadedMediaAbs) {
-          const ext = path.extname(uploadedMediaAbs).toLowerCase().replace('.', '');
-          const mime = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
-          const b64 = fs.readFileSync(uploadedMediaAbs).toString('base64');
-          screenImageDataUri = `data:${mime};base64,${b64}`;
+        const videoSourcePath =
+          brollPath && fs.existsSync(brollPath)
+            ? brollPath
+            : hasUploadedVideo
+              ? uploadedMediaAbs!
+              : null;
+
+        if (videoSourcePath) {
+          // Render transparent PNG overlay (progress bars, kinetic card, voiceover captions)
+          // and composite onto the normalized 1080x1920 30fps B-roll or uploaded screen demo video
+          const overlayHtml = buildReelSceneHtml({
+            scene,
+            sceneIndex: idx,
+            totalScenes: job.scenes.length,
+            brand,
+            captionPosition: job.captionPosition,
+            elapsedLabel,
+            transparentOverlay: true,
+          });
+          await page.setContent(overlayHtml, { waitUntil: 'domcontentloaded' });
+          await waitForPageFonts(page);
+
+          const overlayPngPath = path.join(
+            framesDir,
+            `overlay-${String(idx + 1).padStart(2, '0')}.png`,
+          );
+          await page.screenshot({
+            path: overlayPngPath,
+            type: 'png',
+            omitBackground: true,
+          });
+
+          await execFileAsync(ffmpegBin, [
+            '-y',
+            '-stream_loop',
+            '-1',
+            '-i',
+            videoSourcePath,
+            '-i',
+            overlayPngPath,
+            '-t',
+            String(dur),
+            '-filter_complex',
+            '[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,setsar=1[bg];[bg][1:v]overlay=0:0:shortest=0,format=yuv420p[out]',
+            '-map',
+            '[out]',
+            ...SEGMENT_H264_ARGS,
+            segmentPath,
+          ]);
+        } else {
+          let screenImageDataUri: string | undefined;
+          if (hasUploadedImage && uploadedMediaAbs) {
+            const ext = path.extname(uploadedMediaAbs).toLowerCase().replace('.', '');
+            const mime = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
+            const b64 = fs.readFileSync(uploadedMediaAbs).toString('base64');
+            screenImageDataUri = `data:${mime};base64,${b64}`;
+          }
+
+          const html = buildReelSceneHtml({
+            scene,
+            sceneIndex: idx,
+            totalScenes: job.scenes.length,
+            brand,
+            captionPosition: job.captionPosition,
+            elapsedLabel,
+            screenImageDataUri,
+          });
+
+          await page.setContent(html, { waitUntil: 'domcontentloaded' });
+          await waitForPageFonts(page);
+
+          const pngPath = path.join(framesDir, `scene-${String(idx + 1).padStart(2, '0')}.png`);
+          await page.screenshot({ path: pngPath, type: 'png' });
+
+          await execFileAsync(ffmpegBin, [
+            '-y',
+            '-loop',
+            '1',
+            '-i',
+            pngPath,
+            '-t',
+            String(dur),
+            '-vf',
+            'fps=30,setsar=1,format=yuv420p',
+            ...SEGMENT_H264_ARGS,
+            segmentPath,
+          ]);
         }
 
-        const html = buildReelSceneHtml({
-          scene,
-          sceneIndex: idx,
-          totalScenes: job.scenes.length,
-          brand,
-          captionPosition: job.captionPosition,
-          elapsedLabel,
-          screenImageDataUri,
-        });
-
-        await page.setContent(html, { waitUntil: 'domcontentloaded' });
-        await waitForPageFonts(page);
-
-        const pngPath = path.join(framesDir, `scene-${String(idx + 1).padStart(2, '0')}.png`);
-        await page.screenshot({ path: pngPath, type: 'png' });
-
-        await execFileAsync(ffmpegBin, [
-          '-y',
-          '-loop',
-          '1',
-          '-i',
-          pngPath,
-          '-t',
-          String(dur),
-          '-vf',
-          'fps=30,format=yuv420p',
-          '-c:v',
-          'libx264',
-          '-preset',
-          'veryfast',
-          '-tune',
-          'stillimage',
-          '-an',
-          segmentPath,
-        ]);
+        segmentFiles.push(segmentPath);
       }
-
-      segmentFiles.push(segmentPath);
+    } finally {
+      await page.close();
     }
-  } finally {
-    await browser.close();
-  }
+  });
 
-  // 3. Concatenate timed scene segments + attach voiceover audio (or silent AAC track for IG compatibility)
+  // 3. Stream-copy concatenate identical H.264 scene segments (-c:v copy) + attach voiceover audio
   const concatListPath = path.join(framesDir, 'concat.txt');
   const concatManifest = segmentFiles
     .map((filePath) => `file '${filePath.replace(/'/g, "'\\''")}'`)
@@ -658,25 +842,24 @@ export async function renderReelsToMp4(
   const ffmpegArgs: string[] = ['-y', '-f', 'concat', '-safe', '0', '-i', concatListPath];
 
   if (ttsAudioPath && fs.existsSync(ttsAudioPath)) {
-    ffmpegArgs.push('-i', ttsAudioPath);
+    ffmpegArgs.push('-i', ttsAudioPath, '-af', 'apad');
   } else {
     ffmpegArgs.push('-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=44100');
   }
 
   ffmpegArgs.push(
+    '-map',
+    '0:v:0',
+    '-map',
+    '1:a:0',
     '-c:v',
-    'libx264',
-    '-preset',
-    'veryfast',
-    '-pix_fmt',
-    'yuv420p',
-    '-r',
-    '30',
+    'copy',
     '-c:a',
     'aac',
     '-b:a',
     '128k',
-    '-shortest',
+    '-t',
+    String(totalDurationSec),
     '-movflags',
     '+faststart',
     absOutputFile,

@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -8,11 +8,19 @@ import { SEED_BRANDS, SEED_PACKS } from '../src/data/seedData.ts';
 import {
   buildFalCacheKey,
   buildReelSceneHtml,
+  closeSharedBrowser,
   detectRenderCapabilities,
+  parseFfmpegDurationSec,
+  probeMediaDurationSec,
   renderCarouselToJpegs,
   renderReelsToMp4,
   resolveFfmpegBinary,
+  scaleSceneDurationsToAudio,
 } from './renderWorker.ts';
+
+after(async () => {
+  await closeSharedBrowser();
+});
 
 test('detectRenderCapabilities finds local Chrome and FFmpeg binaries', () => {
   const caps = detectRenderCapabilities();
@@ -35,6 +43,29 @@ test('buildReelSceneHtml escapes text and honors captionPosition', () => {
 
   assert.equal(bottomHtml.includes('justify-content: flex-end'), true);
   assert.equal(bottomHtml.includes('Cost &lt;$0.05 &amp; fast'), true);
+
+  const overlayHtml = buildReelSceneHtml({
+    scene,
+    sceneIndex: 0,
+    totalScenes: 4,
+    brand,
+    captionPosition: 'center',
+    elapsedLabel: '0s / 24s',
+    transparentOverlay: true,
+  });
+  assert.equal(overlayHtml.includes('background: transparent'), true);
+});
+
+test('parseFfmpegDurationSec and scaleSceneDurationsToAudio sync scene timings to actual audio', () => {
+  const parsed = parseFfmpegDurationSec('  Duration: 00:00:27.45, start: 0.000000, bitrate: 128 kb/s');
+  assert.equal(parsed, 27.45);
+  assert.equal(parseFfmpegDurationSec('no duration here'), null);
+
+  const scaled = scaleSceneDurationsToAudio([4, 8, 8], 25, 0.15);
+  const sum = Number(scaled.reduce((a, b) => a + b, 0).toFixed(2));
+  assert.equal(scaled.length, 3);
+  assert.equal(sum, 25.15);
+  assert.equal(scaled[1] > scaled[0], true);
 });
 
 test('renderCarouselToJpegs produces 1080x1350 JPEG files via Playwright Chrome', async () => {
@@ -204,6 +235,114 @@ test('renderReelsToMp4 caches fal.ai TTS media by content hash and skips API on 
     assert.equal(second.falUsed, true);
     assert.equal(falApiCalls, 1);
     assert.equal(downloadCalls, 1);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('renderReelsToMp4 composites transparent overlay onto B-roll video and syncs duration to TTS audio', async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'squadpost-broll-overlay-test-'));
+  try {
+    const ffmpegBin = resolveFfmpegBinary();
+    assert.ok(ffmpegBin, 'FFmpeg must be available for test');
+
+    const sampleMp3Path = path.join(tmpRoot, 'tts-4s.mp3');
+    execFileSync(
+      ffmpegBin,
+      ['-y', '-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=mono', '-t', '4', '-q:a', '9', sampleMp3Path],
+      { stdio: 'ignore' },
+    );
+    const sampleMp3Bytes = fs.readFileSync(sampleMp3Path);
+
+    const sampleBrollPath = path.join(tmpRoot, 'broll-2s.mp4');
+    execFileSync(
+      ffmpegBin,
+      [
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=navy:s=360x640:r=30:d=2',
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        sampleBrollPath,
+      ],
+      { stdio: 'ignore' },
+    );
+    const sampleBrollBytes = fs.readFileSync(sampleBrollPath);
+
+    const brand = SEED_BRANDS[0];
+    const pack = {
+      ...SEED_PACKS[0],
+      reels: {
+        ...SEED_PACKS[0].reels!,
+        scenes: [
+          {
+            ...SEED_PACKS[0].reels!.scenes[0],
+            sceneNumber: 1,
+            type: 'ai_broll_hook' as const,
+            visualPrompt: 'Minimal desk morning light 9:16',
+            onScreenText: 'Overlay text must stay visible',
+            voiceover: 'Short spoken hook.',
+          },
+          {
+            ...SEED_PACKS[0].reels!.scenes[1],
+            sceneNumber: 2,
+            type: 'kinetic_typography' as const,
+            visualPrompt: undefined,
+            onScreenText: 'Second scene kinetic card',
+            voiceover: 'Second spoken sentence.',
+          },
+        ],
+      },
+    };
+
+    const mockFetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.includes('elevenlabs')) {
+        return new Response(
+          JSON.stringify({ audio: { url: 'https://cdn.fal.test/tts-4s.mp3' } }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('wan/v3')) {
+        return new Response(
+          JSON.stringify({ video: { url: 'https://cdn.fal.test/broll-2s.mp4' } }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url === 'https://cdn.fal.test/tts-4s.mp3') {
+        return new Response(sampleMp3Bytes, { status: 200 });
+      }
+      if (url === 'https://cdn.fal.test/broll-2s.mp4') {
+        return new Response(sampleBrollBytes, { status: 200 });
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    }) as typeof fetch;
+
+    const result = await renderReelsToMp4(pack, brand, {
+      rootDir: tmpRoot,
+      includeFal: true,
+      falKey: 'fal_test_key',
+      fetchImpl: mockFetch,
+    });
+
+    assert.equal(result.falUsed, true);
+    assert.equal(result.falWarnings.length, 0);
+    // Synced to ~4s TTS audio + 0.15s tail pad
+    assert.equal(result.durationSec >= 3.9 && result.durationSec <= 4.5, true);
+
+    const absMp4 = path.join(tmpRoot, result.outputFile);
+    assert.equal(fs.existsSync(absMp4), true);
+
+    const framesDir = path.join(path.dirname(absMp4), 'frames');
+    assert.equal(fs.existsSync(path.join(framesDir, 'overlay-01.png')), true);
+    assert.equal(fs.existsSync(path.join(framesDir, 'scene-02.png')), true);
+
+    const probedFinal = await probeMediaDurationSec(ffmpegBin, absMp4);
+    assert.ok(probedFinal !== null && Math.abs(probedFinal - result.durationSec) < 0.4);
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
