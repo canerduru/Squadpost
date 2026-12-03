@@ -1,0 +1,187 @@
+export type OutputLanguage = 'EN' | 'TR';
+
+export type BrandProjectType =
+  | 'ai_influencer'
+  | 'founder_ig'
+  | 'x_only'
+  | 'multi_channel'
+  | 'custom';
+
+export type NarratorMode = 'character_speaks' | 'separate_narrator';
+
+export interface BrandStoryPersona {
+  enabled: boolean;
+  characterName: string;
+  characterRole: string;
+  storyWorld: string;
+  visualIdentityPrompt: string;
+  referenceImagePath?: string;
+  referenceImagePublicUrl?: string;
+  narratorMode: NarratorMode;
+  narratorPersona: string;
+  ttsVoiceId: string;
+  ttsVoiceLabel: string;
+}
+
+export type FontStyle = 'editorial' | 'modern-sans' | 'tech-mono';
+
+export type CarouselTemplate = 'minimal-quote' | 'data-card' | 'step-guide';
+
+export type QueueStatus = 'draft' | 'approved' | 'scheduled' | 'rejected';
+
+export type ReelsSceneType =
+  | 'ai_broll_hook'
+  | 'kinetic_title'
+  | 'screen_demo'
+  | 'kinetic_typography'
+  | 'data_highlight';
+
+export interface BrandVisualKit {
+  bgColor: string;
+  surfaceColor: string;
+  textColor: string;
+  accentColor: string;
+  fontStyle: FontStyle;
+  carouselTemplate: CarouselTemplate;
+}
+
+export interface BrandSocialAccounts {
+  xHandle: string;
+  instagramHandle: string;
+  zernioXAccountId: string;
+  zernioIgAccountId: string;
+}
+
+export interface BrandProfile {
+  id: string;
+  name: string;
+  niche: string;
+  targetAudience: string;
+  accentColor: string;
+  outputLanguage: OutputLanguage;
+  projectType?: BrandProjectType;
+  defaultFormats?: FormatSelection;
+  storyPersona?: BrandStoryPersona;
+  customMetadata?: Record<string, string>;
+  voiceMarkdown: string;
+  forbiddenWords: string[];
+  examplePosts: string[];
+  visualKit: BrandVisualKit;
+  socialAccounts: BrandSocialAccounts;
+  updatedAt: string;
+}
+
+export interface XPost {
+  mainPost: string;
+  thread: string[];
+  bioOrReplyNote: string;
+}
+
+export type CarouselSlideRole = 'cover' | 'body' | 'cta';
+
+export interface CarouselSlide {
+  id: string;
+  slideNumber: number;
+  role?: CarouselSlideRole;
+  headline: string;
+  body: string;
+  footerNote: string;
+}
+
+export interface CarouselContent {
+  slides: CarouselSlide[];
+  caption: string;
+}
+
+export interface ReelsScene {
+  id: string;
+  sceneNumber: number;
+  startSec: number;
+  endSec: number;
+  type: ReelsSceneType;
+  onScreenText: string;
+  voiceover: string;
+  visualPrompt?: string;
+  mediaPath?: string;
+  mediaPublicUrl?: string;
+}
+
+export interface ReelsBlueprint {
+  hookTitle: string;
+  ttsModel: string;
+  ttsVoiceLabel: string;
+  caption: string;
+  scenes: ReelsScene[];
+  aspectRatio: '9:16';
+  targetDurationSec: number;
+  captionPosition?: 'bottom' | 'center';
+}
+
+export interface FormatSelection {
+  xPost: boolean;
+  carousel: boolean;
+  reels: boolean;
+}
+
+export interface ContentPack {
+  id: string;
+  brandId: string;
+  title: string;
+  sourceType: 'text' | 'audio';
+  sourceInput: string;
+  sourceAudioName?: string;
+  status: QueueStatus;
+  createdAt: string;
+  updatedAt: string;
+  scheduledFor?: string;
+  formats: FormatSelection;
+  xPost?: XPost;
+  carousel?: CarouselContent;
+  reels?: ReelsBlueprint;
+}
+
+export type ActiveSection = 'cockpit' | 'create' | 'queue' | 'brands' | 'system';
+
+export type PlatformTab = 'x' | 'carousel' | 'reels';
+
+export interface ForbiddenMatch {
+  word: string;
+  platform: PlatformTab;
+  location: string;
+}
+
+export interface GuardrailReport {
+  forbiddenMatches: ForbiddenMatch[];
+  hasLinkInMainXPost: boolean;
+  detectedLinks: string[];
+  xCharCount: number;
+  isXOverLimit: boolean;
+  xThreadOverLimitIndices: number[];
+}
+
+export interface ReelsTimingSummary {
+  totalWords: number;
+  estimatedSeconds: number;
+  sceneDurations: number[];
+  status: 'short' | 'optimal' | 'long';
+}
+
+export type HookAngle = 'contrarian' | 'metric' | 'story';
+
+export interface HookVariation {
+  angle: HookAngle;
+  text: string;
+  voiceover?: string;
+  rationale: string;
+}
+
+export interface PackCostEstimate {
+  xApiUsd: number;
+  carouselRenderUsd: number;
+  reelsTtsUsd: number;
+  reelsBrollUsd: number;
+  totalUsd: number;
+  ttsChars: number;
+  brollSeconds: number;
+  brollScenesCount: number;
+}

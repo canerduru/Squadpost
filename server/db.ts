@@ -1,0 +1,641 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { SEED_BRANDS, SEED_PACKS } from '../src/data/seedData.ts';
+import type {
+  BrandProfile,
+  BrandProjectType,
+  BrandSocialAccounts,
+  BrandStoryPersona,
+  BrandVisualKit,
+  CarouselContent,
+  ContentPack,
+  FormatSelection,
+  OutputLanguage,
+  QueueStatus,
+  ReelsBlueprint,
+  XPost,
+} from '../src/types/content.ts';
+
+export const DEFAULT_DB_PATH = path.resolve(process.cwd(), 'data', 'queue.db');
+
+export const VALID_QUEUE_STATUSES: ReadonlySet<QueueStatus> = new Set([
+  'draft',
+  'approved',
+  'scheduled',
+  'rejected',
+]);
+
+interface BrandRow {
+  id: string;
+  name: string;
+  niche: string;
+  target_audience: string;
+  accent_color: string;
+  output_language: string;
+  voice_markdown: string;
+  forbidden_words_json: string;
+  example_posts_json: string;
+  visual_kit_json: string;
+  social_accounts_json: string;
+  profile_ext_json?: string | null;
+  updated_at: string;
+  position: number;
+}
+
+interface PackRow {
+  id: string;
+  brand_id: string;
+  title: string;
+  source_type: string;
+  source_input: string;
+  source_audio_name: string | null;
+  status: string;
+  created_at: string;
+  updated_at: string;
+  scheduled_for: string | null;
+  formats_json: string;
+  x_post_json: string | null;
+  carousel_json: string | null;
+  reels_json: string | null;
+}
+
+interface BrandExtPayload {
+  projectType?: BrandProjectType;
+  defaultFormats?: FormatSelection;
+  storyPersona?: BrandStoryPersona;
+  customMetadata?: Record<string, string>;
+}
+
+function serializeBrandExt(brand: BrandProfile): string {
+  const ext: BrandExtPayload = {};
+  if (brand.projectType) ext.projectType = brand.projectType;
+  if (brand.defaultFormats) ext.defaultFormats = brand.defaultFormats;
+  if (brand.storyPersona) ext.storyPersona = brand.storyPersona;
+  if (brand.customMetadata && Object.keys(brand.customMetadata).length > 0) {
+    ext.customMetadata = brand.customMetadata;
+  }
+  return JSON.stringify(ext);
+}
+
+function rowToBrand(row: BrandRow): BrandProfile {
+  let ext: BrandExtPayload = {};
+  if (row.profile_ext_json) {
+    try {
+      ext = JSON.parse(row.profile_ext_json) as BrandExtPayload;
+    } catch {
+      ext = {};
+    }
+  }
+  return {
+    id: row.id,
+    name: row.name,
+    niche: row.niche,
+    targetAudience: row.target_audience,
+    accentColor: row.accent_color,
+    outputLanguage: (row.output_language === 'TR' ? 'TR' : 'EN') as OutputLanguage,
+    ...(ext.projectType ? { projectType: ext.projectType } : {}),
+    ...(ext.defaultFormats ? { defaultFormats: ext.defaultFormats } : {}),
+    ...(ext.storyPersona ? { storyPersona: ext.storyPersona } : {}),
+    ...(ext.customMetadata ? { customMetadata: ext.customMetadata } : {}),
+    voiceMarkdown: row.voice_markdown,
+    forbiddenWords: JSON.parse(row.forbidden_words_json) as string[],
+    examplePosts: JSON.parse(row.example_posts_json) as string[],
+    visualKit: JSON.parse(row.visual_kit_json) as BrandVisualKit,
+    socialAccounts: JSON.parse(row.social_accounts_json) as BrandSocialAccounts,
+    updatedAt: row.updated_at,
+  };
+}
+
+function rowToPack(row: PackRow): ContentPack {
+  const pack: ContentPack = {
+    id: row.id,
+    brandId: row.brand_id,
+    title: row.title,
+    sourceType: row.source_type === 'audio' ? 'audio' : 'text',
+    sourceInput: row.source_input,
+    status: (VALID_QUEUE_STATUSES.has(row.status as QueueStatus)
+      ? row.status
+      : 'draft') as QueueStatus,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    formats: JSON.parse(row.formats_json) as FormatSelection,
+  };
+
+  if (row.source_audio_name) {
+    pack.sourceAudioName = row.source_audio_name;
+  }
+  if (row.scheduled_for) {
+    pack.scheduledFor = row.scheduled_for;
+  }
+  if (row.x_post_json) {
+    pack.xPost = JSON.parse(row.x_post_json) as XPost;
+  }
+  if (row.carousel_json) {
+    pack.carousel = JSON.parse(row.carousel_json) as CarouselContent;
+  }
+  if (row.reels_json) {
+    pack.reels = JSON.parse(row.reels_json) as ReelsBlueprint;
+  }
+
+  return pack;
+}
+
+export interface BrandDb {
+  readonly dbPath: string;
+  getJournalMode(): string;
+  listBrands(): BrandProfile[];
+  getBrand(brandId: string): BrandProfile | null;
+  saveBrand(brand: BrandProfile): BrandProfile;
+  deleteBrand(brandId: string): boolean;
+  getActiveBrandId(): string | null;
+  setActiveBrandId(brandId: string): void;
+  listPacks(filters?: { brandId?: string; status?: QueueStatus }): ContentPack[];
+  getPack(packId: string): ContentPack | null;
+  savePack(pack: ContentPack): ContentPack;
+  updatePackStatus(
+    packId: string,
+    status: QueueStatus,
+    scheduledFor?: string,
+  ): ContentPack | null;
+  deletePack(packId: string): boolean;
+  saveRenderArtifact(packId: string, kind: 'carousel' | 'reels', payload: unknown): void;
+  getRenderArtifacts(packId: string): { carousel: unknown | null; reels: unknown | null };
+  listAllRenderArtifacts(): Record<string, { carousel: unknown | null; reels: unknown | null }>;
+  recordPublishLog(entry: {
+    packId: string;
+    mode: string;
+    scheduledFor: string;
+    remotePostId?: string;
+    response: unknown;
+  }): void;
+  listPublishLogs(packId: string): Array<{
+    id: number;
+    packId: string;
+    mode: string;
+    scheduledFor: string;
+    remotePostId: string | null;
+    response: unknown;
+    createdAt: string;
+  }>;
+  resetDemoData(): { brands: BrandProfile[]; packs: ContentPack[] };
+  close(): void;
+}
+
+export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
+  if (dbPath !== ':memory:') {
+    fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+  }
+
+  const db = new DatabaseSync(dbPath);
+
+  if (dbPath !== ':memory:') {
+    db.exec('PRAGMA journal_mode = WAL;');
+    db.exec('PRAGMA synchronous = NORMAL;');
+  }
+  db.exec('PRAGMA foreign_keys = ON;');
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS brands (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      niche TEXT NOT NULL,
+      target_audience TEXT NOT NULL,
+      accent_color TEXT NOT NULL,
+      output_language TEXT NOT NULL,
+      voice_markdown TEXT NOT NULL,
+      forbidden_words_json TEXT NOT NULL,
+      example_posts_json TEXT NOT NULL,
+      visual_kit_json TEXT NOT NULL,
+      social_accounts_json TEXT NOT NULL,
+      profile_ext_json TEXT NOT NULL DEFAULT '{}',
+      updated_at TEXT NOT NULL,
+      position INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS packs (
+      id TEXT PRIMARY KEY,
+      brand_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      source_type TEXT NOT NULL,
+      source_input TEXT NOT NULL,
+      source_audio_name TEXT,
+      status TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      scheduled_for TEXT,
+      formats_json TEXT NOT NULL,
+      x_post_json TEXT,
+      carousel_json TEXT,
+      reels_json TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_packs_brand_id ON packs(brand_id);
+    CREATE INDEX IF NOT EXISTS idx_packs_status ON packs(status);
+    CREATE INDEX IF NOT EXISTS idx_packs_created_at ON packs(created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS workspace_meta (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS render_artifacts (
+      pack_id TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (pack_id, kind)
+    );
+
+    CREATE TABLE IF NOT EXISTS publish_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      pack_id TEXT NOT NULL,
+      mode TEXT NOT NULL,
+      scheduled_for TEXT NOT NULL,
+      remote_post_id TEXT,
+      response_json TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_publish_logs_pack_id ON publish_logs(pack_id);
+  `);
+
+  // Safe auto-migration for existing SQLite databases created before profile_ext_json
+  const brandColumns = db.prepare('PRAGMA table_info(brands);').all() as Array<{ name: string }>;
+  if (!brandColumns.some((col) => col.name === 'profile_ext_json')) {
+    db.exec("ALTER TABLE brands ADD COLUMN profile_ext_json TEXT NOT NULL DEFAULT '{}';");
+  }
+
+  const upsertBrandStmt = db.prepare(`
+    INSERT INTO brands (
+      id, name, niche, target_audience, accent_color, output_language,
+      voice_markdown, forbidden_words_json, example_posts_json,
+      visual_kit_json, social_accounts_json, profile_ext_json, updated_at, position
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      name = excluded.name,
+      niche = excluded.niche,
+      target_audience = excluded.target_audience,
+      accent_color = excluded.accent_color,
+      output_language = excluded.output_language,
+      voice_markdown = excluded.voice_markdown,
+      forbidden_words_json = excluded.forbidden_words_json,
+      example_posts_json = excluded.example_posts_json,
+      visual_kit_json = excluded.visual_kit_json,
+      social_accounts_json = excluded.social_accounts_json,
+      profile_ext_json = excluded.profile_ext_json,
+      updated_at = excluded.updated_at
+  `);
+
+  const upsertPackStmt = db.prepare(`
+    INSERT INTO packs (
+      id, brand_id, title, source_type, source_input, source_audio_name,
+      status, created_at, updated_at, scheduled_for,
+      formats_json, x_post_json, carousel_json, reels_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      brand_id = excluded.brand_id,
+      title = excluded.title,
+      source_type = excluded.source_type,
+      source_input = excluded.source_input,
+      source_audio_name = excluded.source_audio_name,
+      status = excluded.status,
+      updated_at = excluded.updated_at,
+      scheduled_for = excluded.scheduled_for,
+      formats_json = excluded.formats_json,
+      x_post_json = excluded.x_post_json,
+      carousel_json = excluded.carousel_json,
+      reels_json = excluded.reels_json
+  `);
+
+  const getMetaStmt = db.prepare('SELECT value FROM workspace_meta WHERE key = ?');
+  const setMetaStmt = db.prepare(`
+    INSERT INTO workspace_meta (key, value) VALUES (?, ?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value
+  `);
+
+  function runInTransaction<T>(fn: () => T): T {
+    db.exec('BEGIN');
+    try {
+      const result = fn();
+      db.exec('COMMIT');
+      return result;
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+
+  function insertSeedData() {
+    SEED_BRANDS.forEach((brand, index) => {
+      upsertBrandStmt.run(
+        brand.id,
+        brand.name,
+        brand.niche,
+        brand.targetAudience,
+        brand.accentColor,
+        brand.outputLanguage,
+        brand.voiceMarkdown,
+        JSON.stringify(brand.forbiddenWords),
+        JSON.stringify(brand.examplePosts),
+        JSON.stringify(brand.visualKit),
+        JSON.stringify(brand.socialAccounts),
+        serializeBrandExt(brand),
+        brand.updatedAt,
+        index,
+      );
+    });
+
+    SEED_PACKS.forEach((pack) => {
+      upsertPackStmt.run(
+        pack.id,
+        pack.brandId,
+        pack.title,
+        pack.sourceType,
+        pack.sourceInput,
+        pack.sourceAudioName ?? null,
+        pack.status,
+        pack.createdAt,
+        pack.updatedAt,
+        pack.scheduledFor ?? null,
+        JSON.stringify(pack.formats),
+        pack.xPost ? JSON.stringify(pack.xPost) : null,
+        pack.carousel ? JSON.stringify(pack.carousel) : null,
+        pack.reels ? JSON.stringify(pack.reels) : null,
+      );
+    });
+
+    if (SEED_BRANDS[0]) {
+      setMetaStmt.run('activeBrandId', SEED_BRANDS[0].id);
+    }
+    setMetaStmt.run('seeded', '1');
+  }
+
+  // Seed initial demo data only once on a brand-new database
+  const seededRow = getMetaStmt.get('seeded') as { value: string } | undefined;
+  if (!seededRow) {
+    const countRow = db.prepare('SELECT COUNT(*) AS count FROM brands').get() as {
+      count: number;
+    };
+    if (countRow.count === 0) {
+      runInTransaction(() => {
+        insertSeedData();
+      });
+    } else {
+      setMetaStmt.run('seeded', '1');
+    }
+  }
+
+  return {
+    dbPath,
+
+    getJournalMode(): string {
+      const row = db.prepare('PRAGMA journal_mode;').get() as
+        | { journal_mode: string }
+        | undefined;
+      return row?.journal_mode ?? 'unknown';
+    },
+
+    listBrands(): BrandProfile[] {
+      const rows = db
+        .prepare('SELECT * FROM brands ORDER BY position ASC, updated_at ASC')
+        .all() as unknown as BrandRow[];
+      return rows.map(rowToBrand);
+    },
+
+    getBrand(brandId: string): BrandProfile | null {
+      const row = db
+        .prepare('SELECT * FROM brands WHERE id = ?')
+        .get(brandId) as unknown as BrandRow | undefined;
+      return row ? rowToBrand(row) : null;
+    },
+
+    saveBrand(brand: BrandProfile): BrandProfile {
+      const updated: BrandProfile = {
+        ...brand,
+        updatedAt: new Date().toISOString(),
+      };
+      const maxPosRow = db
+        .prepare('SELECT COALESCE(MAX(position), -1) AS maxPos FROM brands')
+        .get() as { maxPos: number };
+      const nextPosition = Number(maxPosRow.maxPos) + 1;
+
+      upsertBrandStmt.run(
+        updated.id,
+        updated.name,
+        updated.niche,
+        updated.targetAudience,
+        updated.accentColor,
+        updated.outputLanguage,
+        updated.voiceMarkdown,
+        JSON.stringify(updated.forbiddenWords),
+        JSON.stringify(updated.examplePosts),
+        JSON.stringify(updated.visualKit),
+        JSON.stringify(updated.socialAccounts),
+        serializeBrandExt(updated),
+        updated.updatedAt,
+        nextPosition,
+      );
+      return updated;
+    },
+
+    deleteBrand(brandId: string): boolean {
+      const result = db.prepare('DELETE FROM brands WHERE id = ?').run(brandId);
+      return Number(result.changes) > 0;
+    },
+
+    getActiveBrandId(): string | null {
+      const row = getMetaStmt.get('activeBrandId') as { value: string } | undefined;
+      return row?.value ?? null;
+    },
+
+    setActiveBrandId(brandId: string): void {
+      setMetaStmt.run('activeBrandId', brandId);
+    },
+
+    listPacks(filters?: { brandId?: string; status?: QueueStatus }): ContentPack[] {
+      const conditions: string[] = [];
+      const params: string[] = [];
+
+      if (filters?.brandId) {
+        conditions.push('brand_id = ?');
+        params.push(filters.brandId);
+      }
+      if (filters?.status && VALID_QUEUE_STATUSES.has(filters.status)) {
+        conditions.push('status = ?');
+        params.push(filters.status);
+      }
+
+      const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+      const rows = db
+        .prepare(`SELECT * FROM packs ${whereClause} ORDER BY created_at DESC, rowid DESC`)
+        .all(...params) as unknown as PackRow[];
+      return rows.map(rowToPack);
+    },
+
+    getPack(packId: string): ContentPack | null {
+      const row = db
+        .prepare('SELECT * FROM packs WHERE id = ?')
+        .get(packId) as unknown as PackRow | undefined;
+      return row ? rowToPack(row) : null;
+    },
+
+    savePack(pack: ContentPack): ContentPack {
+      const now = new Date().toISOString();
+      const updated: ContentPack = {
+        ...pack,
+        createdAt: pack.createdAt || now,
+        updatedAt: now,
+      };
+
+      upsertPackStmt.run(
+        updated.id,
+        updated.brandId,
+        updated.title,
+        updated.sourceType,
+        updated.sourceInput,
+        updated.sourceAudioName ?? null,
+        updated.status,
+        updated.createdAt,
+        updated.updatedAt,
+        updated.scheduledFor ?? null,
+        JSON.stringify(updated.formats),
+        updated.xPost ? JSON.stringify(updated.xPost) : null,
+        updated.carousel ? JSON.stringify(updated.carousel) : null,
+        updated.reels ? JSON.stringify(updated.reels) : null,
+      );
+      return updated;
+    },
+
+    updatePackStatus(
+      packId: string,
+      status: QueueStatus,
+      scheduledFor?: string,
+    ): ContentPack | null {
+      const existing = this.getPack(packId);
+      if (!existing) return null;
+
+      const updatedAt = new Date().toISOString();
+      const nextScheduledFor = scheduledFor ?? existing.scheduledFor;
+
+      db.prepare(
+        'UPDATE packs SET status = ?, scheduled_for = ?, updated_at = ? WHERE id = ?',
+      ).run(status, nextScheduledFor ?? null, updatedAt, packId);
+
+      return {
+        ...existing,
+        status,
+        scheduledFor: nextScheduledFor,
+        updatedAt,
+      };
+    },
+
+    deletePack(packId: string): boolean {
+      db.prepare('DELETE FROM render_artifacts WHERE pack_id = ?').run(packId);
+      db.prepare('DELETE FROM publish_logs WHERE pack_id = ?').run(packId);
+      const result = db.prepare('DELETE FROM packs WHERE id = ?').run(packId);
+      return Number(result.changes) > 0;
+    },
+
+    saveRenderArtifact(packId: string, kind: 'carousel' | 'reels', payload: unknown): void {
+      db.prepare(`
+        INSERT INTO render_artifacts (pack_id, kind, payload_json, updated_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(pack_id, kind) DO UPDATE SET
+          payload_json = excluded.payload_json,
+          updated_at = excluded.updated_at
+      `).run(packId, kind, JSON.stringify(payload), new Date().toISOString());
+    },
+
+    getRenderArtifacts(packId: string): { carousel: unknown | null; reels: unknown | null } {
+      const rows = db
+        .prepare('SELECT kind, payload_json FROM render_artifacts WHERE pack_id = ?')
+        .all(packId) as Array<{ kind: string; payload_json: string }>;
+      let carousel: unknown | null = null;
+      let reels: unknown | null = null;
+      for (const row of rows) {
+        if (row.kind === 'carousel') carousel = JSON.parse(row.payload_json);
+        if (row.kind === 'reels') reels = JSON.parse(row.payload_json);
+      }
+      return { carousel, reels };
+    },
+
+    listAllRenderArtifacts(): Record<string, { carousel: unknown | null; reels: unknown | null }> {
+      const rows = db
+        .prepare('SELECT pack_id, kind, payload_json FROM render_artifacts')
+        .all() as Array<{ pack_id: string; kind: string; payload_json: string }>;
+      const map: Record<string, { carousel: unknown | null; reels: unknown | null }> = {};
+      for (const row of rows) {
+        if (!map[row.pack_id]) {
+          map[row.pack_id] = { carousel: null, reels: null };
+        }
+        if (row.kind === 'carousel') map[row.pack_id].carousel = JSON.parse(row.payload_json);
+        if (row.kind === 'reels') map[row.pack_id].reels = JSON.parse(row.payload_json);
+      }
+      return map;
+    },
+
+    recordPublishLog(entry: {
+      packId: string;
+      mode: string;
+      scheduledFor: string;
+      remotePostId?: string;
+      response: unknown;
+    }): void {
+      db.prepare(`
+        INSERT INTO publish_logs (pack_id, mode, scheduled_for, remote_post_id, response_json, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `).run(
+        entry.packId,
+        entry.mode,
+        entry.scheduledFor,
+        entry.remotePostId ?? null,
+        JSON.stringify(entry.response),
+        new Date().toISOString(),
+      );
+    },
+
+    listPublishLogs(packId: string) {
+      const rows = db
+        .prepare(
+          'SELECT id, pack_id, mode, scheduled_for, remote_post_id, response_json, created_at FROM publish_logs WHERE pack_id = ? ORDER BY id DESC',
+        )
+        .all(packId) as Array<{
+        id: number;
+        pack_id: string;
+        mode: string;
+        scheduled_for: string;
+        remote_post_id: string | null;
+        response_json: string;
+        created_at: string;
+      }>;
+      return rows.map((row) => ({
+        id: row.id,
+        packId: row.pack_id,
+        mode: row.mode,
+        scheduledFor: row.scheduled_for,
+        remotePostId: row.remote_post_id,
+        response: JSON.parse(row.response_json),
+        createdAt: row.created_at,
+      }));
+    },
+
+    resetDemoData(): { brands: BrandProfile[]; packs: ContentPack[] } {
+      runInTransaction(() => {
+        db.exec('DELETE FROM publish_logs;');
+        db.exec('DELETE FROM render_artifacts;');
+        db.exec('DELETE FROM packs;');
+        db.exec('DELETE FROM brands;');
+        insertSeedData();
+      });
+      return {
+        brands: this.listBrands(),
+        packs: this.listPacks(),
+      };
+    },
+
+    close(): void {
+      db.close();
+    },
+  };
+}

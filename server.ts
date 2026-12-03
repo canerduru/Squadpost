@@ -1,0 +1,1061 @@
+import dotenv from 'dotenv';
+import express from 'express';
+import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { GoogleGenAI, Type } from '@google/genai';
+import type { Request, Response } from 'express';
+import { createBrandDb, VALID_QUEUE_STATUSES } from './server/db.ts';
+import {
+  detectRenderCapabilities,
+  renderCarouselToJpegs,
+  renderReelsToMp4,
+} from './server/renderWorker.ts';
+import {
+  getZernioStatus,
+  listZernioAccounts,
+  publishToZernio,
+} from './server/zernioService.ts';
+import { createTelegramBridge } from './server/telegramBridge.ts';
+import type { CarouselRenderResult, ReelsRenderResult } from './src/services/renderAdapter.ts';
+import type {
+  BrandProfile,
+  ContentPack,
+  FormatSelection,
+  PlatformTab,
+  QueueStatus,
+} from './src/types/content.ts';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const envLocalPath = path.resolve(__dirname, '.env.local');
+if (fs.existsSync(envLocalPath)) {
+  dotenv.config({ path: envLocalPath });
+}
+const envPath = path.resolve(__dirname, '.env');
+if (fs.existsSync(envPath)) {
+  dotenv.config({ path: envPath });
+}
+
+const GEMINI_MODEL = 'gemini-2.5-flash';
+
+function getAiClient(): GoogleGenAI {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw new Error(
+      'GEMINI_API_KEY is not configured. Add GEMINI_API_KEY to your local .env.local file and restart the server.',
+    );
+  }
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+}
+
+function buildBrandSystemInstruction(brand: BrandProfile): string {
+  const languageLabel =
+    brand.outputLanguage === 'TR'
+      ? 'Turkish (natural, idiomatic native Turkish — never literal English translations)'
+      : 'English (crisp, natural native English)';
+
+  const examplesBlock =
+    brand.examplePosts.length > 0
+      ? brand.examplePosts.map((post, idx) => `Example ${idx + 1}: ${post}`).join('\n')
+      : 'No examples provided.';
+
+  const forbiddenBlock =
+    brand.forbiddenWords.length > 0 ? brand.forbiddenWords.join(', ') : 'None';
+
+  const persona = brand.storyPersona;
+  const personaBlock =
+    persona && persona.enabled
+      ? `
+CHARACTER, STORY WORLD & NARRATOR ISOLATION:
+- Project Archetype: ${brand.projectType ?? 'custom'}
+- Main On-Screen Character / Influencer: ${persona.characterName || 'Unnamed Character'}${persona.characterRole ? ` (${persona.characterRole})` : ''}
+- Story World & Ongoing Arc: ${persona.storyWorld || 'Keep consistent with brand voice.'}
+- Visual Identity Prompt (MUST include in ai_broll_hook visualPrompt for face/style consistency): ${persona.visualIdentityPrompt || 'Not specified'}
+- Narrator Mode: ${
+          persona.narratorMode === 'separate_narrator'
+            ? `SEPARATE NARRATOR (The on-screen character is visual/acted while a DIFFERENT voiceover narrator speaks: ${persona.narratorPersona || 'calm third-person narrator'}). Never confuse on-screen character actions with narrator voice.`
+            : `CHARACTER SPEAKS DIRECTLY (First-person voiceover spoken by ${persona.characterName || 'the main character'}).`
+        }`
+      : '';
+
+  return `You are the private editorial partner for "${brand.name}" inside Squadpost.
+
+ISOLATED BRAND PROFILE:
+- Project Name: ${brand.name}
+- Niche: ${brand.niche}
+- Target Audience: ${brand.targetAudience}
+- Mandatory Output Language: ${languageLabel}
+${personaBlock}
+
+BRAND VOICE GUIDE (voice.md):
+${brand.voiceMarkdown}
+
+FORBIDDEN WORDS / AI CLICHÉS (NEVER USE ANY OF THESE):
+${forbiddenBlock}
+
+FEW-SHOT REFERENCE POSTS (MATCH THIS CADENCE & TONE):
+${examplesBlock}
+
+STRICT NON-NEGOTIABLE RULES:
+1. Write 100% in ${languageLabel}. Preserve the founder's concrete opinions, specific numbers, and lived perspective.
+2. Zero generic AI filler, zero hype adjectives, zero hashtag spam (maximum 0–2 subtle tags in IG caption only if genuinely natural, zero hashtags on X).
+3. NEVER include any external URL (http://, https://, www., .com, .io, .ai, etc.) inside the main X post (\`xPost.mainPost\`). Put any link or CTA destination ONLY inside \`xPost.bioOrReplyNote\`.
+4. Keep \`xPost.mainPost\` strictly under 270 characters.
+5. For Instagram Carousels: produce 5 to 7 concise, scannable slides. Keep each slide headline sharp (under 12 words) and body tight (under 28 words) so it renders cleanly on a 4:5 (1080x1350) editorial card.
+6. For Instagram Reels: strictly target 20–30 seconds total spoken duration (~55–75 spoken words total across all scenes at ~140 WPM). Break into 4–5 timed scenes:
+   - Scene 1 (0–3s): Hook (type: "ai_broll_hook" or "kinetic_title"; if "ai_broll_hook", include a vivid 9:16 visualPrompt for fal.ai/Wan 3.0)
+   - Scenes 2–4 (3–25s): Core Value / Demo / Steps (type: "screen_demo", "kinetic_typography", or "data_highlight")
+   - Final Scene (25–30s): Crisp Closing / CTA.`;
+}
+
+function buildPackResponseSchema(formats: FormatSelection) {
+  const properties: Record<string, unknown> = {
+    title: {
+      type: Type.STRING,
+      description: 'Short, specific editorial working title for this content pack (4–9 words).',
+    },
+    sourceSummary: {
+      type: Type.STRING,
+      description:
+        'Concise 1–2 sentence summary of the founder input (or audio note transcript gist) in the brand output language.',
+    },
+  };
+
+  const required = ['title', 'sourceSummary'];
+
+  if (formats.xPost) {
+    properties.xPost = {
+      type: Type.OBJECT,
+      properties: {
+        mainPost: {
+          type: Type.STRING,
+          description: 'Main X post strictly under 270 characters and strictly free of external URLs.',
+        },
+        thread: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description: 'Optional 1–3 follow-up thread posts expanding with concrete detail.',
+        },
+        bioOrReplyNote: {
+          type: Type.STRING,
+          description: 'Separate note for any link/CTA to place in bio or a delayed reply.',
+        },
+      },
+      required: ['mainPost', 'thread', 'bioOrReplyNote'],
+    };
+    required.push('xPost');
+  }
+
+  if (formats.carousel) {
+    properties.carousel = {
+      type: Type.OBJECT,
+      properties: {
+        caption: {
+          type: Type.STRING,
+          description: 'Clean editorial Instagram carousel caption without hashtag spam.',
+        },
+        slides: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              slideNumber: { type: Type.INTEGER },
+              role: {
+                type: Type.STRING,
+                enum: ['cover', 'body', 'cta'],
+                description: 'Slide layout role: slide 1 is cover, middle slides are body, final slide is cta.',
+              },
+              headline: { type: Type.STRING },
+              body: { type: Type.STRING },
+              footerNote: { type: Type.STRING },
+            },
+            required: ['slideNumber', 'role', 'headline', 'body', 'footerNote'],
+          },
+          description: '5 to 7 structured editorial carousel slides.',
+        },
+      },
+      required: ['caption', 'slides'],
+    };
+    required.push('carousel');
+  }
+
+  if (formats.reels) {
+    properties.reels = {
+      type: Type.OBJECT,
+      properties: {
+        hookTitle: { type: Type.STRING },
+        caption: { type: Type.STRING },
+        targetDurationSec: { type: Type.INTEGER },
+        scenes: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              sceneNumber: { type: Type.INTEGER },
+              startSec: { type: Type.NUMBER },
+              endSec: { type: Type.NUMBER },
+              type: {
+                type: Type.STRING,
+                enum: [
+                  'ai_broll_hook',
+                  'kinetic_title',
+                  'screen_demo',
+                  'kinetic_typography',
+                  'data_highlight',
+                ],
+              },
+              onScreenText: { type: Type.STRING },
+              voiceover: { type: Type.STRING },
+              visualPrompt: {
+                type: Type.STRING,
+                description: 'Required when type is ai_broll_hook: concise 9:16 prompt for fal.ai / Wan 3.0.',
+              },
+            },
+            required: ['sceneNumber', 'startSec', 'endSec', 'type', 'onScreenText', 'voiceover'],
+          },
+        },
+      },
+      required: ['hookTitle', 'caption', 'targetDurationSec', 'scenes'],
+    };
+    required.push('reels');
+  }
+
+  return {
+    type: Type.OBJECT,
+    properties,
+    required,
+  };
+}
+
+function formatGeminiError(err: unknown): { status: number; message: string } {
+  const message = err instanceof Error ? err.message : 'Unexpected Gemini API error.';
+  if (message.includes('API_KEY_INVALID') || message.includes('PERMISSION_DENIED') || message.includes('GEMINI_API_KEY')) {
+    return {
+      status: 400,
+      message: 'Gemini API key issue. Verify GEMINI_API_KEY in your local .env.local file.',
+    };
+  }
+  if (message.includes('RESOURCE_EXHAUSTED') || message.includes('429')) {
+    return {
+      status: 429,
+      message: 'Gemini API rate limit reached. Please wait a moment and try again.',
+    };
+  }
+  return { status: 500, message };
+}
+
+async function generatePackFromInput(params: {
+  brand: BrandProfile;
+  formats: FormatSelection;
+  textInput?: string;
+  audioInput?: { base64Data: string; mimeType: string; fileName?: string };
+}) {
+  const { brand, formats, textInput, audioInput } = params;
+  const trimmedText = (textInput ?? '').trim();
+
+  const ai = getAiClient();
+  const systemInstruction = buildBrandSystemInstruction(brand);
+  const responseSchema = buildPackResponseSchema(formats);
+
+  const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
+
+  if (audioInput?.base64Data) {
+    parts.push({
+      inlineData: {
+        mimeType: audioInput.mimeType || 'audio/webm',
+        data: audioInput.base64Data,
+      },
+    });
+  }
+
+  const requestedList = [
+    formats.xPost ? 'X (Twitter) Post + Optional Thread' : null,
+    formats.carousel ? 'Instagram Carousel (5–7 slides + caption)' : null,
+    formats.reels
+      ? 'Instagram Reels 20–30s Storyboard & Remotion Blueprint (~55–75 spoken words)'
+      : null,
+  ]
+    .filter(Boolean)
+    .join(', ');
+
+  parts.push({
+    text: `${
+      audioInput?.base64Data
+        ? 'Listen carefully to the attached founder voice note and preserve their exact insights, tone, and specific examples.'
+        : 'Transform the founder raw note below into a sharp, human multi-platform content pack.'
+    }
+
+${trimmedText ? `FOUNDER RAW INPUT:\n${trimmedText}\n` : ''}
+REQUESTED FORMATS: ${requestedList}
+
+Return valid JSON matching the exact schema.`,
+  });
+
+  const response = await ai.models.generateContent({
+    model: GEMINI_MODEL,
+    contents: { parts },
+    config: {
+      systemInstruction,
+      responseMimeType: 'application/json',
+      responseSchema,
+    },
+  });
+
+  const rawText = (response.text ?? '').trim();
+  if (!rawText) {
+    throw new Error('Gemini returned an empty response.');
+  }
+
+  const parsed = JSON.parse(rawText);
+
+  if (parsed.carousel?.slides && Array.isArray(parsed.carousel.slides)) {
+    const total = parsed.carousel.slides.length;
+    parsed.carousel.slides = parsed.carousel.slides.map(
+      (slide: Record<string, unknown>, idx: number) => ({
+        id: `slide-${Date.now()}-${idx + 1}`,
+        slideNumber: idx + 1,
+        role:
+          slide.role === 'cover' || slide.role === 'body' || slide.role === 'cta'
+            ? slide.role
+            : idx === 0
+              ? 'cover'
+              : total > 1 && idx === total - 1
+                ? 'cta'
+                : 'body',
+        headline: String(slide.headline ?? ''),
+        body: String(slide.body ?? ''),
+        footerNote: String(slide.footerNote ?? ''),
+      }),
+    );
+  }
+
+  if (parsed.reels?.scenes && Array.isArray(parsed.reels.scenes)) {
+    parsed.reels = {
+      hookTitle: String(parsed.reels.hookTitle ?? parsed.title ?? 'Reel Concept'),
+      ttsModel: 'fal-ai/elevenlabs/tts/eleven-v3',
+      ttsVoiceLabel: 'fal-ai/elevenlabs/tts/eleven-v3',
+      caption: String(parsed.reels.caption ?? ''),
+      aspectRatio: '9:16',
+      targetDurationSec: Number(parsed.reels.targetDurationSec ?? 25),
+      scenes: parsed.reels.scenes.map((scene: Record<string, unknown>, idx: number) => ({
+        id: `scene-${Date.now()}-${idx + 1}`,
+        sceneNumber: idx + 1,
+        startSec: Number(scene.startSec ?? idx * 6),
+        endSec: Number(scene.endSec ?? (idx + 1) * 6),
+        type: scene.type || 'kinetic_typography',
+        onScreenText: String(scene.onScreenText ?? ''),
+        voiceover: String(scene.voiceover ?? ''),
+        visualPrompt: scene.visualPrompt ? String(scene.visualPrompt) : undefined,
+      })),
+    };
+  }
+
+  return parsed;
+}
+
+async function startServer() {
+  const app = express();
+  const db = createBrandDb();
+  const telegramBridge = createTelegramBridge({
+    db,
+    generatePack: generatePackFromInput,
+  });
+  telegramBridge.start();
+
+  const handleShutdown = () => {
+    telegramBridge.stop();
+    db.close();
+    process.exit(0);
+  };
+  process.once('SIGINT', handleShutdown);
+  process.once('SIGTERM', handleShutdown);
+
+  app.use(express.json({ limit: '25mb' }));
+
+  const rendersDir = path.resolve(process.cwd(), 'renders');
+  fs.mkdirSync(rendersDir, { recursive: true });
+  app.use('/renders', express.static(rendersDir));
+
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.json({
+      status: 'ok',
+      model: GEMINI_MODEL,
+      geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
+      database: {
+        engine: 'sqlite',
+        path: path.relative(process.cwd(), db.dbPath),
+        journalMode: db.getJournalMode(),
+      },
+      render: detectRenderCapabilities(),
+      publish: getZernioStatus(),
+      telegram: telegramBridge.getStatus(),
+    });
+  });
+
+  app.get('/api/telegram/status', (_req: Request, res: Response) => {
+    res.json(telegramBridge.getStatus());
+  });
+
+  // =========================================================================
+  // Zernio Publishing REST API (POST /v1/posts — X + Creator Instagram)
+  // =========================================================================
+
+  app.get('/api/publish/status', (_req: Request, res: Response) => {
+    res.json(getZernioStatus());
+  });
+
+  app.get('/api/publish/accounts', async (_req: Request, res: Response) => {
+    try {
+      const result = await listZernioAccounts();
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Failed to fetch Zernio accounts.',
+      });
+    }
+  });
+
+  app.get('/api/publish/logs/:packId', (req: Request, res: Response) => {
+    res.json(db.listPublishLogs(req.params.packId));
+  });
+
+  app.post('/api/publish/schedule', async (req: Request, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as {
+        packId?: string;
+        pack?: ContentPack;
+        brand?: BrandProfile;
+        scheduledFor?: string;
+        dryRun?: boolean;
+      };
+      const pack = body.pack ?? (body.packId ? db.getPack(body.packId) : null);
+      if (!pack) {
+        res.status(400).json({ error: 'Content pack not found for publishing.' });
+        return;
+      }
+      const brand = body.brand ?? db.getBrand(pack.brandId);
+      if (!brand) {
+        res.status(400).json({ error: 'Brand profile not found for publishing.' });
+        return;
+      }
+
+      const rawArtifacts = db.getRenderArtifacts(pack.id);
+      const result = await publishToZernio({
+        pack,
+        brand,
+        scheduledFor: body.scheduledFor,
+        dryRun: body.dryRun,
+        artifacts: {
+          carousel: rawArtifacts.carousel as CarouselRenderResult | null,
+          reels: rawArtifacts.reels as ReelsRenderResult | null,
+        },
+      });
+
+      db.updatePackStatus(pack.id, 'scheduled', result.scheduledFor);
+      db.recordPublishLog({
+        packId: pack.id,
+        mode: result.mode,
+        scheduledFor: result.scheduledFor,
+        remotePostId: result.remotePostId,
+        response: result,
+      });
+
+      res.json(result);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Zernio scheduling failed.';
+      const status = message.startsWith('Guardrail blocked') ? 400 : 500;
+      res.status(status).json({ error: message });
+    }
+  });
+
+  // =========================================================================
+  // Local Render Worker REST API (Playwright 1080x1350 + FFmpeg 1080x1920 + fal.ai)
+  // =========================================================================
+
+  app.get('/api/render/capabilities', (_req: Request, res: Response) => {
+    res.json(detectRenderCapabilities());
+  });
+
+  app.get('/api/render/artifacts', (_req: Request, res: Response) => {
+    res.json(db.listAllRenderArtifacts());
+  });
+
+  app.get('/api/render/artifacts/:packId', (req: Request, res: Response) => {
+    res.json(db.getRenderArtifacts(req.params.packId));
+  });
+
+  app.post('/api/render/open-folder', (req: Request, res: Response) => {
+    const { relativePath } = (req.body ?? {}) as { relativePath?: string };
+    if (!relativePath || typeof relativePath !== 'string') {
+      res.status(400).json({ error: 'relativePath is required.' });
+      return;
+    }
+    const targetAbs = path.resolve(process.cwd(), relativePath);
+    const dirToOpen = fs.existsSync(targetAbs) && fs.statSync(targetAbs).isFile()
+      ? path.dirname(targetAbs)
+      : targetAbs;
+
+    // Security: strictly restrict opening to inside local renders/ directory
+    const resolvedRendersDir = path.resolve(rendersDir);
+    const isInsideRenders =
+      dirToOpen === resolvedRendersDir ||
+      dirToOpen.startsWith(`${resolvedRendersDir}${path.sep}`);
+    if (!isInsideRenders) {
+      res.status(403).json({ error: 'Access denied outside renders/ directory.' });
+      return;
+    }
+    if (!fs.existsSync(dirToOpen)) {
+      res.status(404).json({ error: 'Render folder not found yet.' });
+      return;
+    }
+
+    const cmd = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open';
+    execFile(cmd, [dirToOpen], (err) => {
+      if (err) {
+        res.status(500).json({ error: `Could not open folder: ${err.message}` });
+        return;
+      }
+      res.json({ ok: true });
+    });
+  });
+
+  app.post('/api/render/upload-scene-media', (req: Request, res: Response) => {
+    try {
+      const { fileName, base64Data } = (req.body ?? {}) as {
+        fileName?: string;
+        mimeType?: string;
+        base64Data?: string;
+      };
+      if (!fileName || !base64Data) {
+        res.status(400).json({ error: 'fileName and base64Data are required.' });
+        return;
+      }
+      const ext = path.extname(fileName).toLowerCase();
+      const allowedExts = new Set(['.png', '.jpg', '.jpeg', '.webp', '.mp4', '.mov', '.webm']);
+      if (!allowedExts.has(ext)) {
+        res.status(400).json({ error: 'Unsupported media type. Use PNG, JPG, WEBP, MP4, MOV, or WEBM.' });
+        return;
+      }
+      const safeBase = path
+        .basename(fileName, ext)
+        .toLowerCase()
+        .replace(/[^a-z0-9-_]+/g, '-')
+        .slice(0, 48);
+      const uploadsDir = path.join(rendersDir, 'uploads');
+      fs.mkdirSync(uploadsDir, { recursive: true });
+      const finalName = `${Date.now()}-${safeBase || 'capture'}${ext}`;
+      const absPath = path.join(uploadsDir, finalName);
+      fs.writeFileSync(absPath, Buffer.from(base64Data, 'base64'));
+      const mediaPath = path.join('renders', 'uploads', finalName);
+      res.json({
+        mediaPath,
+        mediaPublicUrl: `/renders/uploads/${finalName}`,
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Failed to save scene media.',
+      });
+    }
+  });
+
+  app.post('/api/render/carousel', async (req: Request, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as {
+        packId?: string;
+        pack?: ContentPack;
+        brand?: BrandProfile;
+      };
+      const pack = body.pack ?? (body.packId ? db.getPack(body.packId) : null);
+      if (!pack) {
+        res.status(400).json({ error: 'Content pack not found for carousel render.' });
+        return;
+      }
+      const brand = body.brand ?? db.getBrand(pack.brandId);
+      if (!brand) {
+        res.status(400).json({ error: 'Brand profile not found for carousel render.' });
+        return;
+      }
+      const result = await renderCarouselToJpegs(pack, brand);
+      db.saveRenderArtifact(pack.id, 'carousel', result);
+      res.json(result);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Carousel render failed.',
+      });
+    }
+  });
+
+  app.post('/api/render/reels', async (req: Request, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as {
+        packId?: string;
+        pack?: ContentPack;
+        brand?: BrandProfile;
+        includeFal?: boolean;
+      };
+      const pack = body.pack ?? (body.packId ? db.getPack(body.packId) : null);
+      if (!pack) {
+        res.status(400).json({ error: 'Content pack not found for Reels render.' });
+        return;
+      }
+      const brand = body.brand ?? db.getBrand(pack.brandId);
+      if (!brand) {
+        res.status(400).json({ error: 'Brand profile not found for Reels render.' });
+        return;
+      }
+      const result = await renderReelsToMp4(pack, brand, {
+        includeFal: body.includeFal,
+      });
+      db.saveRenderArtifact(pack.id, 'reels', result);
+      res.json(result);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Reels render failed.',
+      });
+    }
+  });
+
+  // =========================================================================
+  // Local SQLite Persistence REST API (Brands, Packs, Workspace Meta)
+  // =========================================================================
+
+  app.get('/api/brands', (_req: Request, res: Response) => {
+    res.json(db.listBrands());
+  });
+
+  app.post('/api/brands', (req: Request, res: Response) => {
+    const brand = req.body as Partial<BrandProfile> | undefined;
+    if (!brand?.id || !brand?.name) {
+      res.status(400).json({ error: 'Brand id and name are required.' });
+      return;
+    }
+    res.json(db.saveBrand(brand as BrandProfile));
+  });
+
+  app.put('/api/brands/:id', (req: Request, res: Response) => {
+    const brand = req.body as Partial<BrandProfile> | undefined;
+    const id = req.params.id;
+    if (!id || !brand?.name) {
+      res.status(400).json({ error: 'Brand id and name are required.' });
+      return;
+    }
+    res.json(db.saveBrand({ ...(brand as BrandProfile), id }));
+  });
+
+  app.delete('/api/brands/:id', (req: Request, res: Response) => {
+    db.deleteBrand(req.params.id);
+    res.status(204).end();
+  });
+
+  app.get('/api/workspace/active-brand', (_req: Request, res: Response) => {
+    res.json({ activeBrandId: db.getActiveBrandId() });
+  });
+
+  app.put('/api/workspace/active-brand', (req: Request, res: Response) => {
+    const { brandId } = (req.body ?? {}) as { brandId?: string };
+    if (!brandId || typeof brandId !== 'string') {
+      res.status(400).json({ error: 'brandId is required.' });
+      return;
+    }
+    db.setActiveBrandId(brandId);
+    res.json({ activeBrandId: brandId });
+  });
+
+  app.post('/api/workspace/reset-demo', (_req: Request, res: Response) => {
+    res.json(db.resetDemoData());
+  });
+
+  app.get('/api/packs', (req: Request, res: Response) => {
+    const brandId = typeof req.query.brandId === 'string' ? req.query.brandId : undefined;
+    const rawStatus = typeof req.query.status === 'string' ? req.query.status : undefined;
+    const status =
+      rawStatus && VALID_QUEUE_STATUSES.has(rawStatus as QueueStatus)
+        ? (rawStatus as QueueStatus)
+        : undefined;
+    res.json(db.listPacks({ brandId, status }));
+  });
+
+  app.post('/api/packs', (req: Request, res: Response) => {
+    const pack = req.body as Partial<ContentPack> | undefined;
+    if (!pack?.id || !pack?.brandId || !pack?.title) {
+      res.status(400).json({ error: 'Pack id, brandId, and title are required.' });
+      return;
+    }
+    res.json(db.savePack(pack as ContentPack));
+  });
+
+  app.put('/api/packs/:id', (req: Request, res: Response) => {
+    const pack = req.body as Partial<ContentPack> | undefined;
+    const id = req.params.id;
+    if (!id || !pack?.brandId || !pack?.title) {
+      res.status(400).json({ error: 'Pack id, brandId, and title are required.' });
+      return;
+    }
+    res.json(db.savePack({ ...(pack as ContentPack), id }));
+  });
+
+  app.patch('/api/packs/:id/status', (req: Request, res: Response) => {
+    const { status, scheduledFor } = (req.body ?? {}) as {
+      status?: QueueStatus;
+      scheduledFor?: string;
+    };
+    if (!status || !VALID_QUEUE_STATUSES.has(status)) {
+      res.status(400).json({
+        error: 'Valid status (draft | approved | scheduled | rejected) is required.',
+      });
+      return;
+    }
+    const updated = db.updatePackStatus(req.params.id, status, scheduledFor);
+    if (!updated) {
+      res.status(404).json({ error: 'Content pack not found.' });
+      return;
+    }
+    res.json(updated);
+  });
+
+  app.delete('/api/packs/:id', (req: Request, res: Response) => {
+    db.deletePack(req.params.id);
+    res.status(204).end();
+  });
+
+  app.post('/api/gemini/generate-pack', async (req: Request, res: Response) => {
+    try {
+      const { brand, formats, textInput, audioInput } = req.body as {
+        brand?: BrandProfile;
+        formats?: FormatSelection;
+        textInput?: string;
+        audioInput?: { base64Data: string; mimeType: string; fileName?: string };
+      };
+
+      if (!brand || !formats) {
+        res.status(400).json({ error: 'Missing brand profile or format selection.' });
+        return;
+      }
+
+      if (!formats.xPost && !formats.carousel && !formats.reels) {
+        res.status(400).json({ error: 'Select at least one output format.' });
+        return;
+      }
+
+      const trimmedText = (textInput ?? '').trim();
+      if (!trimmedText && !audioInput?.base64Data) {
+        res.status(400).json({ error: 'Provide either a text note or a voice audio note.' });
+        return;
+      }
+
+      const parsed = await generatePackFromInput({
+        brand,
+        formats,
+        textInput: trimmedText,
+        audioInput,
+      });
+
+      res.json(parsed);
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.post('/api/gemini/sharpen', async (req: Request, res: Response) => {
+    try {
+      const { brand, platform, pack } = req.body as {
+        brand?: BrandProfile;
+        platform?: PlatformTab;
+        pack?: ContentPack;
+      };
+
+      if (!brand || !platform || !pack) {
+        res.status(400).json({ error: 'Missing brand, platform, or content pack.' });
+        return;
+      }
+
+      const ai = getAiClient();
+      const systemInstruction = `${buildBrandSystemInstruction(brand)}
+
+ADDITIONAL SHARPENING DIRECTIVE:
+Rewrite the provided ${platform} draft to eliminate every forbidden word, strip AI clichés, tighten sentences, and sound unmistakably like a sharp solo founder. For X, remove any external URLs from the main post and relocate them to \`bioOrReplyNote\`. For Reels, tighten the voiceover so total spoken words stay between 55 and 75 words (20–30 seconds).`;
+
+      const formats: FormatSelection = {
+        xPost: platform === 'x',
+        carousel: platform === 'carousel',
+        reels: platform === 'reels',
+      };
+
+      const targetPayload =
+        platform === 'x'
+          ? pack.xPost
+          : platform === 'carousel'
+            ? pack.carousel
+            : pack.reels;
+
+      const responseSchema = buildPackResponseSchema(formats);
+
+      const response = await ai.models.generateContent({
+        model: GEMINI_MODEL,
+        contents: `CURRENT ${platform.toUpperCase()} DRAFT JSON:\n${JSON.stringify(targetPayload, null, 2)}\n\nRewrite and sharpen strictly in JSON matching the schema.`,
+        config: {
+          systemInstruction,
+          responseMimeType: 'application/json',
+          responseSchema,
+        },
+      });
+
+      const rawText = (response.text ?? '').trim();
+      if (!rawText) {
+        throw new Error('Gemini returned an empty response while sharpening.');
+      }
+
+      const parsed = JSON.parse(rawText);
+      const result: Partial<Pick<ContentPack, 'xPost' | 'carousel' | 'reels'>> = {};
+
+      if (platform === 'x' && parsed.xPost) {
+        result.xPost = parsed.xPost;
+      }
+      if (platform === 'carousel' && parsed.carousel) {
+        const rawSlides = Array.isArray(parsed.carousel.slides) ? parsed.carousel.slides : [];
+        result.carousel = {
+          caption: String(parsed.carousel.caption ?? ''),
+          slides: rawSlides.map(
+            (slide: Record<string, unknown>, idx: number) => ({
+              id: pack.carousel?.slides[idx]?.id ?? `slide-sharp-${Date.now()}-${idx + 1}`,
+              slideNumber: idx + 1,
+              role:
+                slide.role === 'cover' || slide.role === 'body' || slide.role === 'cta'
+                  ? slide.role
+                  : pack.carousel?.slides[idx]?.role ??
+                    (idx === 0 ? 'cover' : rawSlides.length > 1 && idx === rawSlides.length - 1 ? 'cta' : 'body'),
+              headline: String(slide.headline ?? ''),
+              body: String(slide.body ?? ''),
+              footerNote: String(slide.footerNote ?? ''),
+            }),
+          ),
+        };
+      }
+      if (platform === 'reels' && parsed.reels) {
+        result.reels = {
+          hookTitle: String(parsed.reels.hookTitle ?? pack.reels?.hookTitle ?? ''),
+          ttsModel: 'fal-ai/elevenlabs/tts/eleven-v3',
+          ttsVoiceLabel: 'fal-ai/elevenlabs/tts/eleven-v3',
+          caption: String(parsed.reels.caption ?? ''),
+          aspectRatio: '9:16',
+          targetDurationSec: Number(parsed.reels.targetDurationSec ?? 25),
+          ...(pack.reels?.captionPosition ? { captionPosition: pack.reels.captionPosition } : {}),
+          scenes: (parsed.reels.scenes ?? []).map(
+            (scene: Record<string, unknown>, idx: number) => ({
+              id: pack.reels?.scenes[idx]?.id ?? `scene-sharp-${Date.now()}-${idx + 1}`,
+              sceneNumber: idx + 1,
+              startSec: Number(scene.startSec ?? idx * 6),
+              endSec: Number(scene.endSec ?? (idx + 1) * 6),
+              type: scene.type || 'kinetic_typography',
+              onScreenText: String(scene.onScreenText ?? ''),
+              voiceover: String(scene.voiceover ?? ''),
+              visualPrompt: scene.visualPrompt ? String(scene.visualPrompt) : undefined,
+            }),
+          ),
+        };
+      }
+
+      res.json(result);
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.post('/api/gemini/hooks', async (req: Request, res: Response) => {
+    try {
+      const { brand, platform, pack } = req.body as {
+        brand?: BrandProfile;
+        platform?: 'x' | 'reels';
+        pack?: ContentPack;
+      };
+
+      if (!brand || (platform !== 'x' && platform !== 'reels') || !pack) {
+        res.status(400).json({ error: 'Missing brand, supported platform (x | reels), or content pack.' });
+        return;
+      }
+
+      const ai = getAiClient();
+      const platformRules =
+        platform === 'x'
+          ? `Generate 3 distinct drop-in main X post variations for this content pack:
+- Each \`text\` MUST be a complete, ready-to-publish main X post strictly under 270 characters, with ZERO external URLs (no http://, https://, www., .com, .io, .ai) and ZERO hashtags.
+- Omit \`voiceover\` (or leave empty string).`
+          : `Generate 3 distinct Scene 1 opening hook variations for this 20–30s Instagram Reel:
+- \`text\`: sharp 4–10 word on-screen kinetic text for Scene 1.
+- \`voiceover\`: punchy 10–22 word spoken opening line for Scene 1 (~3–5 seconds at 140 WPM).`;
+
+      const systemInstruction = `${buildBrandSystemInstruction(brand)}
+
+HOOK VARIATIONS TASK:
+Produce exactly 3 distinct hooks covering these 3 angles (one per angle, in order):
+1. "contrarian": sharp counter-intuitive angle that challenges conventional wisdom.
+2. "metric": concrete number, delta, or hard constraint-first opening.
+3. "story": brief, grounded lived founder observation from the room.
+
+${platformRules}
+- Every word must strictly follow the brand outputLanguage (${brand.outputLanguage}) and contain ZERO forbidden words.`;
+
+      const hookResponseSchema = {
+        type: Type.OBJECT,
+        properties: {
+          hooks: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                angle: {
+                  type: Type.STRING,
+                  enum: ['contrarian', 'metric', 'story'],
+                },
+                text: {
+                  type: Type.STRING,
+                  description:
+                    platform === 'x'
+                      ? 'Complete drop-in main X post under 270 characters with zero URLs.'
+                      : 'Sharp 4–10 word on-screen kinetic text for Reels Scene 1.',
+                },
+                voiceover: {
+                  type: Type.STRING,
+                  description:
+                    platform === 'reels'
+                      ? 'Spoken opening voiceover for Reels Scene 1 (10–22 words).'
+                      : 'Empty string for X posts.',
+                },
+                rationale: {
+                  type: Type.STRING,
+                  description: 'Concise 1-sentence editorial note explaining why this angle works.',
+                },
+              },
+              required:
+                platform === 'reels'
+                  ? ['angle', 'text', 'voiceover', 'rationale']
+                  : ['angle', 'text', 'rationale'],
+            },
+          },
+        },
+        required: ['hooks'],
+      };
+
+      const contextPayload = {
+        title: pack.title,
+        sourceInput: pack.sourceInput,
+        currentDraft: platform === 'x' ? pack.xPost : pack.reels?.scenes[0] ?? pack.reels,
+      };
+
+      const response = await ai.models.generateContent({
+        model: GEMINI_MODEL,
+        contents: `CONTENT PACK CONTEXT:\n${JSON.stringify(contextPayload, null, 2)}\n\nReturn exactly 3 hook variations (contrarian, metric, story) in JSON matching the schema.`,
+        config: {
+          systemInstruction,
+          responseMimeType: 'application/json',
+          responseSchema: hookResponseSchema,
+        },
+      });
+
+      const rawText = (response.text ?? '').trim();
+      if (!rawText) {
+        throw new Error('Gemini returned an empty response while generating hooks.');
+      }
+
+      const parsed = JSON.parse(rawText);
+      const rawHooks = Array.isArray(parsed.hooks) ? parsed.hooks : [];
+      const fallbackAngles = ['contrarian', 'metric', 'story'] as const;
+
+      const hooks = rawHooks.slice(0, 3).map((item: Record<string, unknown>, idx: number) => ({
+        angle:
+          item.angle === 'contrarian' || item.angle === 'metric' || item.angle === 'story'
+            ? item.angle
+            : fallbackAngles[idx % 3],
+        text: String(item.text ?? '').trim(),
+        voiceover:
+          platform === 'reels' && typeof item.voiceover === 'string' && item.voiceover.trim()
+            ? item.voiceover.trim()
+            : undefined,
+        rationale: String(item.rationale ?? '').trim(),
+      }));
+
+      res.json({ hooks });
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  await mountFrontendAndListen(app);
+}
+
+function resolveCliArg(flag: string): string | undefined {
+  const idx = process.argv.indexOf(flag);
+  if (idx !== -1 && process.argv[idx + 1]) {
+    return process.argv[idx + 1];
+  }
+  const prefix = `${flag}=`;
+  const inline = process.argv.find((arg) => arg.startsWith(prefix));
+  return inline ? inline.slice(prefix.length) : undefined;
+}
+
+function resolvePort(): number {
+  const cliPort = Number(resolveCliArg('--port'));
+  if (Number.isFinite(cliPort) && cliPort > 0) {
+    return cliPort;
+  }
+  const envPort = Number(process.env.PORT);
+  if (Number.isFinite(envPort) && envPort > 0) {
+    return envPort;
+  }
+  return 3000;
+}
+
+function resolveHost(): string {
+  return resolveCliArg('--host') || process.env.HOST || '127.0.0.1';
+}
+
+async function mountFrontendAndListen(app: express.Express) {
+  if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: {
+        middlewareMode: true,
+        allowedHosts: true,
+        hmr: process.env.DISABLE_HMR !== 'true',
+        watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.resolve(__dirname, 'dist');
+    app.use(express.static(distPath));
+    app.get('*', (_req: Request, res: Response) => {
+      const indexFile = path.join(distPath, 'index.html');
+      if (fs.existsSync(indexFile)) {
+        res.sendFile(indexFile);
+      } else {
+        res.status(404).send('Build output not found. Run npm run build first.');
+      }
+    });
+  }
+
+  const port = resolvePort();
+  const host = resolveHost();
+  app.listen(port, host, () => {
+    console.log(`Squadpost server running on http://${host}:${port}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start Squadpost server:', err);
+  process.exit(1);
+});

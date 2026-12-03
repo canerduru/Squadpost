@@ -1,0 +1,162 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  calculateReelsTiming,
+  detectLinksInXPost,
+  evaluatePackGuardrails,
+  MAX_X_CHARS,
+  scanForbiddenWords,
+  slugifyFilename,
+} from './contentGuardrails';
+import type { ContentPack, ReelsScene } from '../types/content';
+
+test('detectLinksInXPost detects http, https, www, and bare .com/.io domains', () => {
+  assert.deepEqual(detectLinksInXPost('Clean tweet with zero links and strong opinion.'), []);
+  assert.deepEqual(detectLinksInXPost('Check out https://squadpost.app/launch for details'), [
+    'https://squadpost.app/launch',
+  ]);
+  assert.deepEqual(detectLinksInXPost('Read more at example.com/docs today'), ['example.com/docs']);
+  assert.deepEqual(detectLinksInXPost('Visit www.acme.io now'), ['www.acme.io']);
+});
+
+test('scanForbiddenWords catches English and Turkish banned phrases accurately', () => {
+  const samplePack: Pick<ContentPack, 'xPost' | 'carousel' | 'reels'> = {
+    xPost: {
+      mainPost: 'Let us delve into why latency matters in 2026.',
+      thread: ['This is a real game-changer for small teams.'],
+      bioOrReplyNote: 'Link in bio',
+    },
+    carousel: {
+      caption: 'Bu gerçekten devrim niteliğinde bir yaklaşım.',
+      slides: [
+        {
+          id: 's1',
+          slideNumber: 1,
+          headline: 'Unlock faster workflows',
+          body: 'Ship weekly without meetings.',
+          footerNote: '@brand',
+        },
+      ],
+    },
+    reels: {
+      hookTitle: 'Latency Hook',
+      ttsModel: 'fal-ai/elevenlabs/tts/eleven-v3',
+      ttsVoiceLabel: 'fal-ai/elevenlabs/tts/eleven-v3',
+      caption: 'Short reel',
+      aspectRatio: '9:16',
+      targetDurationSec: 25,
+      scenes: [
+        {
+          id: 'r1',
+          sceneNumber: 1,
+          startSec: 0,
+          endSec: 3,
+          type: 'ai_broll_hook',
+          onScreenText: 'Stop waiting',
+          voiceover: "In today's fast-paced world, slow builds kill momentum.",
+        },
+      ],
+    },
+  };
+
+  const banned = [
+    'delve',
+    'game-changer',
+    'unlock',
+    "in today's fast-paced world",
+    'devrim niteliğinde',
+  ];
+
+  const matches = scanForbiddenWords(samplePack, banned);
+  assert.equal(matches.length, 5);
+  assert.equal(matches.some((m) => m.platform === 'x' && m.word === 'delve'), true);
+  assert.equal(matches.some((m) => m.platform === 'x' && m.word === 'game-changer'), true);
+  assert.equal(matches.some((m) => m.platform === 'carousel' && m.word === 'devrim niteliğinde'), true);
+  assert.equal(matches.some((m) => m.platform === 'carousel' && m.word === 'unlock'), true);
+  assert.equal(
+    matches.some((m) => m.platform === 'reels' && m.word === "in today's fast-paced world"),
+    true,
+  );
+});
+
+test('evaluatePackGuardrails flags over-limit tweets (270+), thread replies, and links together', () => {
+  assert.equal(MAX_X_CHARS, 270);
+  const longText = `${'a'.repeat(260)} https://acme.com`;
+  const report = evaluatePackGuardrails(
+    {
+      xPost: {
+        mainPost: longText,
+        thread: ['Short reply', 'b'.repeat(275)],
+        bioOrReplyNote: '',
+      },
+    },
+    ['delve'],
+  );
+
+  assert.equal(report.hasLinkInMainXPost, true);
+  assert.equal(report.isXOverLimit, true);
+  assert.deepEqual(report.xThreadOverLimitIndices, [3]);
+  assert.equal(report.detectedLinks[0], 'https://acme.com');
+  assert.equal(report.forbiddenMatches.length, 0);
+});
+
+test('calculateReelsTiming scores 58 words (~25s at 140 WPM) as optimal', () => {
+  const words58 = Array.from({ length: 58 }, (_, i) => `word${i + 1}`).join(' ');
+  const scenes: ReelsScene[] = [
+    {
+      id: '1',
+      sceneNumber: 1,
+      startSec: 0,
+      endSec: 3,
+      type: 'ai_broll_hook',
+      onScreenText: 'Hook',
+      voiceover: words58.split(' ').slice(0, 8).join(' '),
+    },
+    {
+      id: '2',
+      sceneNumber: 2,
+      startSec: 3,
+      endSec: 25,
+      type: 'screen_demo',
+      onScreenText: 'Demo',
+      voiceover: words58.split(' ').slice(8).join(' '),
+    },
+  ];
+
+  const summary = calculateReelsTiming(scenes);
+  assert.equal(summary.totalWords, 58);
+  assert.equal(summary.estimatedSeconds, 25);
+  assert.equal(summary.status, 'optimal');
+});
+
+test('calculateReelsTiming classifies short and long scripts properly', () => {
+  const shortScenes: ReelsScene[] = [
+    {
+      id: '1',
+      sceneNumber: 1,
+      startSec: 0,
+      endSec: 4,
+      type: 'kinetic_title',
+      onScreenText: 'Hi',
+      voiceover: 'Just ten quick words to test short duration status.',
+    },
+  ];
+  assert.equal(calculateReelsTiming(shortScenes).status, 'short');
+
+  const longScenes: ReelsScene[] = [
+    {
+      id: '1',
+      sceneNumber: 1,
+      startSec: 0,
+      endSec: 35,
+      type: 'kinetic_typography',
+      onScreenText: 'Long',
+      voiceover: Array.from({ length: 90 }, () => 'spoken').join(' '),
+    },
+  ];
+  assert.equal(calculateReelsTiming(longScenes).status, 'long');
+});
+
+test('slugifyFilename sanitizes project titles cleanly', () => {
+  assert.equal(slugifyFilename('Project 01 — SaaS Product'), 'project-01-saas-product');
+});

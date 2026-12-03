@@ -1,0 +1,339 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ApprovalQueue } from './components/ApprovalQueue';
+import { BrandManager } from './components/BrandManager';
+import { CreateStudio } from './components/CreateStudio';
+import { MissionCockpit } from './components/MissionCockpit';
+import { Sidebar } from './components/Sidebar';
+import { SystemHandoff } from './components/SystemHandoff';
+import { TopContextBar } from './components/TopContextBar';
+import { useLanguage } from './i18n/LanguageContext';
+import { storageService } from './services/storageService';
+import type {
+  ActiveSection,
+  BrandProfile,
+  ContentPack,
+  QueueStatus,
+} from './types/content';
+
+export default function App() {
+  const { t } = useLanguage();
+  const [activeSection, setActiveSection] = useState<ActiveSection>('cockpit');
+  const [brands, setBrands] = useState<BrandProfile[]>([]);
+  const [packs, setPacks] = useState<ContentPack[]>([]);
+  const [activeBrandId, setActiveBrandId] = useState<string>('');
+  const [selectedPackId, setSelectedPackId] = useState<string | null>(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [isHydrated, setIsHydrated] = useState(false);
+  const [hydrateError, setHydrateError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const saveTimersRef = useRef<Map<string, number>>(new Map());
+  const pendingPacksRef = useRef<Map<string, ContentPack>>(new Map());
+
+  const clearPendingSaves = useCallback((packId?: string) => {
+    if (packId) {
+      const timer = saveTimersRef.current.get(packId);
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+        saveTimersRef.current.delete(packId);
+      }
+      pendingPacksRef.current.delete(packId);
+      return;
+    }
+    saveTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+    saveTimersRef.current.clear();
+    pendingPacksRef.current.clear();
+  }, []);
+
+  const hydrate = useCallback(async () => {
+    setHydrateError(null);
+    try {
+      const [loadedBrands, loadedPacks, storedBrandId] = await Promise.all([
+        storageService.listBrands(),
+        storageService.listPacks(),
+        storageService.getActiveBrandId(),
+      ]);
+      setBrands(loadedBrands);
+      setPacks(loadedPacks);
+      const validActive =
+        storedBrandId && loadedBrands.some((b) => b.id === storedBrandId)
+          ? storedBrandId
+          : loadedBrands[0]?.id ?? '';
+      setActiveBrandId(validActive);
+      setSelectedPackId(loadedPacks[0]?.id ?? null);
+      setIsHydrated(true);
+    } catch (err) {
+      setHydrateError(
+        err instanceof Error ? err.message : t.common.loadErrorTitle,
+      );
+    }
+  }, [t.common.loadErrorTitle]);
+
+  useEffect(() => {
+    void hydrate();
+  }, [hydrate]);
+
+  useEffect(() => {
+    return () => {
+      pendingPacksRef.current.forEach((pack) => {
+        void storageService.savePack(pack).catch(() => {
+          // Best-effort flush on teardown
+        });
+      });
+      clearPendingSaves();
+    };
+  }, [clearPendingSaves]);
+
+  const activeBrand = useMemo(
+    () => brands.find((b) => b.id === activeBrandId) ?? brands[0],
+    [brands, activeBrandId],
+  );
+
+  const draftCount = useMemo(
+    () => packs.filter((p) => p.status === 'draft').length,
+    [packs],
+  );
+
+  const handleSelectBrand = (brandId: string) => {
+    setActiveBrandId(brandId);
+    void storageService.setActiveBrandId(brandId);
+  };
+
+  const handleSaveBrand = async (brand: BrandProfile) => {
+    const saved = await storageService.saveBrand(brand);
+    setBrands((prev) => {
+      const exists = prev.some((b) => b.id === saved.id);
+      return exists ? prev.map((b) => (b.id === saved.id ? saved : b)) : [...prev, saved];
+    });
+  };
+
+  const handleDeleteBrand = async (brandId: string) => {
+    await storageService.deleteBrand(brandId);
+    setBrands((prev) => {
+      const next = prev.filter((b) => b.id !== brandId);
+      if (activeBrandId === brandId && next[0]) {
+        handleSelectBrand(next[0].id);
+      }
+      return next;
+    });
+  };
+
+  const handlePackGenerated = async (pack: ContentPack) => {
+    const saved = await storageService.savePack(pack);
+    setPacks((prev) => [saved, ...prev]);
+    setSelectedPackId(saved.id);
+    setActiveSection('queue');
+  };
+
+  const handleUpdatePack = (pack: ContentPack) => {
+    setPacks((prev) => prev.map((p) => (p.id === pack.id ? pack : p)));
+    pendingPacksRef.current.set(pack.id, pack);
+    const existingTimer = saveTimersRef.current.get(pack.id);
+    if (existingTimer !== undefined) {
+      window.clearTimeout(existingTimer);
+    }
+    const timerId = window.setTimeout(() => {
+      saveTimersRef.current.delete(pack.id);
+      const latest = pendingPacksRef.current.get(pack.id);
+      pendingPacksRef.current.delete(pack.id);
+      if (!latest) return;
+      void storageService
+        .savePack(latest)
+        .then(() => {
+          setSaveError(null);
+        })
+        .catch(() => {
+          setSaveError(t.common.saveErrorBanner);
+        });
+    }, 500);
+    saveTimersRef.current.set(pack.id, timerId);
+  };
+
+  const handleUpdatePackStatus = async (
+    packId: string,
+    status: QueueStatus,
+    scheduledFor?: string,
+    options?: { persist?: boolean },
+  ) => {
+    if (options?.persist === false) {
+      setPacks((prev) =>
+        prev.map((p) =>
+          p.id === packId
+            ? {
+                ...p,
+                status,
+                scheduledFor: scheduledFor ?? p.scheduledFor,
+                updatedAt: new Date().toISOString(),
+              }
+            : p,
+        ),
+      );
+      return;
+    }
+    const updated = await storageService.updatePackStatus(packId, status, scheduledFor);
+    if (!updated) return;
+    setPacks((prev) => prev.map((p) => (p.id === packId ? updated : p)));
+  };
+
+  const handleDeletePack = async (packId: string) => {
+    clearPendingSaves(packId);
+    await storageService.deletePack(packId);
+    setPacks((prev) => {
+      const next = prev.filter((p) => p.id !== packId);
+      if (selectedPackId === packId) {
+        setSelectedPackId(next[0]?.id ?? null);
+      }
+      return next;
+    });
+  };
+
+  const handleResetDemoData = async () => {
+    clearPendingSaves();
+    const { brands: nextBrands, packs: nextPacks } = await storageService.resetDemoData();
+    setBrands(nextBrands);
+    setPacks(nextPacks);
+    if (nextBrands[0]) handleSelectBrand(nextBrands[0].id);
+    setSelectedPackId(nextPacks[0]?.id ?? null);
+  };
+
+  if (!isHydrated) {
+    return (
+      <div className="min-h-screen bg-[#0B0E14] flex items-center justify-center p-6">
+        {hydrateError ? (
+          <div className="max-w-md rounded-xl border border-[#232C3F] bg-[#121722] p-6 text-center space-y-3">
+            <div className="font-display text-sm font-semibold text-[#F1F5F9]">
+              {t.common.loadErrorTitle}
+            </div>
+            <p className="font-mono text-xs text-[#F87171] break-words">{hydrateError}</p>
+            <button
+              type="button"
+              onClick={() => void hydrate()}
+              className="inline-flex items-center justify-center rounded-lg bg-[#2563EB] px-4 py-2 text-xs font-medium text-white hover:bg-[#1D4ED8] transition-colors"
+            >
+              {t.common.loadErrorRetry}
+            </button>
+          </div>
+        ) : (
+          <div className="font-mono text-xs text-[#94A3B8]">{t.common.loadingWorkspace}</div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="squadpost-dark min-h-screen bg-[#0B0E14] text-[#F1F5F9]">
+      <Sidebar
+        activeSection={activeSection}
+        onSelectSection={setActiveSection}
+        activeBrand={activeBrand}
+        draftCount={draftCount}
+        brandCount={brands.length}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+      />
+
+      <div
+        className={`flex min-h-screen flex-col transition-[padding] duration-200 ${
+          sidebarCollapsed ? 'lg:pl-[64px]' : 'lg:pl-[228px]'
+        }`}
+      >
+        <TopContextBar
+          activeSection={activeSection}
+          brands={brands}
+          activeBrandId={activeBrandId}
+          onSelectBrand={handleSelectBrand}
+          onNavigateCreate={() => setActiveSection('create')}
+          onOpenMobileMenu={() => setMobileMenuOpen(true)}
+        />
+
+        {saveError && (
+          <div
+            role="alert"
+            className="mx-4 mt-3 flex items-center justify-between gap-3 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-4 py-2 text-xs text-[#B91C1C]"
+          >
+            <span>{saveError}</span>
+            <button
+              type="button"
+              onClick={() => setSaveError(null)}
+              className="font-mono text-[11px] underline"
+            >
+              ×
+            </button>
+          </div>
+        )}
+
+        <main
+          className={`flex-1 ${
+            activeSection === 'cockpit'
+              ? 'px-3 py-3.5 sm:px-4 lg:px-5 lg:py-4'
+              : 'px-4 py-5 sm:px-6 lg:px-7 lg:py-6'
+          }`}
+        >
+          {activeSection === 'cockpit' && (
+            <MissionCockpit
+              brands={brands}
+              packs={packs}
+              activeBrandId={activeBrandId}
+              onSelectBrand={handleSelectBrand}
+              onOpenPackInQueue={(packId) => {
+                setSelectedPackId(packId);
+                setActiveSection('queue');
+              }}
+              onQuickApprovePack={(packId) => {
+                void handleUpdatePackStatus(packId, 'approved');
+              }}
+              onNavigateCreate={(brandId) => {
+                if (brandId) handleSelectBrand(brandId);
+                setActiveSection('create');
+              }}
+              onNavigateBrands={() => setActiveSection('brands')}
+            />
+          )}
+
+          {activeSection === 'create' && (
+            <CreateStudio
+              brands={brands}
+              activeBrandId={activeBrandId}
+              onSelectBrand={handleSelectBrand}
+              onPackGenerated={handlePackGenerated}
+            />
+          )}
+
+          {activeSection === 'queue' && (
+            <ApprovalQueue
+              brands={brands}
+              packs={packs}
+              selectedPackId={selectedPackId}
+              onSelectPack={setSelectedPackId}
+              onUpdatePack={handleUpdatePack}
+              onUpdateStatus={handleUpdatePackStatus}
+              onDeletePack={handleDeletePack}
+              onSaveBrand={handleSaveBrand}
+              onNavigateCreate={() => setActiveSection('create')}
+            />
+          )}
+
+          {activeSection === 'brands' && (
+            <BrandManager
+              brands={brands}
+              activeBrandId={activeBrandId}
+              onSelectActiveBrand={handleSelectBrand}
+              onSaveBrand={handleSaveBrand}
+              onDeleteBrand={handleDeleteBrand}
+            />
+          )}
+
+          {activeSection === 'system' && (
+            <SystemHandoff
+              brandCount={brands.length}
+              packCount={packs.length}
+              onResetDemoData={handleResetDemoData}
+            />
+          )}
+        </main>
+      </div>
+    </div>
+  );
+}

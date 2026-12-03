@@ -1,0 +1,716 @@
+import {
+  AlertCircle,
+  Check,
+  FileAudio,
+  Loader2,
+  Mic,
+  Square,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { useLanguage } from '../i18n/LanguageContext';
+import { fileToAudioPayload, generateContentPack } from '../services/geminiService';
+import type { AudioInputPayload } from '../services/geminiService';
+import type { BrandProfile, ContentPack, FormatSelection } from '../types/content';
+
+interface CreateStudioProps {
+  brands: BrandProfile[];
+  activeBrandId: string;
+  onSelectBrand: (brandId: string) => void;
+  onPackGenerated: (pack: ContentPack) => void;
+}
+
+export function CreateStudio({
+  brands,
+  activeBrandId,
+  onSelectBrand,
+  onPackGenerated,
+}: CreateStudioProps) {
+  const { t, fmt } = useLanguage();
+  const activeBrand = brands.find((b) => b.id === activeBrandId) ?? brands[0];
+
+  const loadingSteps = [
+    t.create.loadingStep1,
+    t.create.loadingStep2,
+    t.create.loadingStep3,
+  ];
+
+  const [inputTab, setInputTab] = useState<'text' | 'audio'>('text');
+  const [textInput, setTextInput] = useState('');
+  const [audioNoteContext, setAudioNoteContext] = useState('');
+
+  // Audio recording / upload state
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordingSec, setRecordingSec] = useState(0);
+  const [audioPayload, setAudioPayload] = useState<AudioInputPayload | null>(null);
+  const [audioPreviewUrl, setAudioPreviewUrl] = useState<string | null>(null);
+  const [audioError, setAudioError] = useState<string | null>(null);
+
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const timerRef = useRef<number | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Format toggles (automatically synced with active brand's defaultFormats)
+  const [formats, setFormats] = useState<FormatSelection>(() => ({
+    xPost: activeBrand?.defaultFormats?.xPost ?? true,
+    carousel: activeBrand?.defaultFormats?.carousel ?? true,
+    reels: activeBrand?.defaultFormats?.reels ?? true,
+  }));
+
+  useEffect(() => {
+    if (!activeBrand) return;
+    setFormats({
+      xPost: activeBrand.defaultFormats?.xPost ?? true,
+      carousel: activeBrand.defaultFormats?.carousel ?? true,
+      reels: activeBrand.defaultFormats?.reels ?? true,
+    });
+  }, [
+    activeBrand?.id,
+    activeBrand?.defaultFormats?.xPost,
+    activeBrand?.defaultFormats?.carousel,
+    activeBrand?.defaultFormats?.reels,
+  ]);
+
+  // Generation state
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [loadingStepIndex, setLoadingStepIndex] = useState(0);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  // Revoke object URL whenever preview URL changes or component unmounts
+  useEffect(() => {
+    return () => {
+      if (audioPreviewUrl) {
+        URL.revokeObjectURL(audioPreviewUrl);
+      }
+    };
+  }, [audioPreviewUrl]);
+
+  // Cleanly stop active recording timer, MediaRecorder, and microphone MediaStream on unmount
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) {
+        window.clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
+      const recorder = mediaRecorderRef.current;
+      if (recorder) {
+        recorder.ondataavailable = null;
+        recorder.onstop = null;
+        if (recorder.state !== 'inactive') {
+          try {
+            recorder.stop();
+          } catch {
+            // Ignore recorder stop errors during teardown
+          }
+        }
+        mediaRecorderRef.current = null;
+      }
+      const stream = mediaStreamRef.current;
+      if (stream) {
+        stream.getTracks().forEach((track) => track.stop());
+        mediaStreamRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isGenerating) {
+      setLoadingStepIndex(0);
+      return;
+    }
+    const stepTimer = window.setInterval(() => {
+      setLoadingStepIndex((prev) => (prev < 2 ? prev + 1 : prev));
+    }, 1800);
+    return () => window.clearInterval(stepTimer);
+  }, [isGenerating]);
+
+  const formatTimer = (seconds: number) => {
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  };
+
+  const clearAudio = () => {
+    setAudioPayload(null);
+    setAudioPreviewUrl(null);
+    setRecordingSec(0);
+    setAudioError(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const startRecording = async () => {
+    setAudioError(null);
+    setFormError(null);
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      setAudioError(t.create.micNotSupported);
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaStreamRef.current = stream;
+      const preferredMime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+        ? 'audio/webm;codecs=opus'
+        : MediaRecorder.isTypeSupported('audio/webm')
+          ? 'audio/webm'
+          : '';
+      const recorder = preferredMime
+        ? new MediaRecorder(stream, { mimeType: preferredMime })
+        : new MediaRecorder(stream);
+
+      audioChunksRef.current = [];
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) audioChunksRef.current.push(event.data);
+      };
+
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((track) => track.stop());
+        if (mediaStreamRef.current === stream) {
+          mediaStreamRef.current = null;
+        }
+        const mimeType = recorder.mimeType || 'audio/webm';
+        const blob = new Blob(audioChunksRef.current, { type: mimeType });
+        const fileName = `voice-note-${new Date().toISOString().slice(11, 19).replace(/:/g, '')}.webm`;
+        try {
+          const encoded = await fileToAudioPayload(blob, fileName);
+          setAudioPayload(encoded);
+          setAudioPreviewUrl(URL.createObjectURL(blob));
+        } catch (err) {
+          setAudioError(err instanceof Error ? err.message : t.create.audioProcessError);
+        }
+      };
+
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setIsRecording(true);
+      setRecordingSec(0);
+      timerRef.current = window.setInterval(() => {
+        setRecordingSec((s) => s + 1);
+      }, 1000);
+    } catch {
+      setAudioError(t.create.micBlocked);
+    }
+  };
+
+  const stopRecording = () => {
+    if (timerRef.current !== null) {
+      window.clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.stop();
+    } else if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((track) => track.stop());
+      mediaStreamRef.current = null;
+    }
+    setIsRecording(false);
+  };
+
+  const handleAudioFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setAudioError(null);
+    setFormError(null);
+    try {
+      const encoded = await fileToAudioPayload(file, file.name);
+      setAudioPayload(encoded);
+      setAudioPreviewUrl(URL.createObjectURL(file));
+    } catch (err) {
+      setAudioError(err instanceof Error ? err.message : t.create.audioLoadError);
+    }
+  };
+
+  const toggleFormat = (key: keyof FormatSelection) => {
+    setFormats((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const handleGenerate = async () => {
+    if (!activeBrand) return;
+    setFormError(null);
+
+    if (!formats.xPost && !formats.carousel && !formats.reels) {
+      setFormError(t.create.errNoFormat);
+      return;
+    }
+
+    if (inputTab === 'text' && !textInput.trim()) {
+      setFormError(t.create.errEmptyText);
+      return;
+    }
+
+    if (inputTab === 'audio' && !audioPayload) {
+      setFormError(t.create.errNoAudio);
+      return;
+    }
+
+    setIsGenerating(true);
+    setLoadingStepIndex(0);
+
+    try {
+      const result = await generateContentPack({
+        brand: activeBrand,
+        formats,
+        textInput: inputTab === 'text' ? textInput.trim() : audioNoteContext.trim() || undefined,
+        audioInput: inputTab === 'audio' ? audioPayload ?? undefined : undefined,
+      });
+
+      const now = new Date().toISOString();
+      const newPack: ContentPack = {
+        id: `pack-${Date.now()}`,
+        brandId: activeBrand.id,
+        title: result.title || 'Untitled Content Pack',
+        sourceType: inputTab,
+        sourceInput:
+          inputTab === 'text'
+            ? textInput.trim()
+            : result.sourceSummary || audioNoteContext.trim() || `Audio note: ${audioPayload?.fileName ?? 'recording'}`,
+        sourceAudioName: inputTab === 'audio' ? audioPayload?.fileName : undefined,
+        status: 'draft',
+        createdAt: now,
+        updatedAt: now,
+        formats: { ...formats },
+        xPost: result.xPost,
+        carousel: result.carousel,
+        reels: result.reels,
+      };
+
+      onPackGenerated(newPack);
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? err.message : t.create.errGenFailed,
+      );
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  if (!activeBrand) {
+    return (
+      <div className="mx-auto max-w-3xl py-16 text-center">
+        <p className="text-sm text-[#666666]">{t.create.noBrandFallback}</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-[920px] space-y-8 pb-16">
+      {/* Page Intro */}
+      <div className="space-y-1">
+        <h2 className="font-display text-2xl font-semibold tracking-tight text-[#111111]">
+          {t.create.heading}
+        </h2>
+        <p className="text-sm text-[#666666]">{t.create.subtitle}</p>
+      </div>
+
+      {/* Main Editorial Composer Panel */}
+      <div className="rounded-xl border border-[#EAEAEA] bg-white shadow-[0_1px_3px_rgba(0,0,0,0.03)] divide-y divide-[#EAEAEA]">
+        {/* STEP 1: Active Project Context */}
+        <section className="p-6 sm:p-7 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-4">
+            <div>
+              <div className="text-xs font-mono text-[#666666]">{t.create.step01}</div>
+              <h3 className="font-display text-[15px] font-semibold text-[#111111]">
+                {t.create.step01Title}
+              </h3>
+            </div>
+            <div className="text-xs text-[#555555] font-mono tabular-nums">
+              {fmt(t.create.brandMetaSummary, {
+                lang: activeBrand.outputLanguage,
+                bannedCount: activeBrand.forbiddenWords.length,
+                exampleCount: activeBrand.examplePosts.length,
+              })}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            {brands.map((brand) => {
+              const selected = brand.id === activeBrand.id;
+              return (
+                <button
+                  key={brand.id}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => onSelectBrand(brand.id)}
+                  className={`flex items-start gap-2.5 rounded-lg border px-3.5 py-3 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#111111] ${
+                    selected
+                      ? 'border-[#111111] bg-[#FAFAFA] shadow-[0_1px_4px_rgba(0,0,0,0.04)]'
+                      : 'border-[#EAEAEA] bg-white hover:border-[#CCCCCC]'
+                  }`}
+                >
+                  <span
+                    className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: brand.accentColor }}
+                    aria-hidden="true"
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center justify-between gap-1.5">
+                      <span className="block truncate text-[13px] font-medium text-[#111111]">
+                        {brand.name}
+                      </span>
+                      {selected && <Check className="h-3.5 w-3.5 shrink-0 text-[#111111]" />}
+                    </span>
+                    <span className="mt-0.5 flex items-center gap-1.5 text-[11.5px] text-[#555555]">
+                      <span className="truncate">{brand.niche}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono text-[11px]">{brand.outputLanguage}</span>
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* STEP 2: Raw Input (Text / Multimodal Voice Note) */}
+        <section className="p-6 sm:p-7 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="text-xs font-mono text-[#666666]">{t.create.step02}</div>
+              <h3 className="font-display text-[15px] font-semibold text-[#111111]">
+                {t.create.step02Title}
+              </h3>
+            </div>
+
+            {/* Clean Segmented Input Tabs */}
+            <div
+              role="tablist"
+              aria-label={t.create.inputModeAria}
+              className="grid w-full sm:w-auto sm:inline-flex grid-cols-2 rounded-lg bg-[#F4F4F5] p-1"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={inputTab === 'text'}
+                onClick={() => {
+                  setInputTab('text');
+                  setFormError(null);
+                }}
+                className={`rounded-md px-2.5 sm:px-3 py-1.5 text-xs font-medium transition-colors truncate ${
+                  inputTab === 'text'
+                    ? 'bg-white text-[#111111] shadow-xs'
+                    : 'text-[#666666] hover:text-[#111111]'
+                }`}
+              >
+                <span className="sm:hidden">{t.create.tabTextShort}</span>
+                <span className="hidden sm:inline">{t.create.tabTextFull}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={inputTab === 'audio'}
+                onClick={() => {
+                  setInputTab('audio');
+                  setFormError(null);
+                }}
+                className={`rounded-md px-2.5 sm:px-3 py-1.5 text-xs font-medium transition-colors truncate ${
+                  inputTab === 'audio'
+                    ? 'bg-white text-[#111111] shadow-xs'
+                    : 'text-[#666666] hover:text-[#111111]'
+                }`}
+              >
+                <span className="sm:hidden">{t.create.tabAudioShort}</span>
+                <span className="hidden sm:inline">{t.create.tabAudioFull}</span>
+              </button>
+            </div>
+          </div>
+
+          {inputTab === 'text' ? (
+            <div className="space-y-2">
+              <label htmlFor="raw-founder-idea" className="sr-only">
+                {t.create.textLabelSr}
+              </label>
+              <textarea
+                id="raw-founder-idea"
+                rows={6}
+                value={textInput}
+                onChange={(e) => {
+                  setTextInput(e.target.value);
+                  if (formError) setFormError(null);
+                }}
+                onKeyDown={(e) => {
+                  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !isGenerating) {
+                    e.preventDefault();
+                    void handleGenerate();
+                  }
+                }}
+                placeholder={
+                  activeBrand.outputLanguage === 'TR'
+                    ? t.create.textPlaceholderTr
+                    : t.create.textPlaceholderEn
+                }
+                className="w-full rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-4 py-3 text-sm leading-relaxed text-[#111111] placeholder:text-[#666666] focus:border-[#111111] focus:bg-white focus:outline-none transition-colors"
+              />
+              <div className="flex items-center justify-between gap-2 text-xs text-[#666666]">
+                <span>{t.create.textHint}</span>
+                <span className="font-mono tabular-nums shrink-0">
+                  {fmt(t.common.chars, { count: textInput.trim().length })}
+                </span>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {/* Recorder + Upload surface */}
+              <div className="rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] p-5">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="text-sm font-medium text-[#111111]">
+                      {t.create.audioHeading}
+                    </div>
+                    <p className="text-xs text-[#666666]">{t.create.audioDescription}</p>
+                  </div>
+
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    {!isRecording ? (
+                      <button
+                        type="button"
+                        onClick={startRecording}
+                        className="inline-flex items-center gap-2 rounded-lg bg-[#111111] px-4 py-2 text-xs font-medium text-white hover:bg-[#262626] transition-colors whitespace-nowrap"
+                      >
+                        <Mic className="h-3.5 w-3.5" />
+                        <span>{t.create.recordButton}</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={stopRecording}
+                        className="inline-flex items-center gap-2 rounded-lg bg-[#DC2626] px-4 py-2 text-xs font-medium text-white hover:bg-[#B91C1C] transition-colors whitespace-nowrap"
+                      >
+                        <Square className="h-3 w-3 fill-current" />
+                        <span>{fmt(t.create.stopRecording, { time: formatTimer(recordingSec) })}</span>
+                      </button>
+                    )}
+
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept=".mp3,.wav,.m4a,.webm,audio/*"
+                      onChange={handleAudioFileUpload}
+                      className="hidden"
+                      id="voice-note-upload"
+                    />
+                    <label
+                      htmlFor="voice-note-upload"
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#EAEAEA] bg-white px-3.5 py-2 text-xs font-medium text-[#111111] hover:bg-[#FAFAFA] transition-colors whitespace-nowrap"
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      <span>{t.create.uploadAudio}</span>
+                    </label>
+                  </div>
+                </div>
+
+                {/* Live Recording Indicator */}
+                {isRecording && (
+                  <div className="mt-4 flex items-center justify-between border-t border-[#EAEAEA] pt-4">
+                    <div className="flex items-center gap-3">
+                      <span className="h-2.5 w-2.5 rounded-full bg-[#DC2626] animate-pulse" />
+                      <span className="text-xs font-medium text-[#111111]">
+                        {t.create.listeningMic}
+                      </span>
+                      <div className="flex items-end gap-1 h-4" aria-hidden="true">
+                        {[10, 16, 8, 14, 12, 16, 9].map((h, i) => (
+                          <span
+                            key={i}
+                            className="w-0.5 rounded-full bg-[#111111] animate-pulse"
+                            style={{ height: `${h}px`, animationDelay: `${i * 90}ms` }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                    <span className="font-mono text-xs font-medium tabular-nums text-[#DC2626]">
+                      {formatTimer(recordingSec)}
+                    </span>
+                  </div>
+                )}
+
+                {/* Ready Audio Preview */}
+                {audioPayload && !isRecording && (
+                  <div className="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-[#EAEAEA] pt-4">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <FileAudio className="h-4 w-4 shrink-0 text-[#111111]" />
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-medium text-[#111111]">
+                          {audioPayload.fileName}
+                        </div>
+                        <div className="font-mono text-[11px] text-[#666666]">
+                          {fmt(t.create.readyAudioSub, { mimeType: audioPayload.mimeType })}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      {audioPreviewUrl && (
+                        <audio controls src={audioPreviewUrl} className="h-8 max-w-[210px]" />
+                      )}
+                      <button
+                        type="button"
+                        onClick={clearAudio}
+                        aria-label={t.create.removeAudioAria}
+                        className="rounded-md p-1.5 text-[#666666] hover:bg-white hover:text-[#DC2626] transition-colors"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {audioError && (
+                  <div className="mt-3 flex items-start gap-2 text-xs text-[#B91C1C]">
+                    <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                    <span>{audioError}</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Optional short angle note alongside audio */}
+              <div>
+                <label
+                  htmlFor="audio-context-note"
+                  className="block text-xs font-medium text-[#666666] mb-1.5"
+                >
+                  {t.create.optionalAngleLabel}
+                </label>
+                <input
+                  id="audio-context-note"
+                  type="text"
+                  value={audioNoteContext}
+                  onChange={(e) => setAudioNoteContext(e.target.value)}
+                  placeholder={t.create.optionalAnglePlaceholder}
+                  className="w-full rounded-lg border border-[#EAEAEA] bg-white px-3.5 py-2 text-sm text-[#111111] placeholder:text-[#999999] focus:border-[#111111] focus:outline-none"
+                />
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* STEP 3: Formats to Generate */}
+        <section className="p-6 sm:p-7 space-y-4">
+          <div>
+            <div className="text-xs font-mono text-[#666666]">{t.create.step03}</div>
+            <h3 className="font-display text-[15px] font-semibold text-[#111111]">
+              {t.create.step03Title}
+            </h3>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {(
+              [
+                {
+                  key: 'xPost' as const,
+                  title: t.create.formatXTitle,
+                  meta: t.create.formatXMeta,
+                },
+                {
+                  key: 'carousel' as const,
+                  title: t.create.formatCarouselTitle,
+                  meta: t.create.formatCarouselMeta,
+                },
+                {
+                  key: 'reels' as const,
+                  title: t.create.formatReelsTitle,
+                  meta: t.create.formatReelsMeta,
+                },
+              ] as const
+            ).map((item) => {
+              const checked = formats[item.key];
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  role="checkbox"
+                  aria-checked={checked}
+                  onClick={() => toggleFormat(item.key)}
+                  className={`flex items-start gap-3 rounded-lg border p-3.5 text-left transition-colors ${
+                    checked
+                      ? 'border-[#111111] bg-[#FAFAFA]'
+                      : 'border-[#EAEAEA] bg-white hover:border-[#D4D4D4]'
+                  }`}
+                >
+                  <span
+                    className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors ${
+                      checked
+                        ? 'border-[#111111] bg-[#111111] text-white'
+                        : 'border-[#CCCCCC] bg-white'
+                    }`}
+                  >
+                    {checked && <Check className="h-3 w-3" />}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-[13px] font-medium text-[#111111]">
+                      {item.title}
+                    </span>
+                    <span className="mt-0.5 block text-[11.5px] text-[#666666]">
+                      {item.meta}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Action Footer */}
+        <section className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-[#FAFAFA]/60 rounded-b-xl">
+          <div className="min-w-0">
+            {formError ? (
+              <div
+                role="alert"
+                className="flex items-center gap-2 text-xs font-medium text-[#DC2626]"
+              >
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                <span>{formError}</span>
+              </div>
+            ) : isGenerating ? (
+              <div className="flex items-center gap-2.5 text-xs text-[#111111]">
+                <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+                <span className="font-medium">{loadingSteps[loadingStepIndex]}</span>
+                <span className="font-mono text-[#999999] tabular-nums">
+                  ({loadingStepIndex + 1}/{loadingSteps.length})
+                </span>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2 text-xs text-[#666666]">
+                <span
+                  className="h-2 w-2 rounded-full shrink-0"
+                  style={{ backgroundColor: activeBrand.accentColor }}
+                  aria-hidden="true"
+                />
+                <span>
+                  {t.create.generatingInBrandLang}{' '}
+                  <strong className="font-mono font-medium text-[#111111]">
+                    {activeBrand.outputLanguage}
+                  </strong>{' '}
+                  · {t.create.usingModel}{' '}
+                  <span className="font-mono text-[11px]">gemini-2.5-flash</span>
+                </span>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={handleGenerate}
+            disabled={isGenerating || isRecording}
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#111111] px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#262626] disabled:opacity-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#111111] focus-visible:ring-offset-2"
+          >
+            {isGenerating ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>{t.create.generatingButton}</span>
+              </>
+            ) : (
+              <>
+                <span>{t.create.generateButton}</span>
+                <kbd className="hidden sm:inline-block rounded bg-white/15 px-1.5 py-0.5 font-mono text-[10.5px] text-white/85">
+                  ⌘↵
+                </kbd>
+              </>
+            )}
+          </button>
+        </section>
+      </div>
+    </div>
+  );
+}

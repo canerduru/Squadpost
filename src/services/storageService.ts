@@ -1,0 +1,135 @@
+import type { BrandProfile, ContentPack, QueueStatus } from '../types/content';
+
+/**
+ * StorageService — Local-First SQLite Persistence Adapter
+ *
+ * Talks to the local Express API backed by SQLite WAL (`data/queue.db`).
+ * Every method returns a Promise matching StorageAdapter so React components
+ * remain decoupled from the underlying storage engine.
+ */
+
+export interface StorageAdapter {
+  listBrands(): Promise<BrandProfile[]>;
+  saveBrand(brand: BrandProfile): Promise<BrandProfile>;
+  deleteBrand(brandId: string): Promise<void>;
+  getActiveBrandId(): Promise<string | null>;
+  setActiveBrandId(brandId: string): Promise<void>;
+  listPacks(): Promise<ContentPack[]>;
+  savePack(pack: ContentPack): Promise<ContentPack>;
+  updatePackStatus(packId: string, status: QueueStatus, scheduledFor?: string): Promise<ContentPack | null>;
+  deletePack(packId: string): Promise<void>;
+  resetDemoData(): Promise<{ brands: BrandProfile[]; packs: ContentPack[] }>;
+}
+
+async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(url, {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers ?? {}),
+    },
+  });
+
+  if (!response.ok) {
+    let errorMessage = `Storage API error (${response.status})`;
+    try {
+      const payload = (await response.json()) as { error?: string };
+      if (payload?.error) errorMessage = payload.error;
+    } catch {
+      // ignore non-JSON error body
+    }
+    throw new Error(errorMessage);
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  return (await response.json()) as T;
+}
+
+export const storageService: StorageAdapter = {
+  async listBrands(): Promise<BrandProfile[]> {
+    return requestJson<BrandProfile[]>('/api/brands');
+  },
+
+  async saveBrand(brand: BrandProfile): Promise<BrandProfile> {
+    return requestJson<BrandProfile>(`/api/brands/${encodeURIComponent(brand.id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(brand),
+    });
+  },
+
+  async deleteBrand(brandId: string): Promise<void> {
+    await requestJson<void>(`/api/brands/${encodeURIComponent(brandId)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  async getActiveBrandId(): Promise<string | null> {
+    const data = await requestJson<{ activeBrandId: string | null }>(
+      '/api/workspace/active-brand',
+    );
+    return data.activeBrandId;
+  },
+
+  async setActiveBrandId(brandId: string): Promise<void> {
+    await requestJson<{ activeBrandId: string }>('/api/workspace/active-brand', {
+      method: 'PUT',
+      body: JSON.stringify({ brandId }),
+    });
+  },
+
+  async listPacks(): Promise<ContentPack[]> {
+    return requestJson<ContentPack[]>('/api/packs');
+  },
+
+  async savePack(pack: ContentPack): Promise<ContentPack> {
+    return requestJson<ContentPack>(`/api/packs/${encodeURIComponent(pack.id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(pack),
+    });
+  },
+
+  async updatePackStatus(
+    packId: string,
+    status: QueueStatus,
+    scheduledFor?: string,
+  ): Promise<ContentPack | null> {
+    const response = await fetch(`/api/packs/${encodeURIComponent(packId)}/status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status, scheduledFor }),
+    });
+
+    if (response.status === 404) {
+      return null;
+    }
+
+    if (!response.ok) {
+      let errorMessage = `Storage API error (${response.status})`;
+      try {
+        const payload = (await response.json()) as { error?: string };
+        if (payload?.error) errorMessage = payload.error;
+      } catch {
+        // ignore non-JSON error body
+      }
+      throw new Error(errorMessage);
+    }
+
+    return (await response.json()) as ContentPack;
+  },
+
+  async deletePack(packId: string): Promise<void> {
+    await requestJson<void>(`/api/packs/${encodeURIComponent(packId)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  async resetDemoData(): Promise<{ brands: BrandProfile[]; packs: ContentPack[] }> {
+    return requestJson<{ brands: BrandProfile[]; packs: ContentPack[] }>(
+      '/api/workspace/reset-demo',
+      { method: 'POST' },
+    );
+  },
+};

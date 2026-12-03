@@ -1,0 +1,1445 @@
+import {
+  AlertTriangle,
+  BookmarkPlus,
+  CalendarClock,
+  CalendarDays,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Download,
+  FileAudio,
+  Layers,
+  List,
+  Loader2,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  Trash2,
+  X,
+  XCircle,
+} from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLanguage } from '../i18n/LanguageContext';
+import { generateHookVariations, sharpenPlatformCopy } from '../services/geminiService';
+import { publishAdapter } from '../services/publishAdapter';
+import type {
+  BrandProfile,
+  ContentPack,
+  HookAngle,
+  HookVariation,
+  PlatformTab,
+  QueueStatus,
+} from '../types/content';
+import {
+  evaluatePackGuardrails,
+  MAX_X_CHARS,
+  slugifyFilename,
+} from '../utils/contentGuardrails';
+import {
+  estimatePackCost,
+  formatXPostForClipboard,
+  getDefaultScheduleInputValue,
+  isoToDatetimeLocal,
+} from '../utils/studioHelpers';
+import { CarouselRenderer } from './CarouselRenderer';
+import { ReelsStoryboard } from './ReelsStoryboard';
+import { ScheduleCalendar } from './ScheduleCalendar';
+
+interface ApprovalQueueProps {
+  brands: BrandProfile[];
+  packs: ContentPack[];
+  selectedPackId: string | null;
+  onSelectPack: (packId: string | null) => void;
+  onUpdatePack: (pack: ContentPack) => void;
+  onUpdateStatus: (
+    packId: string,
+    status: QueueStatus,
+    scheduledFor?: string,
+    options?: { persist?: boolean },
+  ) => void;
+  onDeletePack: (packId: string) => void;
+  onSaveBrand?: (brand: BrandProfile) => void;
+  onNavigateCreate: () => void;
+}
+
+export function ApprovalQueue({
+  brands,
+  packs,
+  selectedPackId,
+  onSelectPack,
+  onUpdatePack,
+  onUpdateStatus,
+  onDeletePack,
+  onSaveBrand,
+  onNavigateCreate,
+}: ApprovalQueueProps) {
+  const { language, t, fmt } = useLanguage();
+  const [viewMode, setViewMode] = useState<'list' | 'calendar'>('list');
+  const [brandFilter, setBrandFilter] = useState<string>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | QueueStatus>('all');
+  const [activeTab, setActiveTab] = useState<PlatformTab>('x');
+  const [isSharpening, setIsSharpening] = useState(false);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [sharpenError, setSharpenError] = useState<string | null>(null);
+  const [showFounderNote, setShowFounderNote] = useState(false);
+  const [copiedXPost, setCopiedXPost] = useState(false);
+  const [schedulePopoverOpen, setSchedulePopoverOpen] = useState(false);
+  const [scheduleInput, setScheduleInput] = useState<string>(() => getDefaultScheduleInputValue());
+  const schedulePopoverRef = useRef<HTMLDivElement | null>(null);
+
+  // Cost breakdown popover state (hover previews, click pins open cleanly)
+  const [costHovered, setCostHovered] = useState(false);
+  const [costPinned, setCostPinned] = useState(false);
+  const costBreakdownOpen = costHovered || costPinned;
+  const costPopoverRef = useRef<HTMLDivElement | null>(null);
+
+  // 3 Hook Variations state (scoped per platform)
+  const [isGeneratingHooks, setIsGeneratingHooks] = useState(false);
+  const [hooksError, setHooksError] = useState<string | null>(null);
+  const [hookVariations, setHookVariations] = useState<{
+    packId: string;
+    platform: 'x' | 'reels';
+    items: HookVariation[];
+  } | null>(null);
+
+  const statusFilters: Array<{ id: 'all' | QueueStatus; label: string }> = [
+    { id: 'all', label: t.queue.statusAll },
+    { id: 'draft', label: t.queue.statusDraft },
+    { id: 'approved', label: t.queue.statusApproved },
+    { id: 'scheduled', label: t.queue.statusScheduled },
+    { id: 'rejected', label: t.queue.statusRejected },
+  ];
+
+  const statusLabels: Record<QueueStatus, string> = {
+    draft: t.queue.statusDraft,
+    approved: t.queue.statusApproved,
+    scheduled: t.queue.statusScheduled,
+    rejected: t.queue.statusRejected,
+  };
+
+  const brandMap = useMemo(() => {
+    const map = new Map<string, BrandProfile>();
+    brands.forEach((b) => map.set(b.id, b));
+    return map;
+  }, [brands]);
+
+  const statusCounts = useMemo(() => {
+    const scoped =
+      brandFilter === 'all' ? packs : packs.filter((p) => p.brandId === brandFilter);
+    return {
+      all: scoped.length,
+      draft: scoped.filter((p) => p.status === 'draft').length,
+      approved: scoped.filter((p) => p.status === 'approved').length,
+      scheduled: scoped.filter((p) => p.status === 'scheduled').length,
+      rejected: scoped.filter((p) => p.status === 'rejected').length,
+    };
+  }, [packs, brandFilter]);
+
+  const filteredPacks = useMemo(() => {
+    return packs.filter((pack) => {
+      if (brandFilter !== 'all' && pack.brandId !== brandFilter) return false;
+      if (statusFilter !== 'all' && pack.status !== statusFilter) return false;
+      return true;
+    });
+  }, [packs, brandFilter, statusFilter]);
+
+  const selectedPack = useMemo(() => {
+    if (selectedPackId) {
+      const found = filteredPacks.find((p) => p.id === selectedPackId);
+      if (found) return found;
+    }
+    return filteredPacks[0] ?? null;
+  }, [filteredPacks, selectedPackId]);
+
+  const selectedBrand = selectedPack ? brandMap.get(selectedPack.brandId) ?? brands[0] : undefined;
+
+  useEffect(() => {
+    if (!selectedPack) return;
+    if (activeTab === 'x' && !selectedPack.xPost) {
+      if (selectedPack.carousel) setActiveTab('carousel');
+      else if (selectedPack.reels) setActiveTab('reels');
+    } else if (activeTab === 'carousel' && !selectedPack.carousel) {
+      if (selectedPack.xPost) setActiveTab('x');
+      else if (selectedPack.reels) setActiveTab('reels');
+    } else if (activeTab === 'reels' && !selectedPack.reels) {
+      if (selectedPack.xPost) setActiveTab('x');
+      else if (selectedPack.carousel) setActiveTab('carousel');
+    }
+  }, [selectedPack, activeTab]);
+
+  useEffect(() => {
+    setSharpenError(null);
+    setHooksError(null);
+  }, [selectedPack?.id, activeTab]);
+
+  useEffect(() => {
+    setShowFounderNote(false);
+    setSchedulePopoverOpen(false);
+    setCostHovered(false);
+    setCostPinned(false);
+    setCopiedXPost(false);
+  }, [selectedPack?.id]);
+
+  useEffect(() => {
+    if (!schedulePopoverOpen && !costPinned) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (
+        schedulePopoverOpen &&
+        schedulePopoverRef.current &&
+        !schedulePopoverRef.current.contains(event.target as Node)
+      ) {
+        setSchedulePopoverOpen(false);
+      }
+      if (
+        costPinned &&
+        costPopoverRef.current &&
+        !costPopoverRef.current.contains(event.target as Node)
+      ) {
+        setCostPinned(false);
+        setCostHovered(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setSchedulePopoverOpen(false);
+        setCostPinned(false);
+        setCostHovered(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [schedulePopoverOpen, costPinned]);
+
+  const guardrails = useMemo(() => {
+    if (!selectedPack || !selectedBrand) return null;
+    return evaluatePackGuardrails(selectedPack, selectedBrand.forbiddenWords);
+  }, [selectedPack, selectedBrand]);
+
+  const costEstimate = useMemo(() => {
+    if (!selectedPack || !guardrails) return null;
+    return estimatePackCost(selectedPack, guardrails);
+  }, [selectedPack, guardrails]);
+
+  const showNotice = (msg: string) => {
+    setActionNotice(msg);
+    window.setTimeout(() => {
+      setActionNotice((current) => (current === msg ? null : current));
+    }, 3200);
+  };
+
+  const handleSharpen = async () => {
+    if (!selectedPack || !selectedBrand) return;
+    setIsSharpening(true);
+    setSharpenError(null);
+    try {
+      const patched = await sharpenPlatformCopy({
+        brand: selectedBrand,
+        platform: activeTab,
+        pack: selectedPack,
+      });
+      onUpdatePack({
+        ...selectedPack,
+        ...patched,
+        updatedAt: new Date().toISOString(),
+      });
+      showNotice(
+        activeTab === 'x'
+          ? t.queue.sharpenNoticeX
+          : activeTab === 'carousel'
+            ? t.queue.sharpenNoticeCarousel
+            : t.queue.sharpenNoticeReels,
+      );
+    } catch (err) {
+      setSharpenError(err instanceof Error ? err.message : t.queue.sharpenErrorFallback);
+    } finally {
+      setIsSharpening(false);
+    }
+  };
+
+  const formatScheduledDate = (isoString: string) => {
+    const parsed = new Date(isoString);
+    if (Number.isNaN(parsed.getTime())) return isoString;
+    return parsed.toLocaleString(language === 'TR' ? 'tr-TR' : 'en-US', {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  };
+
+  const handleOpenSchedulePopover = () => {
+    if (!selectedPack) return;
+    const existing = isoToDatetimeLocal(selectedPack.scheduledFor);
+    setScheduleInput(existing ?? getDefaultScheduleInputValue());
+    setSchedulePopoverOpen((prev) => !prev);
+  };
+
+  const handleConfirmSchedule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedPack || !selectedBrand) return;
+    const parsedDate = scheduleInput ? new Date(scheduleInput) : null;
+    const targetIso =
+      parsedDate && !Number.isNaN(parsedDate.getTime())
+        ? parsedDate.toISOString()
+        : undefined;
+    try {
+      const result = await publishAdapter.scheduleViaServer(
+        selectedPack,
+        selectedBrand,
+        targetIso,
+      );
+      // /api/publish/schedule already persisted status='scheduled' in SQLite
+      onUpdateStatus(selectedPack.id, 'scheduled', result.scheduledFor, { persist: false });
+      setSchedulePopoverOpen(false);
+      if (result.mode === 'zernio-live') {
+        showNotice(
+          fmt(t.queue.noticeScheduledLive, {
+            date: formatScheduledDate(result.scheduledFor),
+            count: result.dispatchedTargets,
+          }),
+        );
+      } else {
+        showNotice(fmt(t.queue.noticeScheduled, { date: formatScheduledDate(result.scheduledFor) }));
+      }
+    } catch (err) {
+      setSchedulePopoverOpen(false);
+      showNotice(err instanceof Error ? err.message : t.queue.noticeScheduleError);
+    }
+  };
+
+  const handleCopyXPost = async () => {
+    if (!selectedPack?.xPost) return;
+    try {
+      await navigator.clipboard.writeText(formatXPostForClipboard(selectedPack.xPost));
+      setCopiedXPost(true);
+      window.setTimeout(() => setCopiedXPost(false), 1800);
+    } catch {
+      // Ignore clipboard failures in restricted contexts
+    }
+  };
+
+  const handleSaveToBrandExamples = () => {
+    if (!selectedPack?.xPost?.mainPost.trim() || !selectedBrand || !onSaveBrand) return;
+    const candidate = selectedPack.xPost.mainPost.trim();
+    if (selectedBrand.examplePosts.some((p) => p.trim() === candidate)) {
+      showNotice(fmt(t.queue.saveToExamplesExists, { brand: selectedBrand.name }));
+      return;
+    }
+    const nextExamples = [candidate, ...selectedBrand.examplePosts].slice(0, 8);
+    onSaveBrand({
+      ...selectedBrand,
+      examplePosts: nextExamples,
+    });
+    showNotice(fmt(t.queue.saveToExamplesDone, { brand: selectedBrand.name }));
+  };
+
+  const handleGenerateHooks = async (platform: 'x' | 'reels') => {
+    if (!selectedPack || !selectedBrand) return;
+    setIsGeneratingHooks(true);
+    setHooksError(null);
+    try {
+      const items = await generateHookVariations({
+        brand: selectedBrand,
+        platform,
+        pack: selectedPack,
+      });
+      setHookVariations({
+        packId: selectedPack.id,
+        platform,
+        items,
+      });
+    } catch (err) {
+      setHooksError(err instanceof Error ? err.message : t.queue.hooksErrorFallback);
+    } finally {
+      setIsGeneratingHooks(false);
+    }
+  };
+
+  const handleApplyHook = (platform: 'x' | 'reels', hook: HookVariation) => {
+    if (!selectedPack) return;
+    if (platform === 'x' && selectedPack.xPost) {
+      onUpdatePack({
+        ...selectedPack,
+        xPost: {
+          ...selectedPack.xPost,
+          mainPost: hook.text,
+        },
+        updatedAt: new Date().toISOString(),
+      });
+      showNotice(t.queue.hookAppliedX);
+    } else if (platform === 'reels' && selectedPack.reels && selectedPack.reels.scenes.length > 0) {
+      const nextScenes = selectedPack.reels.scenes.map((scene, idx) =>
+        idx === 0
+          ? {
+              ...scene,
+              onScreenText: hook.text,
+              voiceover: hook.voiceover || scene.voiceover,
+            }
+          : scene,
+      );
+      onUpdatePack({
+        ...selectedPack,
+        reels: {
+          ...selectedPack.reels,
+          scenes: nextScenes,
+        },
+        updatedAt: new Date().toISOString(),
+      });
+      showNotice(t.queue.hookAppliedReels);
+    }
+  };
+
+  const hookAngleLabels: Record<HookAngle, string> = {
+    contrarian: t.queue.hookAngleContrarian,
+    metric: t.queue.hookAngleMetric,
+    story: t.queue.hookAngleStory,
+  };
+
+  const activeHookPanel =
+    selectedPack &&
+    hookVariations &&
+    hookVariations.packId === selectedPack.id &&
+    hookVariations.platform === activeTab
+      ? hookVariations.items
+      : null;
+
+  const handleDownloadWorkerJson = () => {
+    if (!selectedPack || !selectedBrand) return;
+    const bundle = publishAdapter.buildCompleteWorkerBundle(selectedPack, selectedBrand);
+    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${slugifyFilename(`${selectedBrand.name}-${selectedPack.title}`)}-worker.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    showNotice(t.queue.noticeDownloaded);
+  };
+
+  const updateXPost = (patch: Partial<NonNullable<ContentPack['xPost']>>) => {
+    if (!selectedPack || !selectedPack.xPost) return;
+    onUpdatePack({
+      ...selectedPack,
+      xPost: { ...selectedPack.xPost, ...patch },
+    });
+  };
+
+  const updateThreadReply = (index: number, value: string) => {
+    if (!selectedPack?.xPost) return;
+    const nextThread = selectedPack.xPost.thread.map((item, idx) =>
+      idx === index ? value : item,
+    );
+    updateXPost({ thread: nextThread });
+  };
+
+  const addThreadReply = () => {
+    if (!selectedPack?.xPost) return;
+    updateXPost({ thread: [...selectedPack.xPost.thread, ''] });
+  };
+
+  const removeThreadReply = (index: number) => {
+    if (!selectedPack?.xPost) return;
+    updateXPost({
+      thread: selectedPack.xPost.thread.filter((_, idx) => idx !== index),
+    });
+  };
+
+  return (
+    <div className="space-y-5 pb-24">
+      {/* Top Filter Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          {/* List | Calendar Segmented Toggle */}
+          <div
+            role="group"
+            aria-label={t.queue.viewModeAria}
+            className="inline-flex items-center rounded-lg bg-[#EFEFEF] p-1"
+          >
+            <button
+              type="button"
+              aria-pressed={viewMode === 'list'}
+              onClick={() => setViewMode('list')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                viewMode === 'list'
+                  ? 'bg-white text-[#111111] shadow-xs'
+                  : 'text-[#666666] hover:text-[#111111]'
+              }`}
+            >
+              <List className="h-3.5 w-3.5" />
+              <span>{t.queue.viewList}</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={viewMode === 'calendar'}
+              onClick={() => setViewMode('calendar')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                viewMode === 'calendar'
+                  ? 'bg-white text-[#111111] shadow-xs'
+                  : 'text-[#666666] hover:text-[#111111]'
+              }`}
+            >
+              <CalendarDays className="h-3.5 w-3.5" />
+              <span>{t.queue.viewCalendar}</span>
+            </button>
+          </div>
+
+          {/* Project Filter */}
+          <label htmlFor="queue-brand-filter" className="sr-only">
+            {t.queue.filterBrandAria}
+          </label>
+          <select
+            id="queue-brand-filter"
+            value={brandFilter}
+            onChange={(e) => setBrandFilter(e.target.value)}
+            className="rounded-lg border border-[#EAEAEA] bg-white px-3 py-2 text-[13px] font-medium text-[#111111] focus:border-[#111111] focus:outline-none"
+          >
+            <option value="all">{fmt(t.queue.allProjects, { count: packs.length })}</option>
+            {brands.map((brand) => (
+              <option key={brand.id} value={brand.id}>
+                {brand.name}
+              </option>
+            ))}
+          </select>
+
+          {/* Status Segmented Filter (List Mode) */}
+          {viewMode === 'list' && (
+            <div
+              role="group"
+              aria-label={t.queue.filterStatusAria}
+              className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-[#EFEFEF] p-1"
+            >
+              {statusFilters.map((item) => {
+                const active = statusFilter === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setStatusFilter(item.id)}
+                    className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                      active
+                        ? 'bg-white text-[#111111] shadow-xs'
+                        : 'text-[#666666] hover:text-[#111111]'
+                    }`}
+                  >
+                    <span>{item.label}</span>
+                    <span className="font-mono text-[11px] tabular-nums text-[#666666]">
+                      {statusCounts[item.id]}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {actionNotice && (
+          <div
+            role="status"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#BBF7D0] bg-[#F0FDF4] px-3 py-1.5 text-xs font-medium text-[#15803D]"
+          >
+            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+            <span>{actionNotice}</span>
+          </div>
+        )}
+      </div>
+
+      {/* Calendar View OR Master-Detail List View */}
+      {viewMode === 'calendar' ? (
+        <ScheduleCalendar
+          brands={brands}
+          packs={packs}
+          brandFilter={brandFilter}
+          onSelectBrandFilter={setBrandFilter}
+          onSelectScheduledPack={(packId) => {
+            setStatusFilter('all');
+            onSelectPack(packId);
+            setViewMode('list');
+          }}
+        />
+      ) : filteredPacks.length === 0 ? (
+        <div className="rounded-xl border border-[#EAEAEA] bg-white px-6 py-16 text-center">
+          <h3 className="font-display text-base font-semibold text-[#111111]">
+            {t.queue.emptyHeading}
+          </h3>
+          <p className="mt-1.5 text-sm text-[#666666]">{t.queue.emptyBody}</p>
+          <button
+            type="button"
+            onClick={onNavigateCreate}
+            className="mt-5 inline-flex items-center gap-1.5 rounded-lg bg-[#111111] px-4 py-2 text-xs font-medium text-white hover:bg-[#262626] transition-colors"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>{t.queue.createNewPack}</span>
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Left Master List */}
+          <div className="lg:col-span-4 space-y-2 lg:sticky lg:top-[88px] lg:max-h-[calc(100vh-112px)] lg:overflow-y-auto lg:pr-1">
+            {filteredPacks.map((pack) => {
+              const brand = brandMap.get(pack.brandId);
+              const isSelected = selectedPack?.id === pack.id;
+              return (
+                <button
+                  key={pack.id}
+                  type="button"
+                  onClick={() => onSelectPack(pack.id)}
+                  className={`w-full rounded-xl border p-4 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#111111] ${
+                    isSelected
+                      ? 'border-[#111111] bg-white shadow-[0_2px_10px_rgba(0,0,0,0.04)]'
+                      : 'border-[#EAEAEA] bg-white hover:border-[#D4D4D4]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 text-[11.5px] text-[#666666]">
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className="h-2 w-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: brand?.accentColor ?? '#111111' }}
+                        aria-hidden="true"
+                      />
+                      <span className="truncate font-medium text-[#444444]">
+                        {brand?.name ?? t.common.unknownBrand}
+                      </span>
+                    </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-medium shrink-0 ${
+                        pack.status === 'approved'
+                          ? 'bg-[#F0FDF4] text-[#15803D]'
+                          : pack.status === 'scheduled'
+                            ? 'bg-[#EFF6FF] text-[#1D4ED8]'
+                            : pack.status === 'rejected'
+                              ? 'bg-[#FEF2F2] text-[#B91C1C]'
+                              : 'bg-[#F4F4F5] text-[#555555]'
+                      }`}
+                    >
+                      {statusLabels[pack.status]}
+                    </span>
+                  </div>
+
+                  <div className="mt-2 font-display text-[14px] font-semibold leading-snug text-[#111111] line-clamp-2">
+                    {pack.title}
+                  </div>
+
+                  <div className="mt-2.5 flex items-center gap-2 text-[11px] font-mono text-[#666666] tabular-nums">
+                    <span>
+                      {pack.sourceType === 'audio' ? t.queue.sourceVoice : t.queue.sourceText}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {[
+                        pack.xPost ? 'X' : null,
+                        pack.carousel
+                          ? fmt(t.queue.slidesShort, { count: pack.carousel.slides.length })
+                          : null,
+                        pack.reels ? t.queue.reelShort : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' / ')}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>{brand?.outputLanguage ?? 'EN'}</span>
+                  </div>
+
+                  {pack.status === 'scheduled' && pack.scheduledFor && (
+                    <div className="mt-2 inline-flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-[#2563EB]">
+                      <CalendarClock className="h-3 w-3 shrink-0" />
+                      <span>
+                        {fmt(t.queue.scheduledForBadge, {
+                          date: formatScheduledDate(pack.scheduledFor),
+                        })}
+                      </span>
+                    </div>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Right Detail Inspector & Live Editor */}
+          {selectedPack && selectedBrand && guardrails && (
+            <div className="lg:col-span-8 rounded-xl border border-[#EAEAEA] bg-white shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
+              {/* Pack Title & Metadata Header */}
+              <div className="rounded-t-xl border-b border-[#EAEAEA] px-6 py-5 space-y-3 bg-white">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-[#666666]">
+                      <span
+                        className="h-2.5 w-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: selectedBrand.accentColor }}
+                        aria-hidden="true"
+                      />
+                      <span className="font-medium text-[#111111]">{selectedBrand.name}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono">{selectedBrand.outputLanguage}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono">{statusLabels[selectedPack.status]}</span>
+                      {selectedPack.status === 'scheduled' && selectedPack.scheduledFor && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span
+                            data-testid="pack-scheduled-badge"
+                            className="inline-flex items-center gap-1 font-mono text-[11.5px] tabular-nums text-[#2563EB]"
+                          >
+                            <CalendarClock className="h-3 w-3 shrink-0" />
+                            <span>
+                              {fmt(t.queue.scheduledForBadge, {
+                                date: formatScheduledDate(selectedPack.scheduledFor),
+                              })}
+                            </span>
+                          </span>
+                        </>
+                      )}
+                    </div>
+                    <h2 className="mt-1.5 font-display text-lg font-semibold text-[#111111]">
+                      {selectedPack.title}
+                    </h2>
+
+                    {/* Collapsible Original Founder Note Disclosure */}
+                    <div className="mt-2">
+                      <button
+                        type="button"
+                        aria-expanded={showFounderNote}
+                        onClick={() => setShowFounderNote((prev) => !prev)}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-[#666666] hover:text-[#111111] transition-colors"
+                      >
+                        {showFounderNote ? (
+                          <ChevronDown className="h-3.5 w-3.5" />
+                        ) : (
+                          <ChevronRight className="h-3.5 w-3.5" />
+                        )}
+                        <span>
+                          {showFounderNote
+                            ? t.queue.hideFounderNote
+                            : t.queue.viewFounderNote}
+                        </span>
+                      </button>
+
+                      {showFounderNote && (
+                        <div className="mt-2 rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-3.5 py-2.5 space-y-1.5">
+                          {selectedPack.sourceType === 'audio' && selectedPack.sourceAudioName && (
+                            <div className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[#666666]">
+                              <FileAudio className="h-3.5 w-3.5 text-[#111111]" />
+                              <span>
+                                {t.queue.founderNoteAudioLabel}: {selectedPack.sourceAudioName}
+                              </span>
+                            </div>
+                          )}
+                          <p className="whitespace-pre-wrap text-xs leading-relaxed text-[#444444]">
+                            {selectedPack.sourceInput}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {/* Live Pay-Per-Use Cost Estimator Chip */}
+                    {costEstimate && (
+                      <div
+                        className="relative"
+                        ref={costPopoverRef}
+                        onMouseEnter={() => setCostHovered(true)}
+                        onMouseLeave={() => setCostHovered(false)}
+                      >
+                        <button
+                          type="button"
+                          data-testid="pack-cost-chip"
+                          aria-expanded={costBreakdownOpen}
+                          onClick={() => setCostPinned((prev) => !prev)}
+                          className={`rounded-md border px-2.5 py-1.5 font-mono text-[11.5px] font-medium tabular-nums text-[#111111] transition-colors whitespace-nowrap ${
+                            costPinned
+                              ? 'border-[#111111] bg-white'
+                              : 'border-[#EAEAEA] bg-[#FAFAFA] hover:border-[#111111] hover:bg-white'
+                          }`}
+                        >
+                          {fmt(t.queue.costEstChip, {
+                            amount: costEstimate.totalUsd.toFixed(2),
+                          })}
+                        </button>
+
+                        {costBreakdownOpen && (
+                          <div className="absolute right-0 top-full pt-2 z-30">
+                            <div
+                              role="dialog"
+                              aria-label={t.queue.costBreakdownTitle}
+                              className="w-72 rounded-xl border border-[#EAEAEA] bg-white p-3.5 shadow-[0_12px_30px_rgba(0,0,0,0.08)] space-y-2.5"
+                            >
+                            <div className="text-[11.5px] font-semibold text-[#111111]">
+                              {t.queue.costBreakdownTitle}
+                            </div>
+                            <div className="space-y-1.5 text-xs">
+                              <div className="flex items-center justify-between gap-2 text-[#666666]">
+                                <span>
+                                  {t.queue.costXApi}{' '}
+                                  {selectedPack.xPost && (
+                                    <span className="font-mono text-[10.5px] text-[#999999]">
+                                      (
+                                      {guardrails.hasLinkInMainXPost
+                                        ? t.queue.costXLinkFee
+                                        : t.queue.costXLinkFree}
+                                      )
+                                    </span>
+                                  )}
+                                </span>
+                                <span className="font-mono tabular-nums text-[#111111]">
+                                  ${costEstimate.xApiUsd.toFixed(3)}
+                                </span>
+                              </div>
+
+                              <div className="flex items-center justify-between gap-2 text-[#666666]">
+                                <span>
+                                  {t.queue.costLocalRender}{' '}
+                                  <span className="font-mono text-[10.5px] text-[#999999]">
+                                    ({t.queue.costLocalPlaywright})
+                                  </span>
+                                </span>
+                                <span className="font-mono tabular-nums text-[#15803D]">
+                                  $0.00
+                                </span>
+                              </div>
+
+                              <div className="flex items-center justify-between gap-2 text-[#666666]">
+                                <span>
+                                  {t.queue.costFalTts}{' '}
+                                  <span className="font-mono text-[10.5px] text-[#999999]">
+                                    ({fmt(t.queue.costFalTtsChars, { chars: costEstimate.ttsChars })})
+                                  </span>
+                                </span>
+                                <span className="font-mono tabular-nums text-[#111111]">
+                                  ${costEstimate.reelsTtsUsd.toFixed(3)}
+                                </span>
+                              </div>
+
+                              <div className="flex items-center justify-between gap-2 text-[#666666]">
+                                <span>
+                                  {t.queue.costFalBroll}{' '}
+                                  <span className="font-mono text-[10.5px] text-[#999999]">
+                                    (
+                                    {fmt(t.queue.costFalBrollMeta, {
+                                      count: costEstimate.brollScenesCount,
+                                      sec: costEstimate.brollSeconds,
+                                    })}
+                                    )
+                                  </span>
+                                </span>
+                                <span className="font-mono tabular-nums text-[#111111]">
+                                  ${costEstimate.reelsBrollUsd.toFixed(2)}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center justify-between border-t border-[#EAEAEA] pt-2 text-xs font-semibold text-[#111111]">
+                              <span>{t.queue.costTotal}</span>
+                              <span className="font-mono tabular-nums">
+                                ${costEstimate.totalUsd.toFixed(3)}
+                              </span>
+                            </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => onDeletePack(selectedPack.id)}
+                      aria-label={fmt(t.queue.deletePackAria, { title: selectedPack.title })}
+                      className="rounded-md p-2 text-[#999999] hover:bg-[#FAFAFA] hover:text-[#DC2626] transition-colors"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Built-in Anti-AI-Slop Guardrail Bar */}
+                <div
+                  data-testid="guardrail-bar"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-3.5 py-2.5"
+                >
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
+                    {guardrails.forbiddenMatches.length === 0 ? (
+                      <span className="inline-flex items-center gap-1.5 text-[#15803D] font-medium">
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                        <span>{t.queue.guardrailClean}</span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 text-[#B45309] font-medium">
+                        <AlertTriangle className="h-3.5 w-3.5" />
+                        <span>
+                          {fmt(t.queue.guardrailDetected, {
+                            count: guardrails.forbiddenMatches.length,
+                          })}{' '}
+                          <span className="font-mono">
+                            {Array.from(
+                              new Set(guardrails.forbiddenMatches.map((m) => m.word)),
+                            ).join(', ')}
+                          </span>
+                        </span>
+                      </span>
+                    )}
+
+                    {selectedPack.xPost &&
+                      (guardrails.hasLinkInMainXPost ? (
+                        <span
+                          data-testid="x-link-warning"
+                          className="inline-flex items-center gap-1.5 rounded bg-[#FFFBEB] border border-[#FDE68A] px-2 py-0.5 text-[11.5px] font-medium text-[#B45309]"
+                        >
+                          <AlertTriangle className="h-3 w-3 shrink-0" />
+                          <span>{t.queue.xLinkWarning}</span>
+                        </span>
+                      ) : (
+                        <span
+                          data-testid="x-link-safe"
+                          className="inline-flex items-center gap-1 font-mono text-[11.5px] text-[#15803D]"
+                        >
+                          <Check className="h-3 w-3" />
+                          <span>{t.queue.xLinkSafe}</span>
+                        </span>
+                      ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleSharpen}
+                    disabled={isSharpening}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-[#DCDCDC] bg-white px-2.5 py-1.5 text-xs font-medium text-[#111111] transition-colors hover:border-[#111111] disabled:opacity-50 whitespace-nowrap shrink-0"
+                  >
+                    {isSharpening ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <span>{t.queue.sharpeningButton}</span>
+                      </>
+                    ) : (
+                      <>
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        <span>{t.queue.sharpenButton}</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                {sharpenError && (
+                  <p className="text-xs text-[#DC2626]">{sharpenError}</p>
+                )}
+              </div>
+
+              {/* 3 Interactive Platform Tabs */}
+              <div
+                role="tablist"
+                aria-label={t.queue.platformTabsAria}
+                className="flex items-center gap-1 overflow-x-auto border-b border-[#EAEAEA] px-6 pt-3 bg-[#FAFAFA]/40"
+              >
+                {(
+                  [
+                    { id: 'x' as const, label: t.queue.tabX, available: Boolean(selectedPack.xPost) },
+                    {
+                      id: 'carousel' as const,
+                      label: selectedPack.carousel
+                        ? fmt(t.queue.tabCarousel, { count: selectedPack.carousel.slides.length })
+                        : t.queue.tabCarousel,
+                      available: Boolean(selectedPack.carousel),
+                    },
+                    {
+                      id: 'reels' as const,
+                      label: t.queue.tabReels,
+                      available: Boolean(selectedPack.reels),
+                    },
+                  ] as const
+                ).map((tab) => {
+                  if (!tab.available) return null;
+                  const active = activeTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`border-b-2 px-3.5 pb-3 pt-1 text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                        active
+                          ? 'border-[#111111] text-[#111111]'
+                          : 'border-transparent text-[#666666] hover:text-[#111111]'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Tab Content Viewport */}
+              <div className="p-6">
+                {/* TAB 1: X (Twitter) */}
+                {activeTab === 'x' && selectedPack.xPost && (
+                  <div className="space-y-6">
+                    {/* Realistic X Preview Card */}
+                    <div className="rounded-xl border border-[#EAEAEA] bg-[#FAFAFA]/60 p-5 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5">
+                          <div
+                            className="flex h-9 w-9 items-center justify-center rounded-full text-xs font-semibold text-white shrink-0"
+                            style={{ backgroundColor: selectedBrand.accentColor }}
+                          >
+                            {selectedBrand.name.slice(0, 2).toUpperCase()}
+                          </div>
+                          <div>
+                            <div className="text-sm font-semibold text-[#111111]">
+                              {selectedBrand.name}
+                            </div>
+                            <div className="font-mono text-xs text-[#666666]">
+                              {selectedBrand.socialAccounts.xHandle
+                                ? `@${selectedBrand.socialAccounts.xHandle.replace(/^@/, '')}`
+                                : '@connect_after_export'}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 font-mono text-xs tabular-nums">
+                          <span
+                            className={
+                              guardrails.isXOverLimit
+                                ? 'text-[#DC2626] font-semibold'
+                                : 'text-[#666666]'
+                            }
+                          >
+                            {guardrails.xCharCount}/{MAX_X_CHARS}
+                          </span>
+                          {!guardrails.hasLinkInMainXPost && (
+                            <span className="rounded bg-[#F0FDF4] border border-[#BBF7D0] px-2 py-0.5 text-[11px] text-[#15803D]">
+                              {t.queue.xLinkSafe}
+                            </span>
+                          )}
+                          {onSaveBrand && (
+                            <button
+                              type="button"
+                              onClick={handleSaveToBrandExamples}
+                              className="inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2 py-1 font-sans text-[11px] font-medium text-[#111111] transition-colors hover:border-[#111111] whitespace-nowrap"
+                            >
+                              <BookmarkPlus className="h-3 w-3 text-[#666666]" />
+                              <span>{t.queue.saveToExamplesButton}</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={handleCopyXPost}
+                            title={t.queue.copyPostTooltip}
+                            className="inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2 py-1 font-sans text-[11px] font-medium text-[#111111] transition-colors hover:border-[#111111] whitespace-nowrap"
+                          >
+                            {copiedXPost ? (
+                              <>
+                                <Check className="h-3 w-3 text-[#15803D]" />
+                                <span>{t.common.copied}</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3 w-3 text-[#666666]" />
+                                <span>{t.queue.copyPostButton}</span>
+                              </>
+                            )}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleGenerateHooks('x')}
+                            disabled={isGeneratingHooks}
+                            className="inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2 py-1 font-sans text-[11px] font-medium text-[#111111] transition-colors hover:border-[#111111] disabled:opacity-50 whitespace-nowrap"
+                          >
+                            {isGeneratingHooks && activeTab === 'x' ? (
+                              <>
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                                <span>{t.queue.generatingHooksButton}</span>
+                              </>
+                            ) : (
+                              <>
+                                <Layers className="h-3 w-3 text-[#666666]" />
+                                <span>{t.queue.generateHooksButton}</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="whitespace-pre-wrap text-[15px] leading-[1.55] text-[#111111]">
+                        {selectedPack.xPost.mainPost}
+                      </div>
+
+                      {selectedPack.xPost.thread.length > 0 && (
+                        <div className="space-y-2.5 border-t border-[#EAEAEA] pt-3">
+                          {selectedPack.xPost.thread.map((reply, idx) => (
+                            <div key={idx} className="flex gap-3 text-sm text-[#333333]">
+                              <span className="font-mono text-[11px] text-[#999999] pt-0.5 shrink-0">
+                                {idx + 2}/{selectedPack.xPost!.thread.length + 1}
+                              </span>
+                              <p className="whitespace-pre-wrap leading-relaxed">{reply}</p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Inline 3 Hook Variations Strip (X) */}
+                    {hooksError && activeTab === 'x' && (
+                      <p role="alert" className="text-xs text-[#DC2626]">
+                        {hooksError}
+                      </p>
+                    )}
+
+                    {activeHookPanel && activeTab === 'x' && (
+                      <div
+                        data-testid="hooks-strip-x"
+                        className="rounded-xl border border-[#EAEAEA] bg-[#FAFAFA] p-4 space-y-3"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-[#111111]">
+                            {t.queue.hooksHeading}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setHookVariations(null)}
+                            aria-label={t.queue.hooksCloseAria}
+                            className="rounded p-1 text-[#999999] hover:text-[#111111]"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                          {activeHookPanel.map((hook, idx) => (
+                            <div
+                              key={`${hook.angle}-${idx}`}
+                              className="flex flex-col justify-between gap-3 rounded-lg border border-[#EAEAEA] bg-white p-3.5"
+                            >
+                              <div className="space-y-2">
+                                <span className="inline-block rounded bg-[#F4F4F5] px-2 py-0.5 font-mono text-[10.5px] font-medium text-[#111111]">
+                                  {hookAngleLabels[hook.angle]}
+                                </span>
+                                <p className="whitespace-pre-wrap text-xs leading-relaxed text-[#111111]">
+                                  {hook.text}
+                                </p>
+                                {hook.rationale && (
+                                  <p className="text-[11px] leading-snug text-[#666666]">
+                                    {hook.rationale}
+                                  </p>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleApplyHook('x', hook)}
+                                className="w-full rounded-md border border-[#EAEAEA] bg-[#FAFAFA] px-2.5 py-1.5 text-[11.5px] font-medium text-[#111111] transition-colors hover:border-[#111111] hover:bg-white"
+                              >
+                                {t.queue.useHookButton}
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Inline X Editors */}
+                    <div className="space-y-4">
+                      <div>
+                        <div className="flex items-center justify-between mb-1.5">
+                          <label
+                            htmlFor="x-main-post-editor"
+                            className="text-xs font-medium text-[#666666]"
+                          >
+                            {t.queue.xMainLabel}
+                          </label>
+                          <span
+                            className={`font-mono text-xs tabular-nums ${
+                              guardrails.isXOverLimit ? 'text-[#DC2626] font-medium' : 'text-[#999999]'
+                            }`}
+                          >
+                            {guardrails.xCharCount}/{MAX_X_CHARS}
+                          </span>
+                        </div>
+                        <textarea
+                          id="x-main-post-editor"
+                          rows={4}
+                          value={selectedPack.xPost.mainPost}
+                          onChange={(e) => updateXPost({ mainPost: e.target.value })}
+                          className="w-full rounded-lg border border-[#EAEAEA] bg-white px-3.5 py-2.5 text-sm leading-relaxed text-[#111111] focus:border-[#111111] focus:outline-none"
+                        />
+                      </div>
+
+                      {/* Thread Replies Editor */}
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-medium text-[#666666]">
+                            {fmt(t.queue.xThreadHeading, { count: selectedPack.xPost.thread.length })}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={addThreadReply}
+                            className="inline-flex items-center gap-1 text-xs font-medium text-[#111111] hover:underline"
+                          >
+                            <Plus className="h-3 w-3" />
+                            <span>{t.queue.xAddReply}</span>
+                          </button>
+                        </div>
+
+                        {selectedPack.xPost.thread.map((reply, idx) => (
+                          <div key={idx} className="flex items-start gap-2">
+                            <span className="font-mono text-xs text-[#999999] pt-2.5 w-6 shrink-0">
+                              #{idx + 2}
+                            </span>
+                            <textarea
+                              aria-label={fmt(t.queue.xThreadReplyAria, { num: idx + 2 })}
+                              rows={2}
+                              value={reply}
+                              onChange={(e) => updateThreadReply(idx, e.target.value)}
+                              className="flex-1 rounded-lg border border-[#EAEAEA] bg-white px-3 py-2 text-sm leading-relaxed text-[#111111] focus:border-[#111111] focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => removeThreadReply(idx)}
+                              aria-label={fmt(t.queue.xRemoveReplyAria, { num: idx + 2 })}
+                              className="mt-1.5 rounded p-1.5 text-[#999999] hover:text-[#DC2626]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Bio or Reply Link Note */}
+                      <div>
+                        <label
+                          htmlFor="x-bio-reply-note"
+                          className="block text-xs font-medium text-[#666666] mb-1.5"
+                        >
+                          {t.queue.xBioNoteLabel}
+                        </label>
+                        <input
+                          id="x-bio-reply-note"
+                          type="text"
+                          value={selectedPack.xPost.bioOrReplyNote}
+                          onChange={(e) => updateXPost({ bioOrReplyNote: e.target.value })}
+                          className="w-full rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-3.5 py-2 text-sm text-[#111111] focus:border-[#111111] focus:bg-white focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* TAB 2: Instagram Carousel Live Renderer */}
+                {activeTab === 'carousel' && selectedPack.carousel && (
+                  <CarouselRenderer
+                    key={selectedPack.id}
+                    pack={selectedPack}
+                    carousel={selectedPack.carousel}
+                    brand={selectedBrand}
+                    onChange={(nextCarousel) =>
+                      onUpdatePack({ ...selectedPack, carousel: nextCarousel })
+                    }
+                  />
+                )}
+
+                {/* TAB 3: Instagram Reels 9:16 Storyboard */}
+                {activeTab === 'reels' && selectedPack.reels && (
+                  <div className="space-y-5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs text-[#666666]">
+                        {selectedPack.reels.hookTitle}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleGenerateHooks('reels')}
+                        disabled={isGeneratingHooks}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1.5 text-xs font-medium text-[#111111] transition-colors hover:border-[#111111] disabled:opacity-50 whitespace-nowrap"
+                      >
+                        {isGeneratingHooks && activeTab === 'reels' ? (
+                          <>
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            <span>{t.queue.generatingHooksButton}</span>
+                          </>
+                        ) : (
+                          <>
+                            <Layers className="h-3.5 w-3.5 text-[#666666]" />
+                            <span>{t.queue.generateHooksButton}</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    {hooksError && activeTab === 'reels' && (
+                      <p role="alert" className="text-xs text-[#DC2626]">
+                        {hooksError}
+                      </p>
+                    )}
+
+                    {activeHookPanel && activeTab === 'reels' && (
+                      <div
+                        data-testid="hooks-strip-reels"
+                        className="rounded-xl border border-[#EAEAEA] bg-[#FAFAFA] p-4 space-y-3"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-[#111111]">
+                            {t.queue.hooksHeading}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setHookVariations(null)}
+                            aria-label={t.queue.hooksCloseAria}
+                            className="rounded p-1 text-[#999999] hover:text-[#111111]"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                          {activeHookPanel.map((hook, idx) => (
+                            <div
+                              key={`${hook.angle}-${idx}`}
+                              className="flex flex-col justify-between gap-3 rounded-lg border border-[#EAEAEA] bg-white p-3.5"
+                            >
+                              <div className="space-y-2">
+                                <span className="inline-block rounded bg-[#F4F4F5] px-2 py-0.5 font-mono text-[10.5px] font-medium text-[#111111]">
+                                  {hookAngleLabels[hook.angle]}
+                                </span>
+                                <p className="text-xs font-semibold leading-snug text-[#111111]">
+                                  {hook.text}
+                                </p>
+                                {hook.voiceover && (
+                                  <p className="text-xs leading-relaxed text-[#444444]">
+                                    “{hook.voiceover}”
+                                  </p>
+                                )}
+                                {hook.rationale && (
+                                  <p className="text-[11px] leading-snug text-[#666666]">
+                                    {hook.rationale}
+                                  </p>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleApplyHook('reels', hook)}
+                                className="w-full rounded-md border border-[#EAEAEA] bg-[#FAFAFA] px-2.5 py-1.5 text-[11.5px] font-medium text-[#111111] transition-colors hover:border-[#111111] hover:bg-white"
+                              >
+                                {t.queue.useHookButton}
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <ReelsStoryboard
+                      key={selectedPack.id}
+                      pack={selectedPack}
+                      reels={selectedPack.reels}
+                      brand={selectedBrand}
+                      onChange={(nextReels) =>
+                        onUpdatePack({ ...selectedPack, reels: nextReels })
+                      }
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* Bottom Sticky Review Action Bar */}
+              <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-b-xl border-t border-[#EAEAEA] bg-white/95 px-6 py-3.5 backdrop-blur-sm">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUpdateStatus(selectedPack.id, 'approved');
+                      showNotice(t.queue.noticeApproved);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#111111] px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-[#262626] whitespace-nowrap"
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                    <span>{t.queue.approveButton}</span>
+                  </button>
+
+                  <div className="relative" ref={schedulePopoverRef}>
+                    <button
+                      type="button"
+                      aria-expanded={schedulePopoverOpen}
+                      aria-haspopup="dialog"
+                      onClick={handleOpenSchedulePopover}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#EAEAEA] bg-white px-3.5 py-2 text-xs font-medium text-[#111111] transition-colors hover:bg-[#FAFAFA] whitespace-nowrap"
+                    >
+                      <CalendarClock className="h-3.5 w-3.5" />
+                      <span>{t.queue.scheduleButton}</span>
+                    </button>
+
+                    {schedulePopoverOpen && (
+                      <form
+                        role="dialog"
+                        aria-label={t.queue.schedulePopoverTitle}
+                        onSubmit={handleConfirmSchedule}
+                        className="absolute bottom-full left-0 mb-2 w-72 rounded-xl border border-[#EAEAEA] bg-white p-4 shadow-[0_12px_32px_rgba(0,0,0,0.1)] space-y-3 z-30"
+                      >
+                        <div className="text-xs font-semibold text-[#111111]">
+                          {t.queue.schedulePopoverTitle}
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="schedule-datetime-input"
+                            className="block text-[11px] font-medium text-[#666666] mb-1"
+                          >
+                            {t.queue.scheduleDateTimeLabel}
+                          </label>
+                          <input
+                            id="schedule-datetime-input"
+                            type="datetime-local"
+                            required
+                            value={scheduleInput}
+                            onChange={(e) => setScheduleInput(e.target.value)}
+                            className="w-full rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-2.5 py-1.5 font-mono text-xs text-[#111111] focus:border-[#111111] focus:bg-white focus:outline-none"
+                          />
+                        </div>
+                        <div className="flex items-center justify-end gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => setSchedulePopoverOpen(false)}
+                            className="rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1.5 text-xs font-medium text-[#666666] hover:text-[#111111] transition-colors"
+                          >
+                            {t.common.cancel}
+                          </button>
+                          <button
+                            type="submit"
+                            className="rounded-md bg-[#111111] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#262626] transition-colors"
+                          >
+                            {t.queue.scheduleConfirmButton}
+                          </button>
+                        </div>
+                      </form>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUpdateStatus(selectedPack.id, 'rejected');
+                      showNotice(t.queue.noticeRejected);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#EAEAEA] bg-white px-3.5 py-2 text-xs font-medium text-[#666666] transition-colors hover:border-[#FECACA] hover:bg-[#FEF2F2] hover:text-[#B91C1C] whitespace-nowrap"
+                  >
+                    <XCircle className="h-3.5 w-3.5" />
+                    <span>{t.queue.rejectButton}</span>
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleDownloadWorkerJson}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-3.5 py-2 text-xs font-medium text-[#111111] transition-colors hover:border-[#111111] hover:bg-white whitespace-nowrap"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>{t.queue.downloadWorkerButton}</span>
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

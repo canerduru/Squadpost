@@ -1,0 +1,380 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  addReelsScene,
+  buildSlidePlaywrightHtml,
+  duplicateBrandProfile,
+  estimatePackCost,
+  formatXPostForClipboard,
+  getDefaultScheduleInputValue,
+  getWeeklyBrandCoverage,
+  isValidHex6,
+  removeReelsScene,
+  reorderReelsScenes,
+  reorderSlides,
+  resolveSlideRole,
+  safeColorInputValue,
+  validateAndParseBrandJson,
+} from './studioHelpers';
+import type { BrandProfile, CarouselSlide, ContentPack, ReelsScene } from '../types/content';
+
+test('reorderSlides moves slides left/right and renumbers slideNumber sequentially', () => {
+  const slides: CarouselSlide[] = [
+    { id: 's1', slideNumber: 1, headline: 'First', body: 'A', footerNote: '1' },
+    { id: 's2', slideNumber: 2, headline: 'Second', body: 'B', footerNote: '2' },
+    { id: 's3', slideNumber: 3, headline: 'Third', body: 'C', footerNote: '3' },
+  ];
+
+  const movedRight = reorderSlides(slides, 0, 'right');
+  assert.equal(movedRight.nextIndex, 1);
+  assert.deepEqual(
+    movedRight.slides.map((s) => [s.id, s.slideNumber]),
+    [
+      ['s2', 1],
+      ['s1', 2],
+      ['s3', 3],
+    ],
+  );
+
+  const movedLeft = reorderSlides(movedRight.slides, 2, 'left');
+  assert.equal(movedLeft.nextIndex, 1);
+  assert.deepEqual(
+    movedLeft.slides.map((s) => [s.id, s.slideNumber]),
+    [
+      ['s2', 1],
+      ['s3', 2],
+      ['s1', 3],
+    ],
+  );
+
+  // Out-of-bounds move is a no-op
+  const noop = reorderSlides(slides, 0, 'left');
+  assert.equal(noop.nextIndex, 0);
+  assert.equal(noop.slides[0].id, 's1');
+});
+
+test('addReelsScene and removeReelsScene maintain sequential numbering and minimum 1 scene', () => {
+  const initial: ReelsScene[] = [
+    {
+      id: 'sc-1',
+      sceneNumber: 1,
+      startSec: 0,
+      endSec: 5,
+      type: 'ai_broll_hook',
+      onScreenText: 'Hook',
+      voiceover: 'Opening line.',
+    },
+  ];
+
+  // Cannot delete when only 1 scene remains
+  assert.equal(removeReelsScene(initial, 0).length, 1);
+
+  const added = addReelsScene(
+    initial,
+    { onScreenText: 'Point 2', voiceover: 'Second voiceover.' },
+    () => 'sc-2',
+  );
+  assert.equal(added.length, 2);
+  assert.equal(added[1].sceneNumber, 2);
+  assert.equal(added[1].startSec, 5);
+  assert.equal(added[1].endSec, 10);
+
+  const afterRemove = removeReelsScene(added, 0);
+  assert.equal(afterRemove.length, 1);
+  assert.equal(afterRemove[0].id, 'sc-2');
+  assert.equal(afterRemove[0].sceneNumber, 1);
+});
+
+test('formatXPostForClipboard combines main post and non-empty thread replies cleanly', () => {
+  const text = formatXPostForClipboard({
+    mainPost: 'Main insight without links.',
+    thread: ['Follow-up 1', '   ', 'Follow-up 2'],
+    bioOrReplyNote: 'https://example.com',
+  });
+  assert.equal(text, 'Main insight without links.\n\nFollow-up 1\n\nFollow-up 2');
+});
+
+test('getDefaultScheduleInputValue returns tomorrow at 10:00 in datetime-local format', () => {
+  const base = new Date(2026, 4, 15, 16, 45, 0); // May 15, 2026 16:45
+  assert.equal(getDefaultScheduleInputValue(base), '2026-05-16T10:00');
+});
+
+test('safeColorInputValue guards partial hex codes with fallback', () => {
+  assert.equal(isValidHex6('#2563EB'), true);
+  assert.equal(isValidHex6('#256'), false);
+  assert.equal(safeColorInputValue('#059669'), '#059669');
+  assert.equal(safeColorInputValue('#25'), '#111111');
+  assert.equal(safeColorInputValue('invalid', '#000000'), '#000000');
+});
+
+test('validateAndParseBrandJson validates valid Brand-as-Code JSON and rejects invalid input', () => {
+  const invalidJson = validateAndParseBrandJson('{ bad json');
+  assert.equal(invalidJson.ok, false);
+  if (!invalidJson.ok) assert.equal(invalidJson.errorCode, 'invalid_json');
+
+  const invalidSchema = validateAndParseBrandJson(JSON.stringify({ name: 'Incomplete' }));
+  assert.equal(invalidSchema.ok, false);
+  if (!invalidSchema.ok) assert.equal(invalidSchema.errorCode, 'invalid_schema');
+
+  const validRaw = JSON.stringify({
+    id: 'brand-saas-01',
+    name: 'Imported SaaS Brand',
+    niche: 'Developer Tools',
+    targetAudience: 'Founders',
+    accentColor: '#2563EB',
+    outputLanguage: 'TR',
+    voiceMarkdown: '# Voice\n- Direct.',
+    forbiddenWords: ['delve'],
+    examplePosts: ['Post 1'],
+    visualKit: {
+      bgColor: '#111111',
+      surfaceColor: '#1C1C1C',
+      textColor: '#FAFAFA',
+      accentColor: '#2563EB',
+      fontStyle: 'tech-mono',
+      carouselTemplate: 'data-card',
+    },
+    socialAccounts: {
+      xHandle: '@imported',
+      instagramHandle: '',
+      zernioXAccountId: '',
+      zernioIgAccountId: '',
+    },
+  });
+
+  // Existing ID collision generates a fresh unique ID
+  const imported = validateAndParseBrandJson(validRaw, ['brand-saas-01']);
+  assert.equal(imported.ok, true);
+  if (imported.ok) {
+    assert.notEqual(imported.brand.id, 'brand-saas-01');
+    assert.equal(imported.brand.name, 'Imported SaaS Brand');
+    assert.equal(imported.brand.outputLanguage, 'TR');
+    assert.equal(imported.brand.visualKit.bgColor, '#111111');
+    assert.equal(imported.brand.visualKit.carouselTemplate, 'data-card');
+  }
+});
+
+test('resolveSlideRole falls back to cover/body/cta by index while honoring explicit role', () => {
+  assert.equal(resolveSlideRole({}, 0, 5), 'cover');
+  assert.equal(resolveSlideRole({}, 2, 5), 'body');
+  assert.equal(resolveSlideRole({}, 4, 5), 'cta');
+  assert.equal(resolveSlideRole({ role: 'cta' }, 0, 5), 'cta');
+  assert.equal(resolveSlideRole({ role: 'body' }, 4, 5), 'body');
+  assert.equal(resolveSlideRole({}, 0, 1), 'cover');
+});
+
+test('buildSlidePlaywrightHtml produces self-contained 1080x1350 HTML with escaped copy', () => {
+  const brand: BrandProfile = {
+    id: 'b1',
+    name: 'Acme <Labs>',
+    niche: 'SaaS',
+    targetAudience: 'Founders',
+    accentColor: '#2563EB',
+    outputLanguage: 'EN',
+    voiceMarkdown: '# Voice',
+    forbiddenWords: [],
+    examplePosts: [],
+    visualKit: {
+      bgColor: '#111111',
+      surfaceColor: '#1E1E1E',
+      textColor: '#FAFAFA',
+      accentColor: '#2563EB',
+      fontStyle: 'editorial',
+      carouselTemplate: 'data-card',
+    },
+    socialAccounts: {
+      xHandle: '',
+      instagramHandle: 'acmelabs',
+      zernioXAccountId: '',
+      zernioIgAccountId: '',
+    },
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  };
+  const slide: CarouselSlide = {
+    id: 's1',
+    slideNumber: 1,
+    role: 'cover',
+    headline: 'Cut latency < 40ms',
+    body: 'Real engineering trade-offs.',
+    footerNote: 'Read on',
+  };
+
+  const html = buildSlidePlaywrightHtml({
+    slide,
+    index: 0,
+    totalSlides: 5,
+    brand,
+    stepPrefix: 'STEP',
+  });
+  assert.ok(html.includes('width: 1080px;'));
+  assert.ok(html.includes('height: 1350px;'));
+  assert.ok(html.includes('Cut latency &lt; 40ms'));
+  assert.ok(html.includes('Acme &lt;Labs&gt;'));
+  assert.ok(html.includes('color-mix(in srgb, currentColor 12%, transparent)'));
+  assert.ok(html.includes('family=DM+Sans'));
+  assert.ok(html.includes('family=Plus+Jakarta+Sans'));
+  assert.ok(html.includes('family=Fraunces'));
+  assert.ok(html.includes('family=JetBrains+Mono'));
+  assert.ok(html.includes("'Fraunces', Georgia, serif"));
+
+  const modernHtml = buildSlidePlaywrightHtml({
+    slide,
+    index: 0,
+    totalSlides: 5,
+    brand: {
+      ...brand,
+      visualKit: {
+        ...brand.visualKit,
+        fontStyle: 'modern-sans',
+        bgColor: 'red; background-image:url(x)',
+        surfaceColor: 'invalid',
+        textColor: '#zzz',
+        accentColor: 'expression(1)',
+      },
+    },
+    stepPrefix: 'STEP',
+  });
+  assert.ok(modernHtml.includes("'Plus Jakarta Sans', 'DM Sans', sans-serif"));
+  assert.ok(!modernHtml.includes('background-image:url(x)'));
+  assert.ok(!modernHtml.includes('expression(1)'));
+  assert.ok(modernHtml.includes('background: #FAFAFA;'));
+});
+
+test('estimatePackCost computes X link-free/link fees, Carousel $0, Reels TTS, and clamped B-roll cost', () => {
+  const basePack: Pick<ContentPack, 'xPost' | 'carousel' | 'reels'> = {
+    xPost: { mainPost: 'Hello world', thread: [], bioOrReplyNote: '' },
+    carousel: {
+      caption: 'Caption',
+      slides: [{ id: 's1', slideNumber: 1, headline: 'H', body: 'B', footerNote: 'F' }],
+    },
+    reels: {
+      hookTitle: 'Hook',
+      ttsModel: 'fal-ai/elevenlabs/tts/eleven-v3',
+      ttsVoiceLabel: 'fal-ai/elevenlabs/tts/eleven-v3',
+      caption: 'Reel cap',
+      aspectRatio: '9:16',
+      targetDurationSec: 25,
+      scenes: [
+        {
+          id: 'sc1',
+          sceneNumber: 1,
+          startSec: 0,
+          endSec: 4, // 4s clamped to [3, 5] => $0.16
+          type: 'ai_broll_hook',
+          onScreenText: 'Hook',
+          voiceover: 'a'.repeat(500), // 500 chars => $0.05
+        },
+        {
+          id: 'sc2',
+          sceneNumber: 2,
+          startSec: 4,
+          endSec: 12, // 8s -> not ai_broll_hook => $0 B-roll
+          type: 'kinetic_typography',
+          onScreenText: 'Point',
+          voiceover: 'b'.repeat(499), // joined with 1 space => 1000 chars total => $0.10
+        },
+      ],
+    },
+  };
+
+  const linkFree = estimatePackCost(basePack, { hasLinkInMainXPost: false });
+  assert.equal(linkFree.xApiUsd, 0.015);
+  assert.equal(linkFree.carouselRenderUsd, 0);
+  assert.equal(linkFree.ttsChars, 1000);
+  assert.ok(Math.abs(linkFree.reelsTtsUsd - 0.1) < 1e-6);
+  assert.equal(linkFree.brollScenesCount, 1);
+  assert.equal(linkFree.brollSeconds, 4);
+  assert.ok(Math.abs(linkFree.reelsBrollUsd - 0.16) < 1e-6);
+  assert.ok(Math.abs(linkFree.totalUsd - 0.275) < 1e-6);
+
+  const withLink = estimatePackCost(basePack, { hasLinkInMainXPost: true });
+  assert.equal(withLink.xApiUsd, 0.2);
+  assert.ok(Math.abs(withLink.totalUsd - 0.46) < 1e-6);
+});
+
+test('reorderReelsScenes moves scenes up/down and renumbers sceneNumber sequentially', () => {
+  const scenes: ReelsScene[] = [
+    { id: 'sc1', sceneNumber: 1, startSec: 0, endSec: 4, type: 'ai_broll_hook', onScreenText: '1', voiceover: 'A' },
+    { id: 'sc2', sceneNumber: 2, startSec: 4, endSec: 10, type: 'screen_demo', onScreenText: '2', voiceover: 'B' },
+    { id: 'sc3', sceneNumber: 3, startSec: 10, endSec: 15, type: 'kinetic_title', onScreenText: '3', voiceover: 'C' },
+  ];
+
+  const down = reorderReelsScenes(scenes, 0, 'down');
+  assert.equal(down.nextIndex, 1);
+  assert.deepEqual(
+    down.scenes.map((s) => [s.id, s.sceneNumber]),
+    [
+      ['sc2', 1],
+      ['sc1', 2],
+      ['sc3', 3],
+    ],
+  );
+
+  const up = reorderReelsScenes(down.scenes, 2, 'up');
+  assert.equal(up.nextIndex, 1);
+  assert.deepEqual(
+    up.scenes.map((s) => [s.id, s.sceneNumber]),
+    [
+      ['sc2', 1],
+      ['sc3', 2],
+      ['sc1', 3],
+    ],
+  );
+});
+
+test('duplicateBrandProfile clones brand with new ID, copy suffix, and blank socialAccounts', () => {
+  const original: BrandProfile = {
+    id: 'brand-1',
+    name: 'Project 01 — SaaS',
+    niche: 'B2B',
+    targetAudience: 'Founders',
+    accentColor: '#2563EB',
+    outputLanguage: 'EN',
+    voiceMarkdown: '# Voice',
+    forbiddenWords: ['delve'],
+    examplePosts: ['Post 1'],
+    visualKit: {
+      bgColor: '#FAFAFA',
+      surfaceColor: '#FFFFFF',
+      textColor: '#111111',
+      accentColor: '#2563EB',
+      fontStyle: 'modern-sans',
+      carouselTemplate: 'data-card',
+    },
+    socialAccounts: {
+      xHandle: '@acme',
+      instagramHandle: '@acme_ig',
+      zernioXAccountId: 'acc_x_1',
+      zernioIgAccountId: 'acc_ig_1',
+    },
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  };
+
+  const cloned = duplicateBrandProfile(original, ' (Copy)', () => 'brand-copy-1');
+  assert.equal(cloned.id, 'brand-copy-1');
+  assert.equal(cloned.name, 'Project 01 — SaaS (Copy)');
+  assert.equal(cloned.socialAccounts.xHandle, '');
+  assert.equal(cloned.socialAccounts.instagramHandle, '');
+  assert.equal(cloned.socialAccounts.zernioXAccountId, '');
+  assert.equal(cloned.socialAccounts.zernioIgAccountId, '');
+  assert.notEqual(cloned.forbiddenWords, original.forbiddenWords);
+});
+
+test('getWeeklyBrandCoverage counts draft, approved, and scheduled packs per brand', () => {
+  const brandA = { id: 'a', name: 'A' } as BrandProfile;
+  const brandB = { id: 'b', name: 'B' } as BrandProfile;
+  const packs = [
+    { id: 'p1', brandId: 'a', status: 'draft' },
+    { id: 'p2', brandId: 'a', status: 'scheduled' },
+    { id: 'p3', brandId: 'a', status: 'rejected' },
+    { id: 'p4', brandId: 'b', status: 'approved' },
+  ] as ContentPack[];
+
+  const coverage = getWeeklyBrandCoverage([brandA, brandB], packs);
+  assert.equal(coverage[0].draftCount, 1);
+  assert.equal(coverage[0].scheduledCount, 1);
+  assert.equal(coverage[0].approvedCount, 0);
+  assert.equal(coverage[0].totalActiveCount, 2);
+  assert.equal(coverage[1].approvedCount, 1);
+  assert.equal(coverage[1].totalActiveCount, 1);
+});

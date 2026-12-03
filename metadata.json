@@ -1,0 +1,6 @@
+{
+  "name": "Squadpost",
+  "description": "Local-first, human-in-the-loop Multi-Project Social Content Studio for solo founders managing X and Instagram content across distinct brand profiles.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

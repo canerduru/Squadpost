@@ -1,0 +1,140 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { SEED_BRANDS, SEED_PACKS } from '../src/data/seedData.ts';
+import { createBrandDb } from './db.ts';
+
+function createTempDbPath(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'squadpost-db-test-'));
+  return path.join(dir, 'queue.db');
+}
+
+test('SQLite DB enables WAL mode and seeds initial brands and packs once', () => {
+  const dbPath = createTempDbPath();
+  const db = createBrandDb(dbPath);
+
+  try {
+    assert.equal(db.getJournalMode().toLowerCase(), 'wal');
+    const brands = db.listBrands();
+    const packs = db.listPacks();
+
+    assert.equal(brands.length, SEED_BRANDS.length);
+    assert.equal(packs.length, SEED_PACKS.length);
+    assert.equal(db.getActiveBrandId(), SEED_BRANDS[0].id);
+
+    // Deleting a pack and reopening should NOT re-seed deleted items
+    db.deletePack(packs[0].id);
+    db.close();
+
+    const reopened = createBrandDb(dbPath);
+    try {
+      assert.equal(reopened.listPacks().length, SEED_PACKS.length - 1);
+    } finally {
+      reopened.close();
+    }
+  } finally {
+    fs.rmSync(path.dirname(dbPath), { recursive: true, force: true });
+  }
+});
+
+test('Brand CRUD persists create, update, active brand selection, and delete', () => {
+  const db = createBrandDb(':memory:');
+  try {
+    const customBrand = {
+      ...SEED_BRANDS[0],
+      id: 'brand-custom-test',
+      name: 'Custom Test Brand',
+      forbiddenWords: ['synergy', 'delve'],
+    };
+
+    const saved = db.saveBrand(customBrand);
+    assert.equal(saved.id, 'brand-custom-test');
+    assert.equal(db.getBrand('brand-custom-test')?.name, 'Custom Test Brand');
+
+    const updated = db.saveBrand({ ...saved, name: 'Custom Test Brand v2' });
+    assert.equal(updated.name, 'Custom Test Brand v2');
+    assert.equal(db.getBrand('brand-custom-test')?.name, 'Custom Test Brand v2');
+
+    db.setActiveBrandId('brand-custom-test');
+    assert.equal(db.getActiveBrandId(), 'brand-custom-test');
+
+    assert.equal(db.deleteBrand('brand-custom-test'), true);
+    assert.equal(db.getBrand('brand-custom-test'), null);
+  } finally {
+    db.close();
+  }
+});
+
+test('Brand extensible profile_ext_json persists projectType, defaultFormats, storyPersona, and customMetadata', () => {
+  const db = createBrandDb(':memory:');
+  try {
+    const aiInfluencerBrand = {
+      ...SEED_BRANDS[0],
+      id: 'brand-ai-influencer-01',
+      name: 'Lina — Wellness AI Creator',
+      projectType: 'ai_influencer' as const,
+      defaultFormats: { xPost: false, carousel: true, reels: true },
+      storyPersona: {
+        enabled: true,
+        characterName: 'Lina',
+        characterRole: 'Minimalist Wellness AI Creator',
+        storyWorld: 'Calm coastal apartment studio',
+        visualIdentityPrompt: '28yo woman, linen outfit, golden hour',
+        narratorMode: 'separate_narrator' as const,
+        narratorPersona: 'Warm documentary voice',
+        ttsVoiceId: 'voice_custom_lina_01',
+        ttsVoiceLabel: 'ElevenLabs Custom Lina',
+      },
+      customMetadata: { futureChannel: 'tiktok', loraVersion: 'v2' },
+    };
+
+    db.saveBrand(aiInfluencerBrand);
+    const loaded = db.getBrand('brand-ai-influencer-01');
+    assert.equal(loaded?.projectType, 'ai_influencer');
+    assert.equal(loaded?.defaultFormats?.xPost, false);
+    assert.equal(loaded?.defaultFormats?.reels, true);
+    assert.equal(loaded?.storyPersona?.characterName, 'Lina');
+    assert.equal(loaded?.storyPersona?.narratorMode, 'separate_narrator');
+    assert.equal(loaded?.storyPersona?.ttsVoiceId, 'voice_custom_lina_01');
+    assert.equal(loaded?.customMetadata?.futureChannel, 'tiktok');
+  } finally {
+    db.close();
+  }
+});
+
+test('Pack CRUD supports filtering, status transitions with scheduledFor, and resetDemoData', () => {
+  const db = createBrandDb(':memory:');
+  try {
+    const newPack = {
+      ...SEED_PACKS[0],
+      id: 'pack-sqlite-test',
+      brandId: SEED_BRANDS[1].id,
+      title: 'SQLite Persistence Verification',
+      status: 'draft' as const,
+      createdAt: '2026-11-22T20:00:00.000Z',
+    };
+
+    db.savePack(newPack);
+    const byBrand = db.listPacks({ brandId: SEED_BRANDS[1].id });
+    assert.equal(byBrand.some((p) => p.id === 'pack-sqlite-test'), true);
+
+    const scheduledAt = '2026-11-26T10:00:00.000Z';
+    const transitioned = db.updatePackStatus('pack-sqlite-test', 'scheduled', scheduledAt);
+    assert.equal(transitioned?.status, 'scheduled');
+    assert.equal(transitioned?.scheduledFor, scheduledAt);
+
+    const scheduledList = db.listPacks({ status: 'scheduled' });
+    assert.equal(scheduledList.some((p) => p.id === 'pack-sqlite-test'), true);
+
+    assert.equal(db.updatePackStatus('non-existent-pack', 'approved'), null);
+
+    const reset = db.resetDemoData();
+    assert.equal(reset.brands.length, SEED_BRANDS.length);
+    assert.equal(reset.packs.length, SEED_PACKS.length);
+    assert.equal(db.getPack('pack-sqlite-test'), null);
+  } finally {
+    db.close();
+  }
+});
