@@ -73,11 +73,6 @@ export interface PublishAdapter {
     brand: BrandProfile,
     scheduledFor?: string,
   ): CompleteWorkerBundle;
-  scheduleMock(
-    pack: ContentPack,
-    brand: BrandProfile,
-    scheduledFor?: string,
-  ): Promise<{ scheduledFor: string; payload: ZernioPostRequest }>;
   getStatus(): Promise<PublishStatus>;
   scheduleViaServer(
     pack: ContentPack,
@@ -171,13 +166,6 @@ export const publishAdapter: PublishAdapter = {
     return {
       render: buildWorkerRenderPayload(pack, brand),
       publish: buildZernioPostPayload(pack, brand, scheduledFor),
-    };
-  },
-  async scheduleMock(pack, brand, scheduledFor) {
-    const payload = buildZernioPostPayload(pack, brand, scheduledFor);
-    return {
-      scheduledFor: payload.scheduledFor,
-      payload,
     };
   },
   async getStatus(): Promise<PublishStatus> {

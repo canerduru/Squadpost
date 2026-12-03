@@ -389,6 +389,41 @@ async function startServer() {
   fs.mkdirSync(rendersDir, { recursive: true });
   app.use('/renders', express.static(rendersDir));
 
+  const safeRemoveRenderDir = (relTarget: string | undefined) => {
+    if (!relTarget || typeof relTarget !== 'string') return;
+    const resolvedRenders = path.resolve(rendersDir);
+    const absTarget = path.resolve(process.cwd(), relTarget);
+    const isInside = absTarget.startsWith(`${resolvedRenders}${path.sep}`);
+    if (!isInside) return;
+    const relFromRenders = path.relative(resolvedRenders, absTarget);
+    const topSegment = relFromRenders.split(path.sep)[0];
+    // Never remove shared cache or user media uploads automatically
+    if (!topSegment || topSegment === '.cache' || topSegment === 'uploads') return;
+    try {
+      if (fs.existsSync(absTarget)) {
+        fs.rmSync(absTarget, { recursive: true, force: true });
+      }
+    } catch {
+      // Best-effort local disk cleanup
+    }
+  };
+
+  const cleanupRenderDirsForPack = (packId: string) => {
+    const artifacts = db.getRenderArtifacts(packId) as {
+      carousel?: { outputDir?: string } | null;
+      reels?: { outputFile?: string } | null;
+    };
+    const dirsToRemove = new Set<string>();
+    if (artifacts.carousel?.outputDir) {
+      // carousel outputDir is renders/<brandId>/<slug>/carousel -> remove parent pack folder
+      dirsToRemove.add(path.dirname(artifacts.carousel.outputDir));
+    }
+    if (artifacts.reels?.outputFile) {
+      dirsToRemove.add(path.dirname(artifacts.reels.outputFile));
+    }
+    dirsToRemove.forEach((dir) => safeRemoveRenderDir(dir));
+  };
+
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({
       status: 'ok',
@@ -656,7 +691,13 @@ async function startServer() {
   });
 
   app.delete('/api/brands/:id', (req: Request, res: Response) => {
-    db.deleteBrand(req.params.id);
+    const brandId = req.params.id;
+    const brandPacks = db.listPacks({ brandId });
+    for (const pack of brandPacks) {
+      cleanupRenderDirsForPack(pack.id);
+    }
+    safeRemoveRenderDir(path.join('renders', brandId));
+    db.deleteBrand(brandId);
     res.status(204).end();
   });
 
@@ -676,6 +717,22 @@ async function startServer() {
 
   app.post('/api/workspace/reset-demo', (_req: Request, res: Response) => {
     res.json(db.resetDemoData());
+  });
+
+  app.get('/api/workspace/backup', (_req: Request, res: Response) => {
+    try {
+      db.checkpointWal();
+      if (!fs.existsSync(db.dbPath)) {
+        res.status(404).json({ error: 'SQLite database file not found.' });
+        return;
+      }
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      res.download(db.dbPath, `squadpost-backup-${dateStamp}.db`);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Failed to export SQLite backup.',
+      });
+    }
   });
 
   app.get('/api/packs', (req: Request, res: Response) => {
@@ -727,6 +784,7 @@ async function startServer() {
   });
 
   app.delete('/api/packs/:id', (req: Request, res: Response) => {
+    cleanupRenderDirsForPack(req.params.id);
     db.deletePack(req.params.id);
     res.status(204).end();
   });

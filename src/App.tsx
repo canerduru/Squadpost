@@ -108,11 +108,19 @@ export default function App() {
   };
 
   const handleDeleteBrand = async (brandId: string) => {
+    packs.filter((p) => p.brandId === brandId).forEach((p) => clearPendingSaves(p.id));
     await storageService.deleteBrand(brandId);
     setBrands((prev) => {
       const next = prev.filter((b) => b.id !== brandId);
       if (activeBrandId === brandId && next[0]) {
         handleSelectBrand(next[0].id);
+      }
+      return next;
+    });
+    setPacks((prev) => {
+      const next = prev.filter((p) => p.brandId !== brandId);
+      if (selectedPackId && !next.some((p) => p.id === selectedPackId)) {
+        setSelectedPackId(next[0]?.id ?? null);
       }
       return next;
     });

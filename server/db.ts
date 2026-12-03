@@ -144,6 +144,7 @@ function rowToPack(row: PackRow): ContentPack {
 export interface BrandDb {
   readonly dbPath: string;
   getJournalMode(): string;
+  checkpointWal(): void;
   listBrands(): BrandProfile[];
   getBrand(brandId: string): BrandProfile | null;
   saveBrand(brand: BrandProfile): BrandProfile;
@@ -396,6 +397,12 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
       return row?.journal_mode ?? 'unknown';
     },
 
+    checkpointWal(): void {
+      if (dbPath !== ':memory:') {
+        db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+      }
+    },
+
     listBrands(): BrandProfile[] {
       const rows = db
         .prepare('SELECT * FROM brands ORDER BY position ASC, updated_at ASC')
@@ -440,8 +447,18 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
     },
 
     deleteBrand(brandId: string): boolean {
-      const result = db.prepare('DELETE FROM brands WHERE id = ?').run(brandId);
-      return Number(result.changes) > 0;
+      return runInTransaction(() => {
+        const packRows = db
+          .prepare('SELECT id FROM packs WHERE brand_id = ?')
+          .all(brandId) as Array<{ id: string }>;
+        for (const row of packRows) {
+          db.prepare('DELETE FROM render_artifacts WHERE pack_id = ?').run(row.id);
+          db.prepare('DELETE FROM publish_logs WHERE pack_id = ?').run(row.id);
+        }
+        db.prepare('DELETE FROM packs WHERE brand_id = ?').run(brandId);
+        const result = db.prepare('DELETE FROM brands WHERE id = ?').run(brandId);
+        return Number(result.changes) > 0;
+      });
     },
 
     getActiveBrandId(): string | null {
@@ -531,10 +548,12 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
     },
 
     deletePack(packId: string): boolean {
-      db.prepare('DELETE FROM render_artifacts WHERE pack_id = ?').run(packId);
-      db.prepare('DELETE FROM publish_logs WHERE pack_id = ?').run(packId);
-      const result = db.prepare('DELETE FROM packs WHERE id = ?').run(packId);
-      return Number(result.changes) > 0;
+      return runInTransaction(() => {
+        db.prepare('DELETE FROM render_artifacts WHERE pack_id = ?').run(packId);
+        db.prepare('DELETE FROM publish_logs WHERE pack_id = ?').run(packId);
+        const result = db.prepare('DELETE FROM packs WHERE id = ?').run(packId);
+        return Number(result.changes) > 0;
+      });
     },
 
     saveRenderArtifact(packId: string, kind: 'carousel' | 'reels', payload: unknown): void {

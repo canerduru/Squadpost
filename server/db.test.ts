@@ -138,3 +138,34 @@ test('Pack CRUD supports filtering, status transitions with scheduledFor, and re
     db.close();
   }
 });
+
+test('deleteBrand cascades to packs, render_artifacts, and publish_logs and checkpointWal runs cleanly', () => {
+  const dbPath = createTempDbPath();
+  const db = createBrandDb(dbPath);
+  try {
+    const brandId = SEED_BRANDS[0].id;
+    const brandPacks = db.listPacks({ brandId });
+    assert.ok(brandPacks.length > 0);
+    const packId = brandPacks[0].id;
+
+    db.saveRenderArtifact(packId, 'carousel', { outputDir: `renders/${brandId}/demo/carousel` });
+    db.recordPublishLog({
+      packId,
+      mode: 'local-schedule-only',
+      scheduledFor: '2026-12-10T10:00:00.000Z',
+      response: { ok: true },
+    });
+
+    assert.equal(db.deleteBrand(brandId), true);
+    assert.equal(db.getBrand(brandId), null);
+    assert.equal(db.listPacks({ brandId }).length, 0);
+    assert.equal(db.getRenderArtifacts(packId).carousel, null);
+    assert.equal(db.listPublishLogs(packId).length, 0);
+
+    db.checkpointWal();
+    assert.equal(fs.existsSync(dbPath), true);
+  } finally {
+    db.close();
+    fs.rmSync(path.dirname(dbPath), { recursive: true, force: true });
+  }
+});
