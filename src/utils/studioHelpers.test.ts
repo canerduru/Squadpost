@@ -665,3 +665,12 @@ test('split X card fits the image instead of cropping', () => {
   const html = buildXCardPlaywrightHtml({ xPost: cardPost, brand: trCardBrand, style: 'split', visualImageDataUri: IMG, angle: 'observation' });
   assert.match(html, /\.right img \{[^}]*object-fit: contain/);
 });
+
+test('chat with up to three messages uses roomier type', () => {
+  const items = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ who: `Danışman ${i + 1}`, text: 'Son fiyat bu', value: '8,4M ₺' }));
+  const roomy = slideHtml(bodySlide({ archetype: 'chat', proofData: { chatItems: items(2) } }));
+  const dense = slideHtml(bodySlide({ archetype: 'chat', proofData: { chatItems: items(4) } }));
+  assert.ok(roomy.includes('class="body-stage chat-roomy"'));
+  assert.ok(!dense.includes('class="body-stage chat-roomy"'));
+});

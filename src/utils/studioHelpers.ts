@@ -515,7 +515,7 @@ export function buildSlidePlaywrightHtml(params: {
       )
       .join('');
     centerMarkup = `
-      <div class="body-stage">
+      <div class="body-stage${proof.chatItems.length <= 3 ? ' chat-roomy' : ''}">
         <h1 class="chat-title">${headline}</h1>
         <div class="chat-list">${bubbles}</div>
         <div class="chat-bottom">
@@ -974,6 +974,14 @@ export function buildSlidePlaywrightHtml(params: {
       font-weight: 800;
       line-height: 1.15;
     }
+    .chat-roomy .chat-title { font-size: 60px; margin-bottom: 24px; }
+    .chat-roomy .chat-list { gap: 14px; }
+    .chat-roomy .chat-bubble { padding: 20px 30px; }
+    .chat-roomy .chat-who { font-size: 24px; }
+    .chat-roomy .chat-text { font-size: 33px; }
+    .chat-roomy .chat-value { font-size: 48px; }
+    .chat-roomy .chat-bottom { margin-top: 22px; }
+    .chat-roomy .chat-ask { font-size: 32px; }
     .example-tag {
       font-family: 'JetBrains Mono', ui-monospace, monospace;
       font-size: 22px;

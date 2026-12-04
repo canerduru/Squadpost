@@ -90,6 +90,11 @@ test('promo restriction depends on angle', () => {
   assert.match(buildPromoRestriction('auto'), /unless the chosen angle is "offer"/);
 });
 
+test('how-to angle keeps all steps in one steps slide and chat text stays short', () => {
+  assert.match(buildAngleDirective('how-to'), /put all steps in ONE "steps" slide/);
+  assert.match(buildBrandSystemInstruction(brand()), /"text" is one complete sentence of at most 42 characters/);
+});
+
 test('angle directive names the requested angle or asks the model to pick', () => {
   assert.match(buildAngleDirective('how-to'), /Use angle "how-to"/);
   assert.match(buildAngleDirective('auto'), /Pick the single best-fitting angle/);
