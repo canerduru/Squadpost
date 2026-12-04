@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { SEED_BRANDS, SEED_PACKS } from '../src/data/seedData.ts';
 import { createBrandDb } from './db.ts';
 
@@ -164,6 +165,54 @@ test('deleteBrand cascades to packs, render_artifacts, and publish_logs and chec
 
     db.checkpointWal();
     assert.equal(fs.existsSync(dbPath), true);
+  } finally {
+    db.close();
+    fs.rmSync(path.dirname(dbPath), { recursive: true, force: true });
+  }
+});
+
+test('packs persist a valid angle and drop invalid or missing angles', () => {
+  const dbPath = createTempDbPath();
+  const db = createBrandDb(dbPath);
+  try {
+    const base = db.listPacks()[0];
+    const saved = db.savePack({ ...base, id: 'pack-angle-1', angle: 'myth' });
+    db.savePack({ ...base, id: 'pack-angle-2', angle: 'bogus' as never });
+    db.savePack({ ...base, id: 'pack-angle-3', angle: undefined });
+    assert.equal(saved.angle, 'myth');
+    assert.equal(db.getPack('pack-angle-1')?.angle, 'myth');
+    assert.equal(db.getPack('pack-angle-2')?.angle, undefined);
+    assert.equal(db.getPack('pack-angle-3')?.angle, undefined);
+  } finally {
+    db.close();
+    fs.rmSync(path.dirname(dbPath), { recursive: true, force: true });
+  }
+});
+
+test('opening a pre-angle database migrates packs table and keeps old rows', () => {
+  const dbPath = createTempDbPath();
+  const legacy = new DatabaseSync(dbPath);
+  legacy.exec(`
+    CREATE TABLE packs (
+      id TEXT PRIMARY KEY, brand_id TEXT NOT NULL, title TEXT NOT NULL,
+      source_type TEXT NOT NULL, source_input TEXT NOT NULL, source_audio_name TEXT,
+      status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+      scheduled_for TEXT, formats_json TEXT NOT NULL, x_post_json TEXT,
+      carousel_json TEXT, reels_json TEXT
+    );
+    INSERT INTO packs VALUES ('legacy-1','b1','Old','text','note',NULL,'draft',
+      '2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z',NULL,
+      '{"xPost":true,"carousel":false,"reels":false}',NULL,NULL,NULL);
+  `);
+  legacy.close();
+
+  const db = createBrandDb(dbPath);
+  try {
+    const old = db.getPack('legacy-1');
+    assert.ok(old);
+    assert.equal(old.angle, undefined);
+    db.savePack({ ...old, angle: 'offer' });
+    assert.equal(db.getPack('legacy-1')?.angle, 'offer');
   } finally {
     db.close();
     fs.rmSync(path.dirname(dbPath), { recursive: true, force: true });
