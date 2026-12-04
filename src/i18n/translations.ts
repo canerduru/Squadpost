@@ -234,6 +234,7 @@ export const translations = {
     },
     carousel: {
       playwrightBadge: 'Playwright-ready HTML template',
+      previewFrameTitle: 'Slide preview',
       prevSlideAria: 'Previous carousel slide',
       nextSlideAria: 'Next carousel slide',
       selectSlideAria: 'Select slide {num}',
@@ -789,6 +790,7 @@ export const translations = {
     },
     carousel: {
       playwrightBadge: 'Playwright uyumlu HTML şablonu',
+      previewFrameTitle: 'Slayt önizlemesi',
       prevSlideAria: 'Önceki karusel slaytı',
       nextSlideAria: 'Sonraki karusel slaytı',
       selectSlideAria: '{num}. slaytı seç',

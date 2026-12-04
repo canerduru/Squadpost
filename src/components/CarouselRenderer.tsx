@@ -355,6 +355,7 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
         <div className="xl:col-span-6 flex flex-col items-center">
           {currentSlide && (
             <SlideHtmlPreview
+              title={t.carousel.previewFrameTitle}
               html={buildSlidePlaywrightHtml({
                 slide: currentSlide,
                 index: activeIndex,
@@ -783,10 +784,15 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
 }
 
 function toAbsoluteUrl(url: string | undefined): string | undefined {
-  return url ? new URL(url, window.location.href).href : undefined;
+  if (!url) return undefined;
+  try {
+    return new URL(url, window.location.href).href;
+  } catch {
+    return undefined;
+  }
 }
 
-function SlideHtmlPreview({ html }: { html: string }) {
+function SlideHtmlPreview({ html, title }: { html: string; title: string }) {
   const frameRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1 / 3);
 
@@ -805,9 +811,9 @@ function SlideHtmlPreview({ html }: { html: string }) {
       className="relative w-full max-w-[360px] aspect-[4/5] overflow-hidden rounded-xl border border-[#EAEAEA] shadow-[0_8px_28px_rgba(0,0,0,0.06)]"
     >
       <iframe
-        title="slide-preview"
+        title={title}
         srcDoc={html}
-        sandbox=""
+        sandbox="allow-same-origin"
         className="absolute left-0 top-0 border-0 pointer-events-none"
         style={{ width: 1080, height: 1350, transform: `scale(${scale})`, transformOrigin: 'top left' }}
       />
