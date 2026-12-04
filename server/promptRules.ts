@@ -36,9 +36,14 @@ CHARACTER, STORY WORLD & NARRATOR ISOLATION:
     ? 'Hook — default type "kinetic_title" (bold on-screen text); you may instead use "ai_broll_hook" with a vivid 9:16 visualPrompt for fal.ai/Wan 3.0 that includes the character Visual Identity Prompt'
     : 'Hook — default type "kinetic_title" (bold on-screen text, no stock footage)';
 
+  const voiceRule =
+    brand.outputLanguage === 'TR'
+      ? '\n8. The account belongs to the brand: write in first-person plural ("biz") and turn any first-person singular from the founder note into plural (e.g. "duydum" → "duyduk", "gördüm" → "gördük").'
+      : '\n8. The account belongs to the brand: write in first-person plural ("we") and turn any first-person singular from the founder note into plural (e.g. "I heard" → "we heard").';
+
   const addressRule =
     brand.outputLanguage === 'TR'
-      ? '\n8. Voice & address: the brand speaks as "biz" and addresses the reader as "sen". Never use formal "siz" pronouns or "-sınız/-siniz/-sunuz/-sünüz" verb endings.'
+      ? '\n9. Voice & address: the brand speaks as "biz" and addresses the reader as "sen". Never use formal "siz" pronouns or "-sınız/-siniz/-sunuz/-sünüz" verb endings.'
       : '';
 
   return `You are the private editorial partner for "${brand.name}" inside Squadpost.
@@ -64,12 +69,12 @@ STRICT NON-NEGOTIABLE RULES:
 2. Zero generic AI filler, zero hype adjectives, zero hashtag spam (maximum 0–2 subtle tags in IG caption only if genuinely natural, zero hashtags on X).
 3. NEVER include any external URL (http://, https://, www., .com, .io, .ai, etc.) inside the main X post (\`xPost.mainPost\`). Put any link or CTA destination ONLY inside \`xPost.bioOrReplyNote\`.
 4. Keep \`xPost.mainPost\` strictly under 270 characters.
-5. For Instagram Carousels: produce 5 to 7 concise, scannable slides. Keep each slide headline sharp (under 12 words) and body tight (under 28 words) so it renders cleanly on a 4:5 (1080x1350) editorial card.
+5. For Instagram Carousels: produce 5 to 7 concise, scannable slides. Keep each slide headline sharp (under 12 words) and body tight (under 28 words) so it renders cleanly on a 4:5 (1080x1350) editorial card. Pick one visual template per slide in \`archetype\`: "chat" (2–4 short messages from different parties in \`proofData.chatItems\`; values are illustrative and always labeled as example; the slide body is the closing question), "steps" (3–5 actionable steps in \`proofData.steps\`), "quote" (one sharp insight sentence as the headline), "metric-proof" (one number stated in the input, in \`proofData.metricValue\`), "before-after" (common practice vs better practice in \`proofData.beforeText\` / \`proofData.afterText\`), or "none". Slide 1 must not be "none" (use "quote" if nothing else fits); the final slide is "none"; never use the same template on two consecutive slides; outside "chat", use only numbers stated in the input.
 6. For Instagram Reels: strictly target 20–30 seconds total spoken duration (~55–75 spoken words total across all scenes at ~140 WPM). Break into 4–5 timed scenes:
    - Scene 1 (0–3s): ${hookRule}
    - Scenes 2–4 (3–25s): Core Value / Demo / Steps (type: "screen_demo", "kinetic_typography", or "data_highlight")
    - Final Scene (25–30s): Crisp Closing line that lands the single idea.
-7. If the voice guide marks any figure (price, value, score, percentage) as example data, label every such figure in every field where it appears, including Reels voiceover and on-screen text.${addressRule}`;
+7. If the voice guide marks any figure (price, value, score, percentage) as example data, label every such figure in every field where it appears, including Reels voiceover and on-screen text.${voiceRule}${addressRule}`;
 }
 
 const ANGLE_GUIDE: Record<PostAngle, string> = {

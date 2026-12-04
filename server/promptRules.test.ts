@@ -124,3 +124,17 @@ test('ideas prompt requires five ideas across at least three angles', () => {
   assert.match(prompt, /exactly 5/);
   assert.match(prompt, /at least 3 different angles/);
 });
+
+test('system instruction guides carousel templates', () => {
+  const text = buildBrandSystemInstruction(brand());
+  assert.match(text, /"chat"/);
+  assert.match(text, /"steps"/);
+  assert.match(text, /"quote"/);
+  assert.match(text, /Slide 1 must not be "none"/);
+  assert.match(text, /never use the same template on two consecutive slides/);
+});
+
+test('system instruction enforces brand first-person plural in both languages', () => {
+  assert.match(buildBrandSystemInstruction(brand()), /"duydum" → "duyduk"/);
+  assert.match(buildBrandSystemInstruction(brand({ outputLanguage: 'EN' })), /"I heard" → "we heard"/);
+});
