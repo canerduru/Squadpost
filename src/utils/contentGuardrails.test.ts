@@ -7,6 +7,8 @@ import {
   extractAndMoveXLinks,
   MAX_X_CHARS,
   scanForbiddenWords,
+  scanFormalAddress,
+  scanPromoOutsideOffer,
   slugifyFilename,
 } from './contentGuardrails';
 import type { ContentPack, ReelsScene } from '../types/content';
@@ -181,4 +183,61 @@ test('calculateReelsTiming classifies short and long scripts properly', () => {
 
 test('slugifyFilename sanitizes project titles cleanly', () => {
   assert.equal(slugifyFilename('Project 01 — SaaS Product'), 'project-01-saas-product');
+});
+
+const xOnly = (mainPost: string): Pick<ContentPack, 'xPost' | 'carousel' | 'reels'> => ({
+  xPost: { mainPost, thread: [], bioOrReplyNote: '' },
+});
+
+test('scanPromoOutsideOffer flags currency amounts only for non-offer angles', () => {
+  const text = 'Pro 499 ₺, ₺499, 1.499 ₺, 0 TL\'ye, $25 ve 3 ay Pro.';
+  const matches = scanPromoOutsideOffer(xOnly(text), 'observation').map((m) => m.match);
+  assert.deepEqual(matches, ['499 ₺', '₺499', '1.499 ₺', '0 tl', '$25']);
+  assert.deepEqual(scanPromoOutsideOffer(xOnly(text), 'offer'), []);
+  assert.deepEqual(scanPromoOutsideOffer(xOnly(text), undefined), []);
+  assert.deepEqual(scanPromoOutsideOffer(xOnly('3 ay boyunca ücretsiz dene.'), 'myth'), []);
+});
+
+test('scanPromoOutsideOffer scans bioOrReplyNote, carousel and reels fields', () => {
+  const pack: Pick<ContentPack, 'xPost' | 'carousel' | 'reels'> = {
+    xPost: { mainPost: 'Temiz post.', thread: [], bioOrReplyNote: 'Başlangıç 0 ₺' },
+    carousel: {
+      caption: '',
+      slides: [{ id: 's1', slideNumber: 2, headline: 'Plan', body: '999 ₺/ay', footerNote: '' }],
+    },
+    reels: {
+      hookTitle: '€9 deneme',
+      ttsModel: 'm',
+      ttsVoiceLabel: 'm',
+      caption: '',
+      aspectRatio: '9:16',
+      targetDurationSec: 25,
+      scenes: [],
+    },
+  };
+  const locations = scanPromoOutsideOffer(pack, 'how-to').map((m) => m.location);
+  assert.deepEqual(locations, ['X Bio/Reply Note', 'Slide 2', 'Reels Hook Title']);
+});
+
+test('scanFormalAddress catches siz pronouns and -sInIz verbs in TR only', () => {
+  const words = scanFormalAddress(
+    xOnly('Size söylüyoruz. SİZE de. Sizinle çalışırız. Formu doldurabilirsiniz, zaman kaybediyorsunuz.'),
+    'TR',
+  ).map((m) => m.word);
+  assert.deepEqual(words, ['size', 'size', 'sizinle', 'doldurabilirsiniz', 'kaybediyorsunuz']);
+  assert.deepEqual(scanFormalAddress(xOnly('Yalnız deniz kenarında sen de gel.'), 'TR'), []);
+  assert.deepEqual(scanFormalAddress(xOnly('Pick the right size for you.'), 'EN'), []);
+  assert.deepEqual(scanFormalAddress(xOnly('Size söylüyoruz.'), undefined), []);
+});
+
+test('evaluatePackGuardrails returns empty new warning arrays without options', () => {
+  const report = evaluatePackGuardrails(xOnly('Size 499 ₺ diyoruz.'), []);
+  assert.deepEqual(report.promoOutsideOffer, []);
+  assert.deepEqual(report.formalAddressMatches, []);
+  const withOptions = evaluatePackGuardrails(xOnly('Size 499 ₺ diyoruz.'), [], {
+    angle: 'observation',
+    outputLanguage: 'TR',
+  });
+  assert.equal(withOptions.promoOutsideOffer.length, 1);
+  assert.equal(withOptions.formalAddressMatches.length, 1);
 });

@@ -207,6 +207,18 @@ export interface ForbiddenMatch {
   location: string;
 }
 
+export interface PromoMatch {
+  platform: PlatformTab;
+  location: string;
+  match: string;
+}
+
+export interface FormalAddressMatch {
+  platform: PlatformTab;
+  location: string;
+  word: string;
+}
+
 export interface GuardrailReport {
   forbiddenMatches: ForbiddenMatch[];
   hasLinkInMainXPost: boolean;
@@ -214,6 +226,8 @@ export interface GuardrailReport {
   xCharCount: number;
   isXOverLimit: boolean;
   xThreadOverLimitIndices: number[];
+  promoOutsideOffer: PromoMatch[];
+  formalAddressMatches: FormalAddressMatch[];
 }
 
 export interface ReelsTimingSummary {

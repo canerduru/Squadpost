@@ -1,7 +1,12 @@
 import type {
   ContentPack,
   ForbiddenMatch,
+  FormalAddressMatch,
   GuardrailReport,
+  OutputLanguage,
+  PlatformTab,
+  PostAngle,
+  PromoMatch,
   ReelsScene,
   ReelsTimingSummary,
   XPost,
@@ -120,9 +125,76 @@ export function scanForbiddenWords(
   return matches;
 }
 
+const PROMO_PRICE_REGEX = /(?:[₺$€]\s?\d(?:[\d.,]*\d)?|\d(?:[\d.,]*\d)?\s?(?:₺|tl(?!\p{L})|\$|€))/giu;
+const FORMAL_PRONOUN_REGEX = /(?<!\p{L})siz(?:ler)?(?:e|i|in|inle|de|den|ce)?(?!\p{L})/giu;
+const FORMAL_VERB_REGEX = /\p{L}+(?:siniz|sınız|sunuz|sünüz)(?!\p{L})/giu;
+
+interface LocatedText {
+  text: string;
+  platform: PlatformTab;
+  location: string;
+}
+
+function collectPackTexts(pack: Pick<ContentPack, 'xPost' | 'carousel' | 'reels'>): LocatedText[] {
+  const out: LocatedText[] = [];
+  const push = (text: string | undefined, platform: PlatformTab, location: string) => {
+    if (text && text.trim()) out.push({ text, platform, location });
+  };
+  if (pack.xPost) {
+    push(pack.xPost.mainPost, 'x', 'X Main Post');
+    pack.xPost.thread.forEach((reply, idx) => push(reply, 'x', `X Thread #${idx + 2}`));
+    push(pack.xPost.bioOrReplyNote, 'x', 'X Bio/Reply Note');
+  }
+  if (pack.carousel) {
+    push(pack.carousel.caption, 'carousel', 'IG Carousel Caption');
+    pack.carousel.slides.forEach((slide) =>
+      push(`${slide.headline} ${slide.body} ${slide.footerNote}`, 'carousel', `Slide ${slide.slideNumber}`),
+    );
+  }
+  if (pack.reels) {
+    push(pack.reels.hookTitle, 'reels', 'Reels Hook Title');
+    push(pack.reels.caption, 'reels', 'Reels Caption');
+    pack.reels.scenes.forEach((scene) => {
+      push(scene.voiceover, 'reels', `Reel Scene ${scene.sceneNumber} VO`);
+      push(scene.onScreenText, 'reels', `Reel Scene ${scene.sceneNumber} Text`);
+    });
+  }
+  return out;
+}
+
+export function scanPromoOutsideOffer(
+  pack: Pick<ContentPack, 'xPost' | 'carousel' | 'reels'>,
+  angle: PostAngle | undefined,
+): PromoMatch[] {
+  if (!angle || angle === 'offer') return [];
+  return collectPackTexts(pack).flatMap(({ text, platform, location }) =>
+    (normalizeForLocale(text).match(PROMO_PRICE_REGEX) ?? []).map((match) => ({
+      platform,
+      location,
+      match,
+    })),
+  );
+}
+
+export function scanFormalAddress(
+  pack: Pick<ContentPack, 'xPost' | 'carousel' | 'reels'>,
+  outputLanguage: OutputLanguage | undefined,
+): FormalAddressMatch[] {
+  if (outputLanguage !== 'TR') return [];
+  return collectPackTexts(pack).flatMap(({ text, platform, location }) => {
+    const normalized = normalizeForLocale(text);
+    const words = [
+      ...(normalized.match(FORMAL_PRONOUN_REGEX) ?? []),
+      ...(normalized.match(FORMAL_VERB_REGEX) ?? []),
+    ];
+    return words.map((word) => ({ platform, location, word }));
+  });
+}
+
 export function evaluatePackGuardrails(
   pack: Pick<ContentPack, 'xPost' | 'carousel' | 'reels'>,
   forbiddenWords: string[],
+  options: { angle?: PostAngle; outputLanguage?: OutputLanguage } = {},
 ): GuardrailReport {
   const mainPost = pack.xPost?.mainPost ?? '';
   const detectedLinks = detectLinksInXPost(mainPost);
@@ -144,6 +216,8 @@ export function evaluatePackGuardrails(
     xCharCount,
     isXOverLimit: xCharCount > MAX_X_CHARS,
     xThreadOverLimitIndices,
+    promoOutsideOffer: scanPromoOutsideOffer(pack, options.angle),
+    formalAddressMatches: scanFormalAddress(pack, options.outputLanguage),
   };
 }
 
