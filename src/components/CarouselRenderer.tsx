@@ -16,7 +16,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { generateBrandImage } from '../services/geminiService';
 import { renderAdapter, type CarouselRenderResult } from '../services/renderAdapter';
@@ -29,6 +29,7 @@ import type {
   VisualArchetype,
 } from '../types/content';
 import { slugifyFilename } from '../utils/contentGuardrails';
+import { itemsToProofLines, proofLinesToItems } from '../utils/slideVisuals';
 import {
   buildSlidePlaywrightHtml,
   hasBrandLogo,
@@ -42,17 +43,6 @@ interface CarouselRendererProps {
   carousel: CarouselContent;
   brand: BrandProfile;
   onChange: (nextCarousel: CarouselContent) => void;
-}
-
-function getFontFamilyClass(fontStyle: BrandProfile['visualKit']['fontStyle']): string {
-  switch (fontStyle) {
-    case 'editorial':
-      return 'font-serif';
-    case 'tech-mono':
-      return 'font-mono';
-    default:
-      return 'font-display';
-  }
 }
 
 export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRendererProps) {
@@ -144,9 +134,14 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
   }, [activeIndex, carousel.slides.length]);
 
   const currentSlide: CarouselSlide | undefined = carousel.slides[activeIndex];
-  const handleWatermark = brand.socialAccounts.instagramHandle
-    ? `@${brand.socialAccounts.instagramHandle.replace(/^@/, '')}`
-    : brand.name.split('—')[0].trim().toLowerCase().replace(/\s+/g, '');
+
+  const linesArchetype =
+    currentSlide?.archetype === 'chat' || currentSlide?.archetype === 'steps' ? currentSlide.archetype : null;
+  const [linesDraft, setLinesDraft] = useState('');
+  useEffect(() => {
+    setLinesDraft(linesArchetype ? itemsToProofLines(linesArchetype, currentSlide?.proofData) : '');
+    // Reset the draft only when the slide or its template changes, not on every keystroke.
+  }, [currentSlide?.id, linesArchetype]);
 
   const updateSlide = (patch: Partial<CarouselSlide>) => {
     const nextSlides = carousel.slides.map((slide, idx) =>
@@ -221,7 +216,6 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
     URL.revokeObjectURL(url);
   };
 
-  const headingFontClass = getFontFamilyClass(visualKit.fontStyle);
   const totalSlides = carousel.slides.length;
   const activeRole: CarouselSlideRole = currentSlide
     ? resolveSlideRole(currentSlide, activeIndex, totalSlides)
@@ -360,309 +354,17 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
         {/* Left: Live 4:5 Rendered Slide */}
         <div className="xl:col-span-6 flex flex-col items-center">
           {currentSlide && (
-            <div
-              data-testid="carousel-live-slide"
-              className="relative w-full max-w-[360px] aspect-[4/5] rounded-xl border border-[#EAEAEA] shadow-[0_8px_28px_rgba(0,0,0,0.06)] overflow-hidden flex flex-col justify-between p-7 transition-colors duration-200"
-              style={
-                (activeRole === 'cover' || currentSlide.archetype === 'poster') &&
-                currentSlide.mediaPublicUrl
-                  ? {
-                      background: `linear-gradient(180deg, rgba(10,14,23,0.52) 0%, rgba(10,14,23,0.14) 38%, rgba(10,14,23,0.88) 82%, rgba(10,14,23,0.96) 100%), url("${currentSlide.mediaPublicUrl}") center/cover no-repeat`,
-                      color: '#FFFFFF',
-                    }
-                  : {
-                      backgroundColor: visualKit.bgColor,
-                      color: visualKit.textColor,
-                    }
-              }
-            >
-              {/* Subtle top hairline accent rule for data-card body slides */}
-              {visualKit.carouselTemplate === 'data-card' && activeRole === 'body' && (
-                <div
-                  className="absolute inset-x-0 top-0 h-1"
-                  style={{ backgroundColor: visualKit.accentColor }}
-                />
-              )}
-
-              {/* Top slide chrome */}
-              <div className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums opacity-90">
-                <span className="flex items-center gap-2 min-w-0">
-                  {showLogo && visualKit.logoPublicUrl ? (
-                    <span
-                      className={
-                        activeRole === 'cover' && currentSlide.mediaPublicUrl
-                          ? 'inline-flex items-center rounded-md bg-white/95 px-2 py-1'
-                          : 'inline-flex items-center'
-                      }
-                    >
-                      <img
-                        src={visualKit.logoPublicUrl}
-                        alt={brand.name}
-                        className="h-5 max-w-[92px] w-auto object-contain rounded-[3px] shrink-0"
-                      />
-                    </span>
-                  ) : (
-                    <span className="truncate">{brand.name}</span>
-                  )}
-                </span>
-                <span className="shrink-0">
-                  {String(currentSlide.slideNumber).padStart(2, '0')} /{' '}
-                  {String(totalSlides).padStart(2, '0')}
-                </span>
-              </div>
-
-              {/* Center editorial stage tailored by archetype or slide role */}
-              <div
-                className={
-                  (activeRole === 'cover' || currentSlide.archetype === 'poster') &&
-                  currentSlide.mediaPublicUrl
-                    ? 'mt-auto mb-2 pt-8'
-                    : 'my-auto py-3'
-                }
-                data-slide-role={activeRole}
-              >
-                {currentSlide.mediaPublicUrl &&
-                  activeRole !== 'cover' &&
-                  currentSlide.archetype !== 'poster' && (
-                    <div
-                      className="mb-3.5 overflow-hidden rounded-lg border"
-                      style={{ borderColor: 'color-mix(in srgb, currentColor 14%, transparent)' }}
-                    >
-                      <img
-                        src={currentSlide.mediaPublicUrl}
-                        alt={currentSlide.headline || brand.name}
-                        className="h-[132px] w-full object-cover block"
-                      />
-                    </div>
-                  )}
-                {currentSlide.archetype === 'before-after' ? (
-                  <div className="space-y-2.5">
-                    <h3
-                      className={`${headingFontClass} text-[19px] leading-[1.15] font-bold tracking-tight`}
-                      style={{ color: visualKit.textColor }}
-                    >
-                      {currentSlide.headline || t.carousel.untitledSlide}
-                    </h3>
-                    <div
-                      className="rounded-lg border p-3 opacity-75"
-                      style={{
-                        backgroundColor: visualKit.surfaceColor,
-                        borderColor: 'color-mix(in srgb, currentColor 12%, transparent)',
-                      }}
-                    >
-                      <span className="inline-block rounded-full bg-[#FEE2E2] px-2 py-0.5 font-mono text-[9px] font-bold tracking-wider text-[#DC2626] mb-1.5">
-                        ✕ {brand.outputLanguage === 'TR' ? 'ESKİDEN' : 'BEFORE'}
-                      </span>
-                      <p className="text-[12px] leading-snug" style={{ color: visualKit.textColor }}>
-                        {currentSlide.proofData?.beforeText || currentSlide.body}
-                      </p>
-                    </div>
-                    <div
-                      className="rounded-lg border-2 p-3 shadow-sm"
-                      style={{
-                        backgroundColor: visualKit.surfaceColor,
-                        borderColor: visualKit.accentColor,
-                      }}
-                    >
-                      <span
-                        className="inline-block rounded-full px-2 py-0.5 font-mono text-[9px] font-bold tracking-wider text-white mb-1.5"
-                        style={{ backgroundColor: visualKit.accentColor }}
-                      >
-                        ✓ {brand.name.toLocaleUpperCase(brand.outputLanguage === 'TR' ? 'tr-TR' : 'en-US')}
-                      </span>
-                      <p className="text-[12px] font-medium leading-snug" style={{ color: visualKit.textColor }}>
-                        {currentSlide.proofData?.afterText || currentSlide.footerNote || currentSlide.headline}
-                      </p>
-                    </div>
-                  </div>
-                ) : currentSlide.archetype === 'metric-proof' && currentSlide.proofData?.metricValue?.trim() ? (
-                  <div className="space-y-2">
-                    <div
-                      className={`${headingFontClass} text-[52px] leading-none font-extrabold tracking-tight tabular-nums`}
-                      style={{ color: visualKit.accentColor }}
-                    >
-                      {currentSlide.proofData?.metricValue}
-                    </div>
-                    <h3
-                      className={`${headingFontClass} text-[20px] leading-[1.16] font-bold tracking-tight`}
-                      style={{ color: visualKit.textColor }}
-                    >
-                      {currentSlide.proofData?.metricLabel || currentSlide.headline}
-                    </h3>
-                    {currentSlide.body && (
-                      <p
-                        className="text-[12.5px] leading-[1.5] opacity-80"
-                        style={{ color: visualKit.textColor }}
-                      >
-                        {currentSlide.body}
-                      </p>
-                    )}
-                  </div>
-                ) : activeRole === 'cover' || currentSlide.archetype === 'poster' ? (
-                  <div>
-                    <div
-                      className="w-10 h-[3px] mb-4"
-                      style={{ backgroundColor: visualKit.accentColor }}
-                    />
-                    <h3
-                      className={`${headingFontClass} text-[26px] leading-[1.08] font-bold tracking-tight`}
-                      style={{
-                        color: currentSlide.mediaPublicUrl ? '#FFFFFF' : visualKit.textColor,
-                      }}
-                    >
-                      {currentSlide.headline || t.carousel.untitledSlide}
-                    </h3>
-                    {currentSlide.body && (
-                      <p
-                        className="mt-3 text-[13px] leading-[1.5] opacity-90"
-                        style={{
-                          color: currentSlide.mediaPublicUrl ? '#FFFFFF' : visualKit.textColor,
-                        }}
-                      >
-                        {currentSlide.body}
-                      </p>
-                    )}
-                  </div>
-                ) : activeRole === 'cta' ? (
-                  <div
-                    className="rounded-xl border p-6 text-center flex flex-col items-center"
-                    style={{
-                      backgroundColor: visualKit.surfaceColor,
-                      borderColor: 'color-mix(in srgb, currentColor 12%, transparent)',
-                    }}
-                  >
-                    {showLogo && visualKit.logoPublicUrl && (
-                      <img
-                        src={visualKit.logoPublicUrl}
-                        alt={brand.name}
-                        className="h-7 max-w-[100px] w-auto object-contain mb-2.5"
-                      />
-                    )}
-                    <span
-                      className="font-mono text-[11px] font-medium mb-2.5"
-                      style={{ color: visualKit.accentColor }}
-                    >
-                      {handleWatermark}
-                    </span>
-                    <h3
-                      className={`${headingFontClass} text-[22px] leading-[1.18] font-semibold tracking-tight`}
-                      style={{ color: visualKit.textColor }}
-                    >
-                      {currentSlide.headline || t.carousel.untitledSlide}
-                    </h3>
-                    {currentSlide.body && (
-                      <p
-                        className="mt-3 text-[13.5px] leading-[1.55] opacity-80"
-                        style={{ color: visualKit.textColor }}
-                      >
-                        {currentSlide.body}
-                      </p>
-                    )}
-                    {currentSlide.footerNote && (
-                      <span
-                        className="mt-4 inline-flex items-center rounded-full px-3.5 py-1.5 text-[11.5px] font-semibold text-white"
-                        style={{ backgroundColor: visualKit.accentColor }}
-                      >
-                        {currentSlide.footerNote}
-                      </span>
-                    )}
-                  </div>
-                ) : (
-                  <>
-                    {visualKit.carouselTemplate === 'step-guide' && (
-                      <div
-                        className="font-mono text-xs font-semibold mb-3 tracking-wide"
-                        style={{ color: visualKit.accentColor }}
-                      >
-                        {t.carousel.stepPrefix}{' '}
-                        {String(currentSlide.slideNumber).padStart(2, '0')}
-                      </div>
-                    )}
-
-                    {visualKit.carouselTemplate === 'minimal-quote' && (
-                      <div
-                        className="w-8 h-[2px] mb-5"
-                        style={{ backgroundColor: visualKit.accentColor }}
-                      />
-                    )}
-
-                    {visualKit.carouselTemplate === 'data-card' ? (
-                      <div
-                        className="rounded-lg p-5 border"
-                        style={{
-                          backgroundColor: visualKit.surfaceColor,
-                          borderColor: 'color-mix(in srgb, currentColor 12%, transparent)',
-                        }}
-                      >
-                        <h3
-                          className={`${headingFontClass} text-[22px] leading-[1.2] font-semibold tracking-tight`}
-                          style={{ color: visualKit.textColor }}
-                        >
-                          {currentSlide.headline || t.carousel.untitledSlide}
-                        </h3>
-                        <p
-                          className="mt-3.5 text-[14px] leading-[1.55] opacity-80"
-                          style={{ color: visualKit.textColor }}
-                        >
-                          {currentSlide.body}
-                        </p>
-                      </div>
-                    ) : (
-                      <>
-                        <h3
-                          className={`${headingFontClass} text-[25px] leading-[1.18] font-semibold tracking-tight`}
-                          style={{ color: visualKit.textColor }}
-                        >
-                          {currentSlide.headline || t.carousel.untitledSlide}
-                        </h3>
-                        <p
-                          className="mt-4 text-[14.5px] leading-[1.6] opacity-80"
-                          style={{ color: visualKit.textColor }}
-                        >
-                          {currentSlide.body}
-                        </p>
-                      </>
-                    )}
-                  </>
-                )}
-              </div>
-
-              {/* Bottom footer & watermark / swipe cue */}
-              <div
-                className="flex items-center justify-between gap-3 pt-4 border-t text-[11.5px]"
-                style={{ borderColor: 'color-mix(in srgb, currentColor 12%, transparent)' }}
-              >
-                {activeRole === 'cover' ? (
-                  <>
-                    <span className="font-medium truncate" style={{ color: visualKit.accentColor }}>
-                      {currentSlide.footerNote || handleWatermark}
-                    </span>
-                    <span className="font-mono text-[11px] opacity-75 shrink-0">
-                      {t.carousel.swipeCue} →
-                    </span>
-                  </>
-                ) : activeRole === 'cta' ? (
-                  <>
-                    <span className="font-mono text-[11px] opacity-60 truncate">{brand.name}</span>
-                    <span
-                      className="font-mono text-[11px] font-medium shrink-0"
-                      style={{ color: visualKit.accentColor }}
-                    >
-                      {handleWatermark}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <span className="font-medium truncate" style={{ color: visualKit.accentColor }}>
-                      {currentSlide.footerNote}
-                    </span>
-                    <span className="font-mono text-[11px] opacity-60 shrink-0">
-                      {handleWatermark}
-                    </span>
-                  </>
-                )}
-              </div>
-            </div>
+            <SlideHtmlPreview
+              html={buildSlidePlaywrightHtml({
+                slide: currentSlide,
+                index: activeIndex,
+                totalSlides,
+                brand,
+                stepPrefix: t.carousel.stepPrefix,
+                logoDataUri: showLogo ? toAbsoluteUrl(visualKit.logoPublicUrl) : undefined,
+                slideImageDataUri: toAbsoluteUrl(currentSlide.mediaPublicUrl),
+              })}
+            />
           )}
 
           {/* Thumbnail Strip */}
@@ -798,6 +500,9 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
                       { id: undefined, label: t.carousel.slideArchetypeDefault },
                       { id: 'before-after' as VisualArchetype, label: t.carousel.xStyleBeforeAfter },
                       { id: 'metric-proof' as VisualArchetype, label: t.carousel.xStyleMetric },
+                      { id: 'chat' as VisualArchetype, label: t.carousel.slideArchetypeChat },
+                      { id: 'steps' as VisualArchetype, label: t.carousel.slideArchetypeSteps },
+                      { id: 'quote' as VisualArchetype, label: t.carousel.slideArchetypeQuote },
                       { id: 'poster' as VisualArchetype, label: t.carousel.xStylePoster },
                     ] as const
                   ).map((arch) => {
@@ -819,6 +524,31 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
                   })}
                 </div>
               </div>
+
+              {linesArchetype && (
+                <div>
+                  <label className="block text-[11px] font-medium text-[#666666] mb-1">
+                    {linesArchetype === 'chat' ? t.carousel.chatLinesLabel : t.carousel.stepsLinesLabel}
+                  </label>
+                  <textarea
+                    rows={4}
+                    value={linesDraft}
+                    onChange={(e) => {
+                      setLinesDraft(e.target.value);
+                      updateSlide({
+                        proofData: {
+                          ...(currentSlide.proofData ?? {}),
+                          ...proofLinesToItems(linesArchetype, e.target.value),
+                        },
+                      });
+                    }}
+                    className="w-full rounded-lg border border-[#EAEAEA] bg-white px-3 py-1.5 font-mono text-xs text-[#111111] focus:border-[#111111] focus:outline-none"
+                  />
+                  <p className="mt-1 text-[10.5px] text-[#666666]">
+                    {linesArchetype === 'chat' ? t.carousel.chatLinesHint : t.carousel.stepsLinesHint}
+                  </p>
+                </div>
+              )}
 
               {currentSlide.archetype === 'before-after' && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -1048,6 +778,39 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+function toAbsoluteUrl(url: string | undefined): string | undefined {
+  return url ? new URL(url, window.location.href).href : undefined;
+}
+
+function SlideHtmlPreview({ html }: { html: string }) {
+  const frameRef = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(1 / 3);
+
+  useEffect(() => {
+    const el = frameRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(([entry]) => setScale(entry.contentRect.width / 1080));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div
+      ref={frameRef}
+      data-testid="carousel-live-slide"
+      className="relative w-full max-w-[360px] aspect-[4/5] overflow-hidden rounded-xl border border-[#EAEAEA] shadow-[0_8px_28px_rgba(0,0,0,0.06)]"
+    >
+      <iframe
+        title="slide-preview"
+        srcDoc={html}
+        sandbox=""
+        className="absolute left-0 top-0 border-0 pointer-events-none"
+        style={{ width: 1080, height: 1350, transform: `scale(${scale})`, transformOrigin: 'top left' }}
+      />
     </div>
   );
 }
