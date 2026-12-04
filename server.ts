@@ -20,7 +20,16 @@ import {
   publishToZernio,
 } from './server/zernioService.ts';
 import { createTelegramBridge } from './server/telegramBridge.ts';
-import { buildBrandSystemInstruction } from './server/promptRules.ts';
+import {
+  buildAngleDirective,
+  buildBrandSystemInstruction,
+  buildIdeasPrompt,
+  buildPromoRestriction,
+  parseIdeasResponse,
+  parseRequestedAngle,
+  resolveGeneratedAngle,
+} from './server/promptRules.ts';
+import { POST_ANGLES } from './src/utils/postAngles.ts';
 import {
   evaluatePackGuardrails,
   extractAndMoveXLinks,
@@ -32,7 +41,9 @@ import type {
   ContentPack,
   FormatSelection,
   PlatformTab,
+  PostAngle,
   QueueStatus,
+  XCardStyle,
 } from './src/types/content.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -68,7 +79,7 @@ function getAiClient(): GoogleGenAI {
   });
 }
 
-function buildPackResponseSchema(formats: FormatSelection) {
+function buildPackResponseSchema(formats: FormatSelection, options: { includeAngle?: boolean } = {}) {
   const properties: Record<string, unknown> = {
     title: {
       type: Type.STRING,
@@ -82,6 +93,15 @@ function buildPackResponseSchema(formats: FormatSelection) {
   };
 
   const required = ['title', 'sourceSummary'];
+
+  if (options.includeAngle) {
+    properties.angle = {
+      type: Type.STRING,
+      enum: [...POST_ANGLES],
+      description: 'The post angle used for this pack.',
+    };
+    required.push('angle');
+  }
 
   if (formats.xPost) {
     properties.xPost = {
@@ -220,13 +240,15 @@ async function generatePackFromInput(params: {
   formats: FormatSelection;
   textInput?: string;
   audioInput?: { base64Data: string; mimeType: string; fileName?: string };
+  angle?: PostAngle | 'auto';
 }) {
   const { brand, formats, textInput, audioInput } = params;
+  const requestedAngle = params.angle ?? 'auto';
   const trimmedText = (textInput ?? '').trim();
 
   const ai = getAiClient();
   const systemInstruction = buildBrandSystemInstruction(brand);
-  const responseSchema = buildPackResponseSchema(formats);
+  const responseSchema = buildPackResponseSchema(formats, { includeAngle: true });
 
   const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
 
@@ -259,6 +281,8 @@ async function generatePackFromInput(params: {
 ${trimmedText ? `FOUNDER RAW INPUT:\n${trimmedText}\n` : ''}
 REQUESTED FORMATS: ${requestedList}
 
+${buildAngleDirective(requestedAngle)}
+
 Return valid JSON matching the exact schema.`,
   });
 
@@ -278,6 +302,7 @@ Return valid JSON matching the exact schema.`,
   }
 
   const parsed = JSON.parse(rawText);
+  parsed.angle = resolveGeneratedAngle(requestedAngle, parsed.angle);
 
   if (parsed.carousel?.slides && Array.isArray(parsed.carousel.slides)) {
     const total = parsed.carousel.slides.length;
@@ -631,7 +656,7 @@ async function startServer() {
         pack?: ContentPack;
         brand?: BrandProfile;
         aspectRatio?: '16:9' | '1:1';
-        style?: 'poster' | 'split' | 'bold-type' | 'before-after' | 'metric-proof' | 'ui-proof';
+        style?: XCardStyle;
       };
       const pack = body.pack ?? (body.packId ? db.getPack(body.packId) : null);
       if (!pack) {
@@ -674,7 +699,9 @@ async function startServer() {
           const resp = await ai.models.generateContent({
             model: GEMINI_LITE_MODEL,
             contents: [
-              `You are a conversion copywriter distilling a social post into a scroll-stopping visual card.`,
+              pack.angle === 'offer'
+                ? `You are a conversion copywriter distilling a social post into a scroll-stopping visual card.`
+                : `You are an editorial designer distilling the single idea of a social post into a calm, scroll-stopping visual card. No sales language.`,
               `Output language MUST be strictly: ${brand.outputLanguage === 'TR' ? 'Turkish (TR)' : 'English (EN)'}.`,
               `Brand: ${brand.name} — ${brand.niche}`,
               `Forbidden words (NEVER use): ${brand.forbiddenWords.join(', ')}`,
@@ -684,10 +711,12 @@ async function startServer() {
               `- eyebrow: 2–3 uppercase words MAX (<= 22 chars).`,
               `- headlineLead + headlineAccent: TOGETHER strictly 4–6 words MAX (<= 38 chars total!) so it fits in 2 bold lines. Split cleanly into 2 parts.`,
               `- subcopy: ONE complete, concrete outcome sentence (<= 70 chars). Must end cleanly with a period.`,
-              `- ctaLabel: 2–4 short words (<= 26 chars).`,
+              pack.angle === 'offer'
+                ? `- ctaLabel: 2–4 short words (<= 26 chars).`
+                : `- ctaLabel: empty string (this post is not an offer).`,
               `- beforeLabel / beforeText: Short contrast label (e.g. "ESKİ YÖNTEM") + 1 concrete pain line (<= 85 chars) from the post.`,
-              `- afterLabel / afterText: Short contrast label (e.g. "${brand.name.toUpperCase()} İLE") + 1 concrete outcome line (<= 85 chars).`,
-              `- metricValue / metricLabel / metricDelta: Extract the single sharpest real number/metric from the post (e.g. "0 ₺", "60 sn", "3 Adım", "24 saat", never fabricated!) + 4–6 word metric label + 2–3 word delta pill.`,
+              `- afterLabel / afterText: Short contrast label (e.g. "${brand.name.toLocaleUpperCase(brand.outputLanguage === 'TR' ? 'tr-TR' : 'en-US')} İLE") + 1 concrete outcome line (<= 85 chars).`,
+              `- metricValue / metricLabel / metricDelta: the single sharpest REAL number stated in the post (e.g. "60 sn", "3 Adım", "24 saat") + 4–6 word metric label + 2–3 word delta pill. If the post states no real number, return empty strings for all three. Never fabricate.`,
               `Source post: """${pack.xPost.mainPost}\n${(pack.xPost.thread || []).join(' ')}"""`,
             ].join('\n'),
             config: {
@@ -713,14 +742,10 @@ async function startServer() {
                   'headlineLead',
                   'headlineAccent',
                   'subcopy',
-                  'ctaLabel',
                   'beforeLabel',
                   'beforeText',
                   'afterLabel',
                   'afterText',
-                  'metricValue',
-                  'metricLabel',
-                  'metricDelta',
                 ],
               },
             },
@@ -797,7 +822,7 @@ async function startServer() {
             `Target format: ${target} (${orientationHint})`,
             `Brand colors: bg ${brand.visualKit.bgColor}, surface ${brand.visualKit.surfaceColor}, accent ${brand.visualKit.accentColor}, ink ${brand.visualKit.textColor}.`,
             isFacelessBrand
-              ? `STRICT BRAND RULE: This is a FACELESS brand. NEVER include any human faces, people, or characters — use clean architectural scenes, objects, hands-only if needed, clean minimal geometric visuals, or crisp studio photography.`
+              ? `STRICT BRAND RULE: This is a FACELESS brand. NEVER include any human faces, people, or characters — use clean architectural scenes, objects, clean minimal geometric visuals, or crisp studio photography.`
               : `Avoid cheesy stock-photo smiling people.`,
             target === 'x' || target === 'carousel'
               ? `Composition note: leave clean, calmer negative space in the lower third so crisp overlay typography reads effortlessly.`
@@ -822,8 +847,8 @@ async function startServer() {
         `Brand color palette: background ${brand.visualKit.bgColor}, surface ${brand.visualKit.surfaceColor}, accent ${brand.visualKit.accentColor}, ink ${brand.visualKit.textColor}.`,
         `Exclusions: ${brandDna.negativePrompt}`,
         isFacelessBrand
-          ? `STRICT RULES: ZERO people, ZERO human faces, ZERO text, ZERO letters, ZERO numbers, ZERO logos, ZERO watermarks, ZERO UI gibberish.`
-          : `STRICT RULES: ZERO text, ZERO letters, ZERO numbers, ZERO logos, ZERO watermarks, ZERO UI gibberish. Pure clean visual artwork only.`,
+          ? `STRICT RULES: ZERO people, ZERO human faces, ZERO text, ZERO letters, ZERO numbers, ZERO logos, ZERO watermarks, ZERO UI gibberish. ZERO hands or body parts. ZERO phones, tablets or monitors displaying UI screens.`
+          : `STRICT RULES: ZERO text, ZERO letters, ZERO numbers, ZERO logos, ZERO watermarks, ZERO UI gibberish. ZERO hands or body parts. ZERO phones, tablets or monitors displaying UI screens. Pure clean visual artwork only.`,
       ].join('\n');
 
       const response = await ai.models.generateContent({
@@ -995,11 +1020,12 @@ async function startServer() {
 
   app.post('/api/gemini/generate-pack', async (req: Request, res: Response) => {
     try {
-      const { brand, formats, textInput, audioInput } = req.body as {
+      const { brand, formats, textInput, audioInput, angle } = req.body as {
         brand?: BrandProfile;
         formats?: FormatSelection;
         textInput?: string;
         audioInput?: { base64Data: string; mimeType: string; fileName?: string };
+        angle?: unknown;
       };
 
       if (!brand || !formats) {
@@ -1023,9 +1049,56 @@ async function startServer() {
         formats,
         textInput: trimmedText,
         audioInput,
+        angle: parseRequestedAngle(angle),
       });
 
       res.json(parsed);
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.post('/api/gemini/ideas', async (req: Request, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as { brand?: BrandProfile; brandId?: string };
+      const brand = body.brand ?? (body.brandId ? db.getBrand(body.brandId) : null);
+      if (!brand) {
+        res.status(400).json({ error: 'Brand profile is required for post ideas.' });
+        return;
+      }
+      const ai = getAiClient();
+      const response = await ai.models.generateContent({
+        model: GEMINI_LITE_MODEL,
+        contents: buildIdeasPrompt(),
+        config: {
+          systemInstruction: buildBrandSystemInstruction(brand),
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              ideas: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    angle: { type: Type.STRING, enum: [...POST_ANGLES] },
+                    core: { type: Type.STRING },
+                  },
+                  required: ['angle', 'core'],
+                },
+              },
+            },
+            required: ['ideas'],
+          },
+        },
+      });
+      const ideas = parseIdeasResponse(JSON.parse((response.text ?? '').trim() || '{}'));
+      if (ideas.length === 0) {
+        res.status(502).json({ error: 'Gemini returned no usable post ideas. Please try again.' });
+        return;
+      }
+      res.json({ ideas });
     } catch (err) {
       const formatted = formatGeminiError(err);
       res.status(formatted.status).json({ error: formatted.message });
@@ -1070,7 +1143,8 @@ async function startServer() {
       const systemInstruction = `${buildBrandSystemInstruction(brand)}
 
 ADDITIONAL SHARPENING DIRECTIVE:
-Rewrite the provided ${platform} draft to eliminate every forbidden word, strip AI clichés, tighten sentences, and sound unmistakably like a sharp solo founder. For X, remove any external URLs from the main post and relocate them to \`bioOrReplyNote\`. For Reels, tighten the voiceover so total spoken words stay between 55 and 75 words (20–30 seconds).`;
+Rewrite the provided ${platform} draft to eliminate every forbidden word, strip AI clichés, tighten sentences, and sound unmistakably like this brand's own voice. For X, remove any external URLs from the main post and relocate them to \`bioOrReplyNote\`. For Reels, tighten the voiceover so total spoken words stay between 55 and 75 words (20–30 seconds).
+${buildPromoRestriction(pack.angle)}`;
 
       const formats: FormatSelection = {
         xPost: platform === 'x',
@@ -1188,10 +1262,11 @@ HOOK VARIATIONS TASK:
 Produce exactly 3 distinct hooks covering these 3 angles (one per angle, in order):
 1. "contrarian": sharp counter-intuitive angle that challenges conventional wisdom.
 2. "metric": concrete number, delta, or hard constraint-first opening.
-3. "story": brief, grounded lived founder observation from the room.
+3. "story": brief, grounded field observation from the brand's audience.
 
 ${platformRules}
-- Every word must strictly follow the brand outputLanguage (${brand.outputLanguage}) and contain ZERO forbidden words.`;
+- Every word must strictly follow the brand outputLanguage (${brand.outputLanguage}) and contain ZERO forbidden words.
+${buildPromoRestriction(pack.angle)}`;
 
       const hookResponseSchema = {
         type: Type.OBJECT,
