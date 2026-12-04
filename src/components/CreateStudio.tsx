@@ -96,7 +96,10 @@ export function CreateStudio({
   const [isLoadingIdeas, setIsLoadingIdeas] = useState(false);
   const [ideasError, setIdeasError] = useState<string | null>(null);
 
+  const activeBrandIdRef = useRef(activeBrand?.id);
+
   useEffect(() => {
+    activeBrandIdRef.current = activeBrand?.id;
     setPostAngle('auto');
     setIdeas([]);
     setIdeasError(null);
@@ -104,12 +107,14 @@ export function CreateStudio({
 
   const handleSuggestIdeas = async () => {
     if (!activeBrand) return;
+    const requestedBrandId = activeBrand.id;
     setIsLoadingIdeas(true);
     setIdeasError(null);
     try {
-      setIdeas(await generatePostIdeas(activeBrand));
+      const result = await generatePostIdeas(activeBrand);
+      if (activeBrandIdRef.current === requestedBrandId) setIdeas(result);
     } catch {
-      setIdeasError(t.create.postIdeasError);
+      if (activeBrandIdRef.current === requestedBrandId) setIdeasError(t.create.postIdeasError);
     } finally {
       setIsLoadingIdeas(false);
     }

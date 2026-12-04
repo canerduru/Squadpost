@@ -1016,6 +1016,7 @@ export function buildXCardPlaywrightHtml(params: {
   const hasMetric = Boolean(mergedCopy.metricValue?.trim());
   const style: XCardStyle =
     (requestedStyle === 'poster' && !visualImageDataUri) ||
+    (requestedStyle === 'split' && !visualImageDataUri) ||
     (requestedStyle === 'metric-proof' && !hasMetric)
       ? 'bold-type'
       : requestedStyle;
@@ -1479,10 +1480,6 @@ export function buildXCardPlaywrightHtml(params: {
       display: flex; align-items: center; justify-content: center;
     }
     .right img { width: 100%; height: 100%; object-fit: cover; display: block; }
-    .right-fallback {
-      font-family: ${headingFontCss}; font-size: 56px; font-weight: 800;
-      color: ${safeAccent}; text-align: center; padding: 40px;
-    }
   </style>
 </head>
 <body>
@@ -1502,7 +1499,7 @@ export function buildXCardPlaywrightHtml(params: {
       </div>` : ''}
     </div>
     <div class="right">
-      ${visualImageDataUri ? `<img src="${visualImageDataUri}" alt="" />` : `<div class="right-fallback">${brandName}</div>`}
+      <img src="${visualImageDataUri}" alt="" />
     </div>
   </main>
 </body>

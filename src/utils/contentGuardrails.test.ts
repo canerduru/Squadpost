@@ -192,7 +192,7 @@ const xOnly = (mainPost: string): Pick<ContentPack, 'xPost' | 'carousel' | 'reel
 test('scanPromoOutsideOffer flags currency amounts only for non-offer angles', () => {
   const text = 'Pro 499 ₺, ₺499, 1.499 ₺, 0 TL\'ye, $25 ve 3 ay Pro.';
   const matches = scanPromoOutsideOffer(xOnly(text), 'observation').map((m) => m.match);
-  assert.deepEqual(matches, ['499 ₺', '₺499', '1.499 ₺', '0 tl', '$25']);
+  assert.deepEqual(matches, ['499 ₺', '₺499', '1.499 ₺', '0 TL', '$25']);
   assert.deepEqual(scanPromoOutsideOffer(xOnly(text), 'offer'), []);
   assert.deepEqual(scanPromoOutsideOffer(xOnly(text), undefined), []);
   assert.deepEqual(scanPromoOutsideOffer(xOnly('3 ay boyunca ücretsiz dene.'), 'myth'), []);

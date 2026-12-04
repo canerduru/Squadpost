@@ -672,7 +672,7 @@ async function startServer() {
       // Skip LLM distillation if user already has edited/saved posterCopy for this style
       const existingCopy = pack.xPost?.posterCopy;
       const needsBeforeAfter = body.style === 'before-after' && !existingCopy?.beforeText;
-      const needsMetric = body.style === 'metric-proof' && !existingCopy?.metricValue;
+      const needsMetric = body.style === 'metric-proof' && existingCopy?.metricValue === undefined;
       const shouldDistill =
         Boolean(process.env.GEMINI_API_KEY && pack.xPost?.mainPost) &&
         (!existingCopy?.headlineLead || needsBeforeAfter || needsMetric);
@@ -706,7 +706,7 @@ async function startServer() {
               `Brand: ${brand.name} — ${brand.niche}`,
               `Forbidden words (NEVER use): ${brand.forbiddenWords.join(', ')}`,
               `Brand example posts for tone: ${(brand.examplePosts || []).slice(0, 2).join(' | ')}`,
-              `Strict Conversion Copywriting Rules:`,
+              pack.angle === 'offer' ? `Strict Conversion Copywriting Rules:` : `Strict Editorial Copy Rules:`,
               `- SPECIFICITY BEATS BUZZWORDS: NEVER write generic slogans like "Doğru Meslektaş Hızlı Eşleşme" or "Grow your business". Name the concrete pain or concrete outcome (e.g. "Grup kaosu yerine tek eşleşme.", "60 saniyede markalı PDF sunum.").`,
               `- eyebrow: 2–3 uppercase words MAX (<= 22 chars).`,
               `- headlineLead + headlineAccent: TOGETHER strictly 4–6 words MAX (<= 38 chars total!) so it fits in 2 bold lines. Split cleanly into 2 parts.`,
@@ -752,7 +752,7 @@ async function startServer() {
           });
           const parsed = JSON.parse(resp.text || '{}');
           if (parsed && typeof parsed.headlineLead === 'string' && parsed.headlineLead.trim()) {
-            distilledCopy = parsed;
+            distilledCopy = { ctaLabel: '', metricValue: '', metricLabel: '', metricDelta: '', ...parsed };
           }
         } catch {
           // Fallback to deterministic splitter in studioHelpers if LLM fails
@@ -1093,7 +1093,13 @@ async function startServer() {
           },
         },
       });
-      const ideas = parseIdeasResponse(JSON.parse((response.text ?? '').trim() || '{}'));
+      let rawIdeas: unknown = {};
+      try {
+        rawIdeas = JSON.parse((response.text ?? '').trim() || '{}');
+      } catch {
+        rawIdeas = {};
+      }
+      const ideas = parseIdeasResponse(rawIdeas);
       if (ideas.length === 0) {
         res.status(502).json({ error: 'Gemini returned no usable post ideas. Please try again.' });
         return;

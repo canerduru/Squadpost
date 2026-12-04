@@ -168,7 +168,7 @@ export function scanPromoOutsideOffer(
 ): PromoMatch[] {
   if (!angle || angle === 'offer') return [];
   return collectPackTexts(pack).flatMap(({ text, platform, location }) =>
-    (normalizeForLocale(text).match(PROMO_PRICE_REGEX) ?? []).map((match) => ({
+    (text.match(PROMO_PRICE_REGEX) ?? []).map((match) => ({
       platform,
       location,
       match,

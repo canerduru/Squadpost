@@ -508,6 +508,14 @@ test('X card treats missing angle as non-offer', () => {
   assert.ok(!html.includes('kivi.com'));
 });
 
+test('split without an image falls back to bold-type instead of an empty panel', () => {
+  const html = buildXCardPlaywrightHtml({
+    xPost: cardPost, brand: trCardBrand, style: 'split', angle: 'observation',
+  });
+  assert.ok(!html.includes('class="right-fallback"'));
+  assert.ok(html.includes('class="headline"'));
+});
+
 test('metric-proof without a real metric renders bold-type and never fabricates 0 ₺', () => {
   const html = buildXCardPlaywrightHtml({
     xPost: { ...cardPost, posterCopy: { ...cardPost.posterCopy, metricValue: '' } },
