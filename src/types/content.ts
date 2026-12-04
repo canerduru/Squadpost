@@ -92,9 +92,23 @@ export type VisualArchetype =
   | 'split'
   | 'bold-type'
   | 'before-after'
-  | 'metric-proof';
+  | 'metric-proof'
+  | 'chat'
+  | 'steps'
+  | 'quote';
 
-export type XCardStyle = VisualArchetype;
+export type XCardStyle = Exclude<VisualArchetype, 'chat' | 'steps' | 'quote'>;
+
+export interface ChatItem {
+  who: string;
+  text: string;
+  value?: string;
+}
+
+export interface StepItem {
+  title: string;
+  detail?: string;
+}
 
 export interface VisualProofFields {
   eyebrow?: string;
@@ -109,6 +123,8 @@ export interface VisualProofFields {
   metricValue?: string;
   metricLabel?: string;
   metricDelta?: string;
+  chatItems?: ChatItem[];
+  steps?: StepItem[];
 }
 
 export interface XPost {
