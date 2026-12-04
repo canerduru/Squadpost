@@ -570,7 +570,39 @@ test('default body slide fills the canvas with large type', () => {
   assert.ok(headlinePx >= 64, `headline ${headlinePx}`);
   assert.ok(copyPx >= 34, `copy ${copyPx}`);
   assert.match(html, /\.body-stage \{[^}]*flex: 1/);
-  assert.match(html, /\.data-card \{[^}]*flex: 1/);
+});
+
+test('user image wins over the template on cover slides', () => {
+  const coverHtml = (patch: Partial<CarouselSlide>) =>
+    buildSlidePlaywrightHtml({
+      slide: bodySlide({ role: 'cover', ...patch }),
+      index: 0,
+      totalSlides: 5,
+      brand: trCardBrand,
+      stepPrefix: 'ADIM',
+      slideImageDataUri: IMG,
+    });
+  const chat = coverHtml({
+    archetype: 'chat',
+    proofData: { chatItems: [{ who: 'A', text: 'x' }, { who: 'B', text: 'y' }] },
+  });
+  assert.ok(chat.includes('cover-fullbleed'));
+  assert.ok(!chat.includes('class="chat-bubble"'));
+  const ba = coverHtml({ archetype: 'before-after', proofData: { beforeText: 'a', afterText: 'b' } });
+  assert.ok(ba.includes('cover-fullbleed'));
+  assert.ok(!ba.includes('class="ba-card'));
+});
+
+test('quote slide puts the logo on a light chip', () => {
+  const html = buildSlidePlaywrightHtml({
+    slide: bodySlide({ archetype: 'quote', headline: 'Belirsizlik tıkıyor.' }),
+    index: 1,
+    totalSlides: 5,
+    brand: trCardBrand,
+    stepPrefix: 'ADIM',
+    logoDataUri: IMG,
+  });
+  assert.ok(html.includes('class="header-logo-chip"'));
 });
 
 test('chat template renders messages and always shows the example tag', () => {

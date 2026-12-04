@@ -443,13 +443,8 @@ export function buildSlidePlaywrightHtml(params: {
   const safeAccent = safeColorInputValue(visualKit.accentColor, '#111111');
 
   const slideArchetype: VisualArchetype | undefined = slide.archetype;
-  const usesTemplateLayout =
-    slideArchetype === 'chat' || slideArchetype === 'steps' || slideArchetype === 'quote';
-  const isQuote = slideArchetype === 'quote';
-  const isFullBleedCover =
-    !usesTemplateLayout &&
-    (role === 'cover' || slideArchetype === 'poster') &&
-    Boolean(slideImageDataUri);
+  const isFullBleedCover = (role === 'cover' || slideArchetype === 'poster') && Boolean(slideImageDataUri);
+  const isQuote = slideArchetype === 'quote' && !isFullBleedCover;
   const exampleLabel = brand.outputLanguage === 'TR' ? 'ÖRNEK' : 'EXAMPLE';
   const onAccentInk = hexLuminance(safeAccent) > 0.68 ? '#0B0E14' : '#FFFFFF';
   const proof = slide.proofData;
@@ -462,15 +457,23 @@ export function buildSlidePlaywrightHtml(params: {
     slideImageDataUri && !isFullBleedCover
       ? `<div class="slide-visual"><img src="${slideImageDataUri}" alt="" /></div>`
       : '';
-  if (slideArchetype === 'before-after') {
+  if (isFullBleedCover) {
+    centerMarkup = `
+      <div class="cover-stage cover-fullbleed">
+        <div class="accent-bar"></div>
+        <h1 class="cover-headline">${headline}</h1>
+        ${body ? `<p class="cover-subtitle">${body}</p>` : ''}
+      </div>
+    `;
+  } else if (slideArchetype === 'before-after') {
     const beforeLabel = escapeHtml(
       proof?.beforeLabel?.trim() || (brand.outputLanguage === 'TR' ? 'ESKİDEN' : 'BEFORE'),
     );
     const afterLabel = escapeHtml(
       proof?.afterLabel?.trim() || (brand.outputLanguage === 'TR' ? 'DOĞRUSU' : 'BETTER'),
     );
-    const beforeText = escapeHtml(proof?.beforeText?.trim() || slide.body || '');
-    const afterText = escapeHtml(proof?.afterText?.trim() || slide.footerNote || slide.headline);
+    const beforeText = escapeHtml((proof?.beforeText ?? '').trim());
+    const afterText = escapeHtml((proof?.afterText ?? '').trim());
     centerMarkup = `
       <div class="body-stage">
         <h1 class="ba-title">${headline}</h1>
@@ -486,7 +489,7 @@ export function buildSlidePlaywrightHtml(params: {
         </div>
       </div>
     `;
-  } else if (slideArchetype === 'metric-proof' && proof?.metricValue?.trim()) {
+  } else if (slideArchetype === 'metric-proof') {
     const metricValue = escapeHtml((proof?.metricValue ?? '').trim());
     const metricLabel = escapeHtml(proof?.metricLabel?.trim() || slide.headline);
     const metricDelta = proof?.metricDelta?.trim() ? escapeHtml(proof.metricDelta.trim()) : '';
@@ -550,7 +553,7 @@ export function buildSlidePlaywrightHtml(params: {
     `;
   } else if (role === 'cover') {
     centerMarkup = `
-      <div class="cover-stage ${isFullBleedCover ? 'cover-fullbleed' : ''}">
+      <div class="cover-stage">
         <div class="accent-bar"></div>
         <h1 class="cover-headline">${headline}</h1>
         ${body ? `<p class="cover-subtitle">${body}</p>` : ''}
@@ -624,7 +627,7 @@ export function buildSlidePlaywrightHtml(params: {
   <title>${brandName} — Slide ${slideNum}/${totalNum}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700;9..144,800&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
@@ -662,7 +665,7 @@ export function buildSlidePlaywrightHtml(params: {
       line-height: 1.12;
       font-weight: 700;
       letter-spacing: -0.025em;
-      margin-bottom: 36px;
+      margin-bottom: 28px;
     }
     .ba-stack {
       display: flex;
@@ -671,7 +674,7 @@ export function buildSlidePlaywrightHtml(params: {
     }
     .ba-card {
       border-radius: 26px;
-      padding: 40px 44px;
+      padding: 32px 40px;
       border: 2px solid color-mix(in srgb, currentColor 12%, transparent);
     }
     .ba-before {
@@ -702,8 +705,8 @@ export function buildSlidePlaywrightHtml(params: {
       color: ${hexLuminance(safeAccent) > 0.68 ? '#0B0E14' : '#FFFFFF'};
     }
     .ba-text {
-      font-size: 36px;
-      line-height: 1.42;
+      font-size: 32px;
+      line-height: 1.4;
       font-weight: 500;
     }
     .metric-stage {
@@ -832,6 +835,7 @@ export function buildSlidePlaywrightHtml(params: {
     .has-visual .body-copy { margin-top: 24px; font-size: 34px; }
     .has-visual .accent-bar { margin-bottom: 28px; }
     .cta-card .slide-visual { height: 340px; margin-bottom: 28px; }
+    .data-card .slide-visual { height: 360px; }
     .accent-bar {
       width: 112px;
       height: 8px;
@@ -867,25 +871,21 @@ export function buildSlidePlaywrightHtml(params: {
       max-width: 820px;
     }
     .data-card {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
       background: ${safeSurface};
       border: 2px solid color-mix(in srgb, currentColor 12%, transparent);
       border-radius: 28px;
-      padding: 72px;
+      padding: 60px;
     }
     .body-headline {
       font-family: ${headingFontCss};
-      font-size: 80px;
+      font-size: 72px;
       line-height: 1.16;
-      font-weight: 700;
+      font-weight: 800;
       letter-spacing: -0.02em;
     }
     .body-copy {
       margin-top: 40px;
-      font-size: 44px;
+      font-size: 40px;
       line-height: 1.58;
       opacity: 0.82;
     }
@@ -930,13 +930,13 @@ export function buildSlidePlaywrightHtml(params: {
     }
     .chat-title {
       font-family: ${headingFontCss};
-      font-size: 64px;
+      font-size: 56px;
       line-height: 1.1;
       font-weight: 800;
       letter-spacing: -0.03em;
-      margin-bottom: 44px;
+      margin-bottom: 24px;
     }
-    .chat-list { display: flex; flex-direction: column; gap: 22px; }
+    .chat-list { display: flex; flex-direction: column; gap: 10px; }
     .chat-bubble {
       display: flex;
       justify-content: space-between;
@@ -945,24 +945,24 @@ export function buildSlidePlaywrightHtml(params: {
       background: ${safeSurface};
       border: 2px solid color-mix(in srgb, currentColor 12%, transparent);
       border-radius: 28px;
-      padding: 28px 34px;
+      padding: 18px 28px;
     }
     .chat-who {
       font-family: 'JetBrains Mono', ui-monospace, monospace;
-      font-size: 24px;
+      font-size: 22px;
       opacity: 0.6;
       margin-bottom: 6px;
     }
-    .chat-text { font-size: 34px; font-weight: 500; line-height: 1.3; }
+    .chat-text { font-size: 30px; font-weight: 500; line-height: 1.25; }
     .chat-value {
       font-family: ${headingFontCss};
-      font-size: 48px;
+      font-size: 42px;
       font-weight: 800;
       color: ${safeAccent};
       white-space: nowrap;
     }
     .chat-bottom {
-      margin-top: 40px;
+      margin-top: 20px;
       display: flex;
       justify-content: space-between;
       align-items: center;
@@ -970,7 +970,7 @@ export function buildSlidePlaywrightHtml(params: {
     }
     .chat-ask {
       font-family: ${headingFontCss};
-      font-size: 44px;
+      font-size: 30px;
       font-weight: 800;
       line-height: 1.15;
     }
@@ -985,17 +985,17 @@ export function buildSlidePlaywrightHtml(params: {
       border-radius: 999px;
       flex-shrink: 0;
     }
-    .steps-list { display: flex; flex-direction: column; gap: 36px; }
+    .steps-list { display: flex; flex-direction: column; gap: 22px; }
     .step-row { display: flex; gap: 28px; align-items: flex-start; }
     .step-num {
-      width: 72px;
-      height: 72px;
+      width: 60px;
+      height: 60px;
       border-radius: 50%;
       background: ${safeAccent};
       color: ${onAccentInk};
       font-family: ${headingFontCss};
       font-weight: 800;
-      font-size: 36px;
+      font-size: 30px;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -1003,11 +1003,11 @@ export function buildSlidePlaywrightHtml(params: {
     }
     .step-title {
       font-family: ${headingFontCss};
-      font-size: 44px;
+      font-size: 34px;
       font-weight: 800;
       line-height: 1.15;
     }
-    .step-detail { font-size: 32px; opacity: 0.7; margin-top: 8px; line-height: 1.4; }
+    .step-detail { font-size: 26px; opacity: 0.7; margin-top: 8px; line-height: 1.4; }
     .quote-mark {
       font-family: ${headingFontCss};
       font-size: 220px;
@@ -1048,7 +1048,7 @@ export function buildSlidePlaywrightHtml(params: {
       <span class="header-brand">
         ${
           logoDataUri
-            ? isFullBleedCover
+            ? isFullBleedCover || isQuote
               ? `<span class="header-logo-chip"><img class="header-logo" src="${logoDataUri}" alt="${brandName}" /></span>`
               : `<img class="header-logo" src="${logoDataUri}" alt="${brandName}" />`
             : `<span>${brandName}</span>`

@@ -42,6 +42,12 @@ test('system instruction adds biz/sen address rule only for TR brands', () => {
   assert.doesNotMatch(buildBrandSystemInstruction(brand({ outputLanguage: 'EN' })), /"biz"/);
 });
 
+test('system instruction steers template choice and template data', () => {
+  const text = buildBrandSystemInstruction(brand());
+  assert.ok(text.includes('prefer "chat", "metric-proof" or "before-after"'));
+  assert.ok(text.includes('do not number step titles'));
+});
+
 test('system instruction reels rule defaults hook to kinetic_title and drops CTA ending', () => {
   const text = buildBrandSystemInstruction(brand());
   assert.match(text, /default type "kinetic_title"/);

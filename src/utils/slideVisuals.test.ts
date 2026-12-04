@@ -67,6 +67,39 @@ test('resolveSlideVisual keeps valid steps, metric, before-after, quote and post
   assert.equal(resolveSlideVisual(base({ archetype: 'poster' })).archetype, 'poster');
 });
 
+test('resolveSlideVisual strips example markers and non-numeric values from chat items', () => {
+  const resolved = resolveSlideVisual(
+    base({
+      archetype: 'chat',
+      proofData: {
+        chatItems: [
+          { who: 'Danışman A (Örnek)', text: 'Kadıköy 3+1 satılık 8.5M ₺', value: '8.5M ₺ (Örnek)' },
+          { who: 'B', text: 'Alıcım hazır', value: 'Örnek Mesaj' },
+          { who: 'C', text: 'Örneğin bu daire' },
+        ],
+      },
+    }),
+  );
+  assert.deepEqual(resolved.proofData?.chatItems, [
+    { who: 'Danışman A', text: 'Kadıköy 3+1 satılık', value: '8.5M ₺' },
+    { who: 'B', text: 'Alıcım hazır' },
+    { who: 'C', text: 'Örneğin bu daire' },
+  ]);
+});
+
+test('resolveSlideVisual strips numbering from step titles', () => {
+  const resolved = resolveSlideVisual(
+    base({
+      archetype: 'steps',
+      proofData: { steps: [{ title: '1. Yetki Doğrulaması' }, { title: '2) Fiyat' }, { title: '3 - Komisyon' }] },
+    }),
+  );
+  assert.deepEqual(
+    resolved.proofData?.steps?.map((step) => step.title),
+    ['Yetki Doğrulaması', 'Fiyat', 'Komisyon'],
+  );
+});
+
 test('proof lines round-trip for chat and steps', () => {
   const chat = proofLinesToItems('chat', 'Danışman A | Sahibi bunu istiyor | 8,4M ₺\n\n Danışman B | Son fiyat bu \nC | metin | ek | parça');
   assert.deepEqual(chat.chatItems, [

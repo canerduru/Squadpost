@@ -1,4 +1,5 @@
 import type {
+  CarouselSlide,
   ContentPack,
   ForbiddenMatch,
   FormalAddressMatch,
@@ -70,6 +71,23 @@ export function extractAndMoveXLinks(xPost: XPost): { xPost: XPost; movedLinks: 
   };
 }
 
+function slideText(slide: CarouselSlide): string {
+  const proof = slide.proofData;
+  return [
+    slide.headline,
+    slide.body,
+    slide.footerNote,
+    ...(proof?.chatItems ?? []).flatMap((item) => [item.who, item.text, item.value]),
+    ...(proof?.steps ?? []).flatMap((step) => [step.title, step.detail]),
+    proof?.beforeText,
+    proof?.afterText,
+    proof?.metricValue,
+    proof?.metricLabel,
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
 function containsForbiddenPhrase(text: string, phrase: string): boolean {
   const normalizedText = normalizeForLocale(text);
   const normalizedPhrase = normalizeForLocale(phrase);
@@ -110,7 +128,7 @@ export function scanForbiddenWords(
   if (pack.carousel) {
     checkText(pack.carousel.caption, 'carousel', 'IG Carousel Caption');
     pack.carousel.slides.forEach((slide) => {
-      checkText(`${slide.headline} ${slide.body} ${slide.footerNote}`, 'carousel', `Slide ${slide.slideNumber}`);
+      checkText(slideText(slide), 'carousel', `Slide ${slide.slideNumber}`);
     });
   }
 
@@ -153,7 +171,7 @@ function collectPackTexts(pack: Pick<ContentPack, 'xPost' | 'carousel' | 'reels'
   if (pack.carousel) {
     push(pack.carousel.caption, 'carousel', 'IG Carousel Caption');
     pack.carousel.slides.forEach((slide) =>
-      push(`${slide.headline} ${slide.body} ${slide.footerNote}`, 'carousel', `Slide ${slide.slideNumber}`),
+      push(slideText(slide), 'carousel', `Slide ${slide.slideNumber}`),
     );
   }
   if (pack.reels) {

@@ -103,6 +103,29 @@ test('scanForbiddenWords catches English and Turkish banned phrases accurately',
   );
 });
 
+test('scanForbiddenWords checks carousel template data', () => {
+  const matches = scanForbiddenWords(
+    {
+      carousel: {
+        caption: '',
+        slides: [
+          {
+            id: 's1',
+            slideNumber: 3,
+            headline: 'Temiz',
+            body: '',
+            footerNote: '',
+            archetype: 'steps',
+            proofData: { steps: [{ title: 'Unlock the deal' }, { title: 'b' }, { title: 'c' }] },
+          },
+        ],
+      },
+    },
+    ['unlock'],
+  );
+  assert.deepEqual(matches, [{ word: 'unlock', platform: 'carousel', location: 'Slide 3' }]);
+});
+
 test('evaluatePackGuardrails flags over-limit tweets (270+), thread replies, and links together', () => {
   assert.equal(MAX_X_CHARS, 270);
   const longText = `${'a'.repeat(260)} https://acme.com`;

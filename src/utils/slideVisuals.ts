@@ -8,6 +8,23 @@ function clip(text: string | undefined, max: number): string {
   return (lastSpace > max * 0.6 ? cut.slice(0, lastSpace) : cut).trim();
 }
 
+const EXAMPLE_MARKER = /(?<!\p{L})\(?\s*(örnek|example)\s*\)?(?!\p{L})/giu;
+
+function stripExampleMarker(text: string | undefined): string {
+  return (text ?? '').replace(EXAMPLE_MARKER, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function cleanChatItem(item: ChatItem | undefined): ChatItem {
+  const who = stripExampleMarker(item?.who);
+  let text = stripExampleMarker(item?.text);
+  const rawValue = stripExampleMarker(item?.value);
+  const value = /\d/.test(rawValue) ? rawValue : '';
+  if (value && text.toLowerCase().endsWith(value.toLowerCase())) {
+    text = text.slice(0, -value.length).trim();
+  }
+  return { who, text, value };
+}
+
 function withoutVisual(slide: CarouselSlide): CarouselSlide {
   const { archetype: _archetype, proofData: _proofData, ...rest } = slide;
   return rest;
@@ -18,10 +35,11 @@ export function resolveSlideVisual(slide: CarouselSlide): CarouselSlide {
   switch (slide.archetype as string | undefined) {
     case 'chat': {
       const chatItems: ChatItem[] = (proof.chatItems ?? [])
+        .map(cleanChatItem)
         .map((item) => ({
-          who: clip(item?.who, 18),
-          text: clip(item?.text, 48),
-          value: clip(item?.value, 12),
+          who: clip(item.who, 18),
+          text: clip(item.text, 48),
+          value: clip(item.value, 12),
         }))
         .filter((item) => item.who && item.text)
         .slice(0, 4)
@@ -32,7 +50,10 @@ export function resolveSlideVisual(slide: CarouselSlide): CarouselSlide {
     }
     case 'steps': {
       const steps: StepItem[] = (proof.steps ?? [])
-        .map((step) => ({ title: clip(step?.title, 42), detail: clip(step?.detail, 72) }))
+        .map((step) => ({
+          title: clip((step?.title ?? '').replace(/^\s*\d+\s*[.)\-:]\s*/, ''), 42),
+          detail: clip(step?.detail, 72),
+        }))
         .filter((step) => step.title)
         .slice(0, 5)
         .map(({ detail, ...rest }) => (detail ? { ...rest, detail } : rest));
