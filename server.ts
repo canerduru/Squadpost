@@ -30,6 +30,7 @@ import {
   resolveGeneratedAngle,
 } from './server/promptRules.ts';
 import { POST_ANGLES } from './src/utils/postAngles.ts';
+import { mergeSharpenedSlides, resolveSlideVisual } from './src/utils/slideVisuals.ts';
 import {
   evaluatePackGuardrails,
   extractAndMoveXLinks,
@@ -38,6 +39,7 @@ import { resolveBrandVisualDna } from './src/utils/studioHelpers.ts';
 import type { CarouselRenderResult, ReelsRenderResult } from './src/services/renderAdapter.ts';
 import type {
   BrandProfile,
+  CarouselSlide,
   ContentPack,
   FormatSelection,
   PlatformTab,
@@ -159,8 +161,48 @@ function buildPackResponseSchema(formats: FormatSelection, options: { includeAng
                 type: Type.STRING,
                 description: 'Short 2–4 word pill or cue (<= 28 chars).',
               },
+              archetype: {
+                type: Type.STRING,
+                enum: ['none', 'chat', 'steps', 'quote', 'metric-proof', 'before-after'],
+                description: 'Visual template for this slide (see carousel rule).',
+              },
+              proofData: {
+                type: Type.OBJECT,
+                properties: {
+                  chatItems: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        who: { type: Type.STRING },
+                        text: { type: Type.STRING },
+                        value: { type: Type.STRING },
+                      },
+                      required: ['who', 'text'],
+                    },
+                  },
+                  steps: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        title: { type: Type.STRING },
+                        detail: { type: Type.STRING },
+                      },
+                      required: ['title'],
+                    },
+                  },
+                  metricValue: { type: Type.STRING },
+                  metricLabel: { type: Type.STRING },
+                  metricDelta: { type: Type.STRING },
+                  beforeLabel: { type: Type.STRING },
+                  beforeText: { type: Type.STRING },
+                  afterLabel: { type: Type.STRING },
+                  afterText: { type: Type.STRING },
+                },
+              },
             },
-            required: ['slideNumber', 'role', 'headline', 'body', 'footerNote'],
+            required: ['slideNumber', 'role', 'headline', 'body', 'footerNote', 'archetype'],
           },
           description: '5 to 7 structured editorial carousel slides.',
         },
@@ -321,8 +363,10 @@ Return valid JSON matching the exact schema.`,
         headline: String(slide.headline ?? ''),
         body: String(slide.body ?? ''),
         footerNote: String(slide.footerNote ?? ''),
+        ...(typeof slide.archetype === 'string' ? { archetype: slide.archetype } : {}),
+        ...(slide.proofData && typeof slide.proofData === 'object' ? { proofData: slide.proofData } : {}),
       }),
-    );
+    ).map((slide: CarouselSlide) => resolveSlideVisual(slide));
   }
 
   if (parsed.reels?.scenes && Array.isArray(parsed.reels.scenes)) {
@@ -706,6 +750,7 @@ async function startServer() {
               `Brand: ${brand.name} — ${brand.niche}`,
               `Forbidden words (NEVER use): ${brand.forbiddenWords.join(', ')}`,
               `Brand example posts for tone: ${(brand.examplePosts || []).slice(0, 2).join(' | ')}`,
+              `Example posts are for tone only: never copy facts, names or numbers from them. Use facts and numbers only from the source post.`,
               pack.angle === 'offer' ? `Strict Conversion Copywriting Rules:` : `Strict Editorial Copy Rules:`,
               `- SPECIFICITY BEATS BUZZWORDS: NEVER write generic slogans like "Doğru Meslektaş Hızlı Eşleşme" or "Grow your business". Name the concrete pain or concrete outcome (e.g. "Grup kaosu yerine tek eşleşme.", "60 saniyede markalı PDF sunum.").`,
               `- eyebrow: 2–3 uppercase words MAX (<= 22 chars).`,
@@ -715,7 +760,7 @@ async function startServer() {
                 ? `- ctaLabel: 2–4 short words (<= 26 chars).`
                 : `- ctaLabel: empty string (this post is not an offer).`,
               `- beforeLabel / beforeText: Short contrast label (e.g. "ESKİ YÖNTEM") + 1 concrete pain line (<= 85 chars) from the post.`,
-              `- afterLabel / afterText: Short contrast label (e.g. "${brand.name.toLocaleUpperCase(brand.outputLanguage === 'TR' ? 'tr-TR' : 'en-US')} İLE") + 1 concrete outcome line (<= 85 chars).`,
+              `- afterLabel / afterText: Short contrast label (e.g. "${brand.outputLanguage === 'TR' ? 'DOĞRUSU' : 'BETTER'}") + 1 concrete outcome line (<= 85 chars).`,
               `- metricValue / metricLabel / metricDelta: the single sharpest REAL number stated in the post (e.g. "60 sn", "3 Adım", "24 saat") + 4–6 word metric label + 2–3 word delta pill. If the post states no real number, return empty strings for all three. Never fabricate.`,
               `Source post: """${pack.xPost.mainPost}\n${(pack.xPost.thread || []).join(' ')}"""`,
             ].join('\n'),
@@ -1192,20 +1237,7 @@ ${buildPromoRestriction(pack.angle)}`;
         const rawSlides = Array.isArray(parsed.carousel.slides) ? parsed.carousel.slides : [];
         result.carousel = {
           caption: String(parsed.carousel.caption ?? ''),
-          slides: rawSlides.map(
-            (slide: Record<string, unknown>, idx: number) => ({
-              id: pack.carousel?.slides[idx]?.id ?? `slide-sharp-${Date.now()}-${idx + 1}`,
-              slideNumber: idx + 1,
-              role:
-                slide.role === 'cover' || slide.role === 'body' || slide.role === 'cta'
-                  ? slide.role
-                  : pack.carousel?.slides[idx]?.role ??
-                    (idx === 0 ? 'cover' : rawSlides.length > 1 && idx === rawSlides.length - 1 ? 'cta' : 'body'),
-              headline: String(slide.headline ?? ''),
-              body: String(slide.body ?? ''),
-              footerNote: String(slide.footerNote ?? ''),
-            }),
-          ),
+          slides: mergeSharpenedSlides(pack.carousel?.slides ?? [], rawSlides),
         };
       }
       if (platform === 'reels' && parsed.reels) {
