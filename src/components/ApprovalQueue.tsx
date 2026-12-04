@@ -22,7 +22,11 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
-import { generateHookVariations, sharpenPlatformCopy } from '../services/geminiService';
+import {
+  generateContentPack,
+  generateHookVariations,
+  sharpenPlatformCopy,
+} from '../services/geminiService';
 import { publishAdapter } from '../services/publishAdapter';
 import type {
   BrandProfile,
@@ -34,6 +38,7 @@ import type {
 } from '../types/content';
 import {
   evaluatePackGuardrails,
+  extractAndMoveXLinks,
   MAX_X_CHARS,
   slugifyFilename,
 } from '../utils/contentGuardrails';
@@ -81,6 +86,8 @@ export function ApprovalQueue({
   const [statusFilter, setStatusFilter] = useState<'all' | QueueStatus>('all');
   const [activeTab, setActiveTab] = useState<PlatformTab>('x');
   const [isSharpening, setIsSharpening] = useState(false);
+  const [isGeneratingSingleFormat, setIsGeneratingSingleFormat] = useState(false);
+  const [singleFormatError, setSingleFormatError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [sharpenError, setSharpenError] = useState<string | null>(null);
   const [showFounderNote, setShowFounderNote] = useState(false);
@@ -157,21 +164,15 @@ export function ApprovalQueue({
 
   useEffect(() => {
     if (!selectedPack) return;
-    if (activeTab === 'x' && !selectedPack.xPost) {
-      if (selectedPack.carousel) setActiveTab('carousel');
-      else if (selectedPack.reels) setActiveTab('reels');
-    } else if (activeTab === 'carousel' && !selectedPack.carousel) {
-      if (selectedPack.xPost) setActiveTab('x');
-      else if (selectedPack.reels) setActiveTab('reels');
-    } else if (activeTab === 'reels' && !selectedPack.reels) {
-      if (selectedPack.xPost) setActiveTab('x');
-      else if (selectedPack.carousel) setActiveTab('carousel');
-    }
-  }, [selectedPack, activeTab]);
+    if (selectedPack.xPost) setActiveTab('x');
+    else if (selectedPack.carousel) setActiveTab('carousel');
+    else if (selectedPack.reels) setActiveTab('reels');
+  }, [selectedPack?.id]);
 
   useEffect(() => {
     setSharpenError(null);
     setHooksError(null);
+    setSingleFormatError(null);
   }, [selectedPack?.id, activeTab]);
 
   useEffect(() => {
@@ -231,6 +232,70 @@ export function ApprovalQueue({
     window.setTimeout(() => {
       setActionNotice((current) => (current === msg ? null : current));
     }, 3200);
+  };
+
+  const handleMoveXLinksToReply = () => {
+    if (!selectedPack?.xPost) return;
+    const { xPost: cleaned, movedLinks } = extractAndMoveXLinks(selectedPack.xPost);
+    if (movedLinks.length === 0) return;
+    onUpdatePack({
+      ...selectedPack,
+      xPost: cleaned,
+      updatedAt: new Date().toISOString(),
+    });
+    showNotice(fmt(t.queue.movedLinksNotice, { count: movedLinks.length }));
+  };
+
+  const handleGenerateSingleFormat = async (platform: PlatformTab) => {
+    if (!selectedPack || !selectedBrand) return;
+    setIsGeneratingSingleFormat(true);
+    setSingleFormatError(null);
+    try {
+      const targetFormats = {
+        xPost: platform === 'x',
+        carousel: platform === 'carousel',
+        reels: platform === 'reels',
+      };
+      const sourceText =
+        selectedPack.sourceInput?.trim() ||
+        selectedPack.xPost?.mainPost ||
+        selectedPack.carousel?.caption ||
+        selectedPack.reels?.caption ||
+        selectedPack.title;
+      const generated = await generateContentPack({
+        brand: selectedBrand,
+        formats: targetFormats,
+        textInput: sourceText,
+      });
+
+      const patched: ContentPack = {
+        ...selectedPack,
+        formats: {
+          ...selectedPack.formats,
+          ...(platform === 'x' ? { xPost: true } : {}),
+          ...(platform === 'carousel' ? { carousel: true } : {}),
+          ...(platform === 'reels' ? { reels: true } : {}),
+        },
+        ...(platform === 'x' && generated.xPost ? { xPost: generated.xPost } : {}),
+        ...(platform === 'carousel' && generated.carousel ? { carousel: generated.carousel } : {}),
+        ...(platform === 'reels' && generated.reels ? { reels: generated.reels } : {}),
+        updatedAt: new Date().toISOString(),
+      };
+      onUpdatePack(patched);
+      showNotice(
+        platform === 'x'
+          ? t.queue.singleFormatNoticeX
+          : platform === 'carousel'
+            ? t.queue.singleFormatNoticeCarousel
+            : t.queue.singleFormatNoticeReels,
+      );
+    } catch (err) {
+      setSingleFormatError(
+        err instanceof Error ? err.message : t.queue.singleFormatErrorFallback,
+      );
+    } finally {
+      setIsGeneratingSingleFormat(false);
+    }
   };
 
   const handleSharpen = async () => {
@@ -887,12 +952,22 @@ export function ApprovalQueue({
 
                     {selectedPack.xPost &&
                       (guardrails.hasLinkInMainXPost ? (
-                        <span
-                          data-testid="x-link-warning"
-                          className="inline-flex items-center gap-1.5 rounded bg-[#FFFBEB] border border-[#FDE68A] px-2 py-0.5 text-[11.5px] font-medium text-[#B45309]"
-                        >
-                          <AlertTriangle className="h-3 w-3 shrink-0" />
-                          <span>{t.queue.xLinkWarning}</span>
+                        <span className="inline-flex flex-wrap items-center gap-2">
+                          <span
+                            data-testid="x-link-warning"
+                            className="inline-flex items-center gap-1.5 rounded bg-[#FFFBEB] border border-[#FDE68A] px-2 py-0.5 text-[11.5px] font-medium text-[#B45309]"
+                          >
+                            <AlertTriangle className="h-3 w-3 shrink-0" />
+                            <span>{t.queue.xLinkWarning}</span>
+                          </span>
+                          <button
+                            type="button"
+                            data-testid="move-x-links-btn"
+                            onClick={handleMoveXLinksToReply}
+                            className="inline-flex items-center gap-1 rounded-md border border-[#FDE68A] bg-white px-2 py-0.5 text-[11.5px] font-medium text-[#B45309] hover:border-[#B45309] transition-colors whitespace-nowrap"
+                          >
+                            <span>{t.queue.moveLinksButton}</span>
+                          </button>
                         </span>
                       ) : (
                         <span
@@ -908,7 +983,12 @@ export function ApprovalQueue({
                   <button
                     type="button"
                     onClick={handleSharpen}
-                    disabled={isSharpening}
+                    disabled={
+                      isSharpening ||
+                      (activeTab === 'x' && !selectedPack.xPost) ||
+                      (activeTab === 'carousel' && !selectedPack.carousel) ||
+                      (activeTab === 'reels' && !selectedPack.reels)
+                    }
                     className="inline-flex items-center gap-1.5 rounded-md border border-[#DCDCDC] bg-white px-2.5 py-1.5 text-xs font-medium text-[#111111] transition-colors hover:border-[#111111] disabled:opacity-50 whitespace-nowrap shrink-0"
                   >
                     {isSharpening ? (
@@ -930,52 +1010,115 @@ export function ApprovalQueue({
                 )}
               </div>
 
-              {/* 3 Interactive Platform Tabs */}
-              <div
-                role="tablist"
-                aria-label={t.queue.platformTabsAria}
-                className="flex items-center gap-1 overflow-x-auto border-b border-[#EAEAEA] px-6 pt-3 bg-[#FAFAFA]/40"
-              >
-                {(
-                  [
-                    { id: 'x' as const, label: t.queue.tabX, available: Boolean(selectedPack.xPost) },
-                    {
-                      id: 'carousel' as const,
-                      label: selectedPack.carousel
-                        ? fmt(t.queue.tabCarousel, { count: selectedPack.carousel.slides.length })
-                        : t.queue.tabCarousel,
-                      available: Boolean(selectedPack.carousel),
-                    },
-                    {
-                      id: 'reels' as const,
-                      label: t.queue.tabReels,
-                      available: Boolean(selectedPack.reels),
-                    },
-                  ] as const
-                ).map((tab) => {
-                  if (!tab.available) return null;
-                  const active = activeTab === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => setActiveTab(tab.id)}
-                      className={`border-b-2 px-3.5 pb-3 pt-1 text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 ${
-                        active
-                          ? 'border-[#111111] text-[#111111]'
-                          : 'border-transparent text-[#666666] hover:text-[#111111]'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  );
-                })}
+              {/* 3 Interactive Platform Tabs + Single-Format Regenerate */}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EAEAEA] px-6 pt-3 bg-[#FAFAFA]/40">
+                <div
+                  role="tablist"
+                  aria-label={t.queue.platformTabsAria}
+                  className="flex items-center gap-1 overflow-x-auto"
+                >
+                  {(
+                    [
+                      { id: 'x' as const, label: t.queue.tabX, available: Boolean(selectedPack.xPost) },
+                      {
+                        id: 'carousel' as const,
+                        label: selectedPack.carousel
+                          ? fmt(t.queue.tabCarousel, { count: selectedPack.carousel.slides.length })
+                          : t.queue.tabCarouselEmpty,
+                        available: Boolean(selectedPack.carousel),
+                      },
+                      {
+                        id: 'reels' as const,
+                        label: t.queue.tabReels,
+                        available: Boolean(selectedPack.reels),
+                      },
+                    ] as const
+                  ).map((tab) => {
+                    const active = activeTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => setActiveTab(tab.id)}
+                        className={`inline-flex items-center gap-1.5 border-b-2 px-3.5 pb-3 pt-1 text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                          active
+                            ? 'border-[#111111] text-[#111111]'
+                            : tab.available
+                              ? 'border-transparent text-[#666666] hover:text-[#111111]'
+                              : 'border-transparent text-[#999999] hover:text-[#111111]'
+                        }`}
+                      >
+                        {!tab.available && <Plus className="h-3 w-3 opacity-70" />}
+                        <span>{tab.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {((activeTab === 'x' && selectedPack.xPost) ||
+                  (activeTab === 'carousel' && selectedPack.carousel) ||
+                  (activeTab === 'reels' && selectedPack.reels)) && (
+                  <button
+                    type="button"
+                    onClick={() => void handleGenerateSingleFormat(activeTab)}
+                    disabled={isGeneratingSingleFormat}
+                    className="mb-2 inline-flex items-center gap-1.5 rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1 text-[11.5px] font-medium text-[#666666] hover:border-[#111111] hover:text-[#111111] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    {isGeneratingSingleFormat ? (
+                      <>
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                        <span>{t.queue.regenSingleFormatWorking}</span>
+                      </>
+                    ) : (
+                      <>
+                        <RefreshCw className="h-3 w-3" />
+                        <span>{t.queue.regenSingleFormatButton}</span>
+                      </>
+                    )}
+                  </button>
+                )}
               </div>
 
               {/* Tab Content Viewport */}
               <div className="p-6">
+                {singleFormatError && (
+                  <p role="alert" className="mb-4 text-xs text-[#DC2626]">
+                    {singleFormatError}
+                  </p>
+                )}
+
+                {((activeTab === 'x' && !selectedPack.xPost) ||
+                  (activeTab === 'carousel' && !selectedPack.carousel) ||
+                  (activeTab === 'reels' && !selectedPack.reels)) && (
+                  <div className="rounded-xl border border-dashed border-[#D4D4D4] bg-[#FAFAFA]/60 p-8 text-center space-y-3">
+                    <div className="font-display text-sm font-semibold text-[#111111]">
+                      {t.queue.singleFormatEmptyTitle}
+                    </div>
+                    <p className="mx-auto max-w-md text-xs text-[#666666]">
+                      {t.queue.singleFormatEmptySubtitle}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void handleGenerateSingleFormat(activeTab)}
+                      disabled={isGeneratingSingleFormat}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#111111] px-4 py-2 text-xs font-medium text-white hover:bg-[#262626] disabled:opacity-50 transition-colors"
+                    >
+                      {isGeneratingSingleFormat ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          <span>{t.queue.regenSingleFormatWorking}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Plus className="h-3.5 w-3.5" />
+                          <span>{t.queue.generateSingleFormatButton}</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
                 {/* TAB 1: X (Twitter) */}
                 {activeTab === 'x' && selectedPack.xPost && (
                   <div className="space-y-6">

@@ -4,6 +4,7 @@ import { useLanguage } from '../i18n/LanguageContext';
 
 interface HealthPayload {
   model?: string;
+  liteModel?: string;
   geminiConfigured?: boolean;
   database?: { journalMode?: string; path?: string };
   render?: { chromeAvailable?: boolean; ffmpegAvailable?: boolean; falConfigured?: boolean };
@@ -66,7 +67,7 @@ export function SystemHandoff({
     },
     {
       label: 'Gemini API',
-      detail: health?.model ?? 'gemini-2.5-flash',
+      detail: `${health?.model ?? 'gemini-2.5-flash'} / ${health?.liteModel ?? 'gemini-2.5-flash-lite'}`,
       ok: Boolean(health?.geminiConfigured),
       required: true,
     },

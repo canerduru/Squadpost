@@ -4,6 +4,7 @@ import type {
   GuardrailReport,
   ReelsScene,
   ReelsTimingSummary,
+  XPost,
 } from '../types/content';
 
 export const MAX_X_CHARS = 270;
@@ -21,6 +22,47 @@ export function detectLinksInXPost(mainPost: string): string[] {
   const matches = mainPost.match(URL_REGEX);
   if (!matches) return [];
   return Array.from(new Set(matches.map((m) => m.trim())));
+}
+
+export function extractAndMoveXLinks(xPost: XPost): { xPost: XPost; movedLinks: string[] } {
+  const detected = detectLinksInXPost(xPost.mainPost);
+  if (detected.length === 0) {
+    return { xPost, movedLinks: [] };
+  }
+
+  let cleanedMain = xPost.mainPost.replace(URL_REGEX, ' ');
+  cleanedMain = cleanedMain
+    .split('\n')
+    .map((line) =>
+      line
+        .replace(/[ \t]{2,}/g, ' ')
+        .replace(/\s+([,.;:!?])/g, '$1')
+        .replace(/[:\-–—]\s*$/, '')
+        .trim(),
+    )
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
+  const existingNote = (xPost.bioOrReplyNote ?? '').trim();
+  const missingLinks = detected.filter(
+    (link) => !existingNote.toLowerCase().includes(link.toLowerCase()),
+  );
+  const nextNote =
+    missingLinks.length > 0
+      ? existingNote
+        ? `${existingNote}\n${missingLinks.join(' ')}`
+        : missingLinks.join(' ')
+      : existingNote;
+
+  return {
+    xPost: {
+      ...xPost,
+      mainPost: cleanedMain,
+      bioOrReplyNote: nextNote,
+    },
+    movedLinks: detected,
+  };
 }
 
 function containsForbiddenPhrase(text: string, phrase: string): boolean {

@@ -4,6 +4,7 @@ import {
   calculateReelsTiming,
   detectLinksInXPost,
   evaluatePackGuardrails,
+  extractAndMoveXLinks,
   MAX_X_CHARS,
   scanForbiddenWords,
   slugifyFilename,
@@ -17,6 +18,27 @@ test('detectLinksInXPost detects http, https, www, and bare .com/.io domains', (
   ]);
   assert.deepEqual(detectLinksInXPost('Read more at example.com/docs today'), ['example.com/docs']);
   assert.deepEqual(detectLinksInXPost('Visit www.acme.io now'), ['www.acme.io']);
+});
+
+test('extractAndMoveXLinks strips URLs from mainPost and appends them cleanly to bioOrReplyNote', () => {
+  const { xPost, movedLinks } = extractAndMoveXLinks({
+    mainPost: 'We cut latency by 90% — full teardown: https://squadpost.app/blog/latency',
+    thread: ['Details in thread'],
+    bioOrReplyNote: 'Drop in reply after 15 mins',
+  });
+
+  assert.deepEqual(movedLinks, ['https://squadpost.app/blog/latency']);
+  assert.equal(detectLinksInXPost(xPost.mainPost).length, 0);
+  assert.equal(xPost.mainPost, 'We cut latency by 90% — full teardown');
+  assert.equal(
+    xPost.bioOrReplyNote,
+    'Drop in reply after 15 mins\nhttps://squadpost.app/blog/latency',
+  );
+
+  // Calling again when link is already moved is a clean no-op
+  const second = extractAndMoveXLinks(xPost);
+  assert.equal(second.movedLinks.length, 0);
+  assert.equal(second.xPost.bioOrReplyNote, xPost.bioOrReplyNote);
 });
 
 test('scanForbiddenWords catches English and Turkish banned phrases accurately', () => {

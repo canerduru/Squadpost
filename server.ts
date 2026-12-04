@@ -19,6 +19,10 @@ import {
   publishToZernio,
 } from './server/zernioService.ts';
 import { createTelegramBridge } from './server/telegramBridge.ts';
+import {
+  evaluatePackGuardrails,
+  extractAndMoveXLinks,
+} from './src/utils/contentGuardrails.ts';
 import type { CarouselRenderResult, ReelsRenderResult } from './src/services/renderAdapter.ts';
 import type {
   BrandProfile,
@@ -40,7 +44,8 @@ if (fs.existsSync(envPath)) {
   dotenv.config({ path: envPath });
 }
 
-const GEMINI_MODEL = 'gemini-2.5-flash';
+const GEMINI_MODEL = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
+const GEMINI_LITE_MODEL = process.env.GEMINI_LITE_MODEL?.trim() || 'gemini-2.5-flash-lite';
 
 function getAiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -428,6 +433,7 @@ async function startServer() {
     res.json({
       status: 'ok',
       model: GEMINI_MODEL,
+      liteModel: GEMINI_LITE_MODEL,
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
       database: {
         engine: 'sqlite',
@@ -841,6 +847,27 @@ async function startServer() {
         return;
       }
 
+      // Deterministic zero-cost pre-cleanup for X posts: move URLs before calling Gemini.
+      // If moving links resolves all guardrail issues, skip the LLM call completely ($0).
+      let effectivePack = pack;
+      if (platform === 'x' && pack.xPost) {
+        const before = evaluatePackGuardrails(pack, brand.forbiddenWords);
+        if (before.hasLinkInMainXPost) {
+          const { xPost: cleanedXPost } = extractAndMoveXLinks(pack.xPost);
+          const candidatePack: ContentPack = { ...pack, xPost: cleanedXPost };
+          const after = evaluatePackGuardrails(candidatePack, brand.forbiddenWords);
+          if (
+            after.forbiddenMatches.length === 0 &&
+            !after.isXOverLimit &&
+            after.xThreadOverLimitIndices.length === 0
+          ) {
+            res.json({ xPost: cleanedXPost });
+            return;
+          }
+          effectivePack = candidatePack;
+        }
+      }
+
       const ai = getAiClient();
       const systemInstruction = `${buildBrandSystemInstruction(brand)}
 
@@ -855,15 +882,15 @@ Rewrite the provided ${platform} draft to eliminate every forbidden word, strip 
 
       const targetPayload =
         platform === 'x'
-          ? pack.xPost
+          ? effectivePack.xPost
           : platform === 'carousel'
-            ? pack.carousel
-            : pack.reels;
+            ? effectivePack.carousel
+            : effectivePack.reels;
 
       const responseSchema = buildPackResponseSchema(formats);
 
       const response = await ai.models.generateContent({
-        model: GEMINI_MODEL,
+        model: GEMINI_LITE_MODEL,
         contents: `CURRENT ${platform.toUpperCase()} DRAFT JSON:\n${JSON.stringify(targetPayload, null, 2)}\n\nRewrite and sharpen strictly in JSON matching the schema.`,
         config: {
           systemInstruction,
@@ -1016,7 +1043,7 @@ ${platformRules}
       };
 
       const response = await ai.models.generateContent({
-        model: GEMINI_MODEL,
+        model: GEMINI_LITE_MODEL,
         contents: `CONTENT PACK CONTEXT:\n${JSON.stringify(contextPayload, null, 2)}\n\nReturn exactly 3 hook variations (contrarian, metric, story) in JSON matching the schema.`,
         config: {
           systemInstruction,
