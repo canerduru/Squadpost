@@ -228,6 +228,9 @@ export const translations = {
       calendarNoScheduledHint:
         'No packs scheduled yet. Open any pack in List view and use Schedule (Mock) to place it on the calendar.',
       calendarPlatformCar: 'Car',
+      postAngleBadge: 'Angle: {angle}',
+      promoOutsideOfferWarning: 'Price mention outside an offer post: {items}',
+      formalAddressWarning: 'Formal address ("siz") found: {items}',
     },
     carousel: {
       playwrightBadge: 'Playwright-ready HTML template',
@@ -773,6 +776,9 @@ export const translations = {
       calendarNoScheduledHint:
         'Henüz planlanmış paket yok. Liste görünümünden bir paket açıp Planla (Önizleme) ile takvime ekleyin.',
       calendarPlatformCar: 'Kar',
+      postAngleBadge: 'Açı: {angle}',
+      promoOutsideOfferWarning: 'Teklif olmayan postta fiyat geçiyor: {items}',
+      formalAddressWarning: 'Resmî hitap ("siz") bulundu: {items}',
     },
     carousel: {
       playwrightBadge: 'Playwright uyumlu HTML şablonu',

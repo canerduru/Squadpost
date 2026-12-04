@@ -10,9 +10,10 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
-import { fileToAudioPayload, generateContentPack } from '../services/geminiService';
+import { fileToAudioPayload, generateContentPack, generatePostIdeas } from '../services/geminiService';
 import type { AudioInputPayload } from '../services/geminiService';
-import type { BrandProfile, ContentPack, FormatSelection } from '../types/content';
+import type { BrandProfile, ContentPack, FormatSelection, PostAngle, PostIdea } from '../types/content';
+import { POST_ANGLES, postAngleLabel } from '../utils/postAngles';
 import { DEFAULT_LOGO_PLACEMENT, hasBrandLogo } from '../utils/studioHelpers';
 
 interface CreateStudioProps {
@@ -90,6 +91,36 @@ export function CreateStudio({
   const [isGenerating, setIsGenerating] = useState(false);
   const [loadingStepIndex, setLoadingStepIndex] = useState(0);
   const [formError, setFormError] = useState<string | null>(null);
+  const [postAngle, setPostAngle] = useState<PostAngle | 'auto'>('auto');
+  const [ideas, setIdeas] = useState<PostIdea[]>([]);
+  const [isLoadingIdeas, setIsLoadingIdeas] = useState(false);
+  const [ideasError, setIdeasError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPostAngle('auto');
+    setIdeas([]);
+    setIdeasError(null);
+  }, [activeBrand?.id]);
+
+  const handleSuggestIdeas = async () => {
+    if (!activeBrand) return;
+    setIsLoadingIdeas(true);
+    setIdeasError(null);
+    try {
+      setIdeas(await generatePostIdeas(activeBrand));
+    } catch {
+      setIdeasError(t.create.postIdeasError);
+    } finally {
+      setIsLoadingIdeas(false);
+    }
+  };
+
+  const handlePickIdea = (idea: PostIdea) => {
+    setInputTab('text');
+    setTextInput(idea.core);
+    setPostAngle(idea.angle);
+    setFormError(null);
+  };
 
   // Revoke object URL whenever preview URL changes or component unmounts
   useEffect(() => {
@@ -267,6 +298,7 @@ export function CreateStudio({
         formats,
         textInput: inputTab === 'text' ? textInput.trim() : audioNoteContext.trim() || undefined,
         audioInput: inputTab === 'audio' ? audioPayload ?? undefined : undefined,
+        angle: postAngle,
       });
 
       const now = new Date().toISOString();
@@ -284,6 +316,7 @@ export function CreateStudio({
         createdAt: now,
         updatedAt: now,
         formats: { ...formats },
+        angle: result.angle,
         xPost: result.xPost,
         carousel: result.carousel
           ? {
@@ -511,6 +544,56 @@ export function CreateStudio({
                 <span className="hidden sm:inline">{t.create.tabAudioFull}</span>
               </button>
             </div>
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs font-medium text-[#666666]">{t.create.postAngleLabel}</span>
+              {(['auto', ...POST_ANGLES] as const).map((angle) => (
+                <button
+                  key={angle}
+                  type="button"
+                  aria-pressed={postAngle === angle}
+                  onClick={() => setPostAngle(angle)}
+                  className={`rounded-md border px-2 py-0.5 text-[11.5px] font-medium transition-colors ${
+                    postAngle === angle
+                      ? 'border-[#111111] bg-[#111111] text-white'
+                      : 'border-[#EAEAEA] bg-white text-[#666666] hover:text-[#111111]'
+                  }`}
+                >
+                  {angle === 'auto' ? t.create.postAngleAuto : postAngleLabel(t, angle)}
+                </button>
+              ))}
+              <button
+                type="button"
+                data-testid="suggest-ideas-btn"
+                onClick={() => void handleSuggestIdeas()}
+                disabled={isLoadingIdeas}
+                className="ml-auto inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2 py-0.5 text-[11.5px] font-medium text-[#111111] hover:border-[#111111] disabled:opacity-50 transition-colors"
+              >
+                {isLoadingIdeas && <Loader2 className="h-3 w-3 animate-spin" />}
+                <span>{isLoadingIdeas ? t.create.postIdeasLoading : t.create.postIdeasButton}</span>
+              </button>
+            </div>
+            {ideasError && <p className="text-xs text-[#B45309]">{ideasError}</p>}
+            {ideas.length > 0 && (
+              <div className="space-y-1">
+                <p className="text-[11px] text-[#666666]">{t.create.postIdeasHint}</p>
+                {ideas.map((idea, idx) => (
+                  <button
+                    key={`${idea.angle}-${idx}`}
+                    type="button"
+                    onClick={() => handlePickIdea(idea)}
+                    className="flex w-full items-start gap-2 rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1.5 text-left text-xs text-[#111111] hover:border-[#111111] transition-colors"
+                  >
+                    <span className="shrink-0 font-mono text-[10.5px] text-[#666666]">
+                      {postAngleLabel(t, idea.angle)}
+                    </span>
+                    <span>{idea.core}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {inputTab === 'text' ? (

@@ -56,6 +56,7 @@ import {
   isoToDatetimeLocal,
   resolveXCardShowLogo,
 } from '../utils/studioHelpers';
+import { postAngleLabel } from '../utils/postAngles';
 import { CarouselRenderer } from './CarouselRenderer';
 import { ReelsStoryboard } from './ReelsStoryboard';
 import { ScheduleCalendar } from './ScheduleCalendar';
@@ -227,7 +228,10 @@ export function ApprovalQueue({
 
   const guardrails = useMemo(() => {
     if (!selectedPack || !selectedBrand) return null;
-    return evaluatePackGuardrails(selectedPack, selectedBrand.forbiddenWords);
+    return evaluatePackGuardrails(selectedPack, selectedBrand.forbiddenWords, {
+      angle: selectedPack.angle,
+      outputLanguage: selectedBrand.outputLanguage,
+    });
   }, [selectedPack, selectedBrand]);
 
   const costEstimate = useMemo(() => {
@@ -274,6 +278,7 @@ export function ApprovalQueue({
         brand: selectedBrand,
         formats: targetFormats,
         textInput: sourceText,
+        angle: selectedPack.angle ?? 'auto',
       });
 
       const patched: ContentPack = {
@@ -287,6 +292,7 @@ export function ApprovalQueue({
         ...(platform === 'x' && generated.xPost ? { xPost: generated.xPost } : {}),
         ...(platform === 'carousel' && generated.carousel ? { carousel: generated.carousel } : {}),
         ...(platform === 'reels' && generated.reels ? { reels: generated.reels } : {}),
+        angle: generated.angle ?? selectedPack.angle,
         updatedAt: new Date().toISOString(),
       };
       onUpdatePack(patched);
@@ -864,6 +870,14 @@ export function ApprovalQueue({
                     <h2 className="mt-1.5 font-display text-lg font-semibold text-[#111111]">
                       {selectedPack.title}
                     </h2>
+                    {selectedPack.angle && (
+                      <span
+                        data-testid="post-angle-badge"
+                        className="mt-1 inline-flex rounded bg-[#EFEFEF] px-2 py-0.5 font-mono text-[10.5px] text-[#666666]"
+                      >
+                        {fmt(t.queue.postAngleBadge, { angle: postAngleLabel(t, selectedPack.angle) })}
+                      </span>
+                    )}
 
                     {/* Collapsible Original Founder Note Disclosure */}
                     <div className="mt-2">
@@ -1045,6 +1059,33 @@ export function ApprovalQueue({
                               new Set(guardrails.forbiddenMatches.map((m) => m.word)),
                             ).join(', ')}
                           </span>
+                        </span>
+                      </span>
+                    )}
+
+                    {guardrails.promoOutsideOffer.length > 0 && (
+                      <span
+                        data-testid="promo-outside-offer-warning"
+                        className="inline-flex items-center gap-1.5 text-[#B45309] font-medium"
+                      >
+                        <AlertTriangle className="h-3.5 w-3.5" />
+                        <span>
+                          {fmt(t.queue.promoOutsideOfferWarning, {
+                            items: Array.from(new Set(guardrails.promoOutsideOffer.map((m) => m.match))).join(', '),
+                          })}
+                        </span>
+                      </span>
+                    )}
+                    {guardrails.formalAddressMatches.length > 0 && (
+                      <span
+                        data-testid="formal-address-warning"
+                        className="inline-flex items-center gap-1.5 text-[#B45309] font-medium"
+                      >
+                        <AlertTriangle className="h-3.5 w-3.5" />
+                        <span>
+                          {fmt(t.queue.formalAddressWarning, {
+                            items: Array.from(new Set(guardrails.formalAddressMatches.map((m) => m.word))).join(', '),
+                          })}
                         </span>
                       </span>
                     )}
