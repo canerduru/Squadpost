@@ -80,6 +80,13 @@ export interface BrandProfile {
   updatedAt: string;
 }
 
+export type PostAngle = 'observation' | 'myth' | 'how-to' | 'product-moment' | 'offer';
+
+export interface PostIdea {
+  angle: PostAngle;
+  core: string;
+}
+
 export type VisualArchetype =
   | 'poster'
   | 'split'
@@ -184,6 +191,7 @@ export interface ContentPack {
   updatedAt: string;
   scheduledFor?: string;
   formats: FormatSelection;
+  angle?: PostAngle;
   xPost?: XPost;
   carousel?: CarouselContent;
   reels?: ReelsBlueprint;
