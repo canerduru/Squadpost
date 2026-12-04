@@ -1359,7 +1359,6 @@ export function ApprovalQueue({
                                 { id: 'bold-type' as const, label: t.carousel.xStyleBoldType },
                                 { id: 'before-after' as const, label: t.carousel.xStyleBeforeAfter },
                                 { id: 'metric-proof' as const, label: t.carousel.xStyleMetric },
-                                { id: 'ui-proof' as const, label: t.carousel.xStyleUiProof },
                               ] as const
                             ).map((st) => {
                               const active = (selectedPack.xPost?.mediaStyle ?? 'poster') === st.id;

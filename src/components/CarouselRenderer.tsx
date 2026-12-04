@@ -423,8 +423,7 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
               >
                 {currentSlide.mediaPublicUrl &&
                   activeRole !== 'cover' &&
-                  currentSlide.archetype !== 'poster' &&
-                  currentSlide.archetype !== 'ui-proof' && (
+                  currentSlide.archetype !== 'poster' && (
                     <div
                       className="mb-3.5 overflow-hidden rounded-lg border"
                       style={{ borderColor: 'color-mix(in srgb, currentColor 14%, transparent)' }}
@@ -469,20 +468,20 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
                         className="inline-block rounded-full px-2 py-0.5 font-mono text-[9px] font-bold tracking-wider text-white mb-1.5"
                         style={{ backgroundColor: visualKit.accentColor }}
                       >
-                        ✓ {brand.name.toUpperCase()}
+                        ✓ {brand.name.toLocaleUpperCase(brand.outputLanguage === 'TR' ? 'tr-TR' : 'en-US')}
                       </span>
                       <p className="text-[12px] font-medium leading-snug" style={{ color: visualKit.textColor }}>
                         {currentSlide.proofData?.afterText || currentSlide.footerNote || currentSlide.headline}
                       </p>
                     </div>
                   </div>
-                ) : currentSlide.archetype === 'metric-proof' ? (
+                ) : currentSlide.archetype === 'metric-proof' && currentSlide.proofData?.metricValue?.trim() ? (
                   <div className="space-y-2">
                     <div
                       className={`${headingFontClass} text-[52px] leading-none font-extrabold tracking-tight tabular-nums`}
                       style={{ color: visualKit.accentColor }}
                     >
-                      {currentSlide.proofData?.metricValue || String(currentSlide.slideNumber).padStart(2, '0')}
+                      {currentSlide.proofData?.metricValue}
                     </div>
                     <h3
                       className={`${headingFontClass} text-[20px] leading-[1.16] font-bold tracking-tight`}
@@ -498,45 +497,6 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
                         {currentSlide.body}
                       </p>
                     )}
-                  </div>
-                ) : currentSlide.archetype === 'ui-proof' ? (
-                  <div className="space-y-3">
-                    <div
-                      className="overflow-hidden rounded-lg border shadow-sm"
-                      style={{
-                        backgroundColor: visualKit.surfaceColor,
-                        borderColor: 'color-mix(in srgb, currentColor 14%, transparent)',
-                      }}
-                    >
-                      <div
-                        className="flex items-center justify-between px-2.5 py-1.5 border-b"
-                        style={{ borderColor: 'color-mix(in srgb, currentColor 10%, transparent)' }}
-                      >
-                        <span className="flex gap-1">
-                          <span className="h-2 w-2 rounded-full bg-[#EF4444]" />
-                          <span className="h-2 w-2 rounded-full bg-[#F59E0B]" />
-                          <span className="h-2 w-2 rounded-full bg-[#22C55E]" />
-                        </span>
-                        <span className="font-mono text-[9px] opacity-60">{handleWatermark}</span>
-                      </div>
-                      {currentSlide.mediaPublicUrl ? (
-                        <img
-                          src={currentSlide.mediaPublicUrl}
-                          alt={currentSlide.headline}
-                          className="h-[140px] w-full object-cover block"
-                        />
-                      ) : (
-                        <div className="p-3 font-mono text-[11px] leading-relaxed opacity-85">
-                          {currentSlide.body || currentSlide.headline}
-                        </div>
-                      )}
-                    </div>
-                    <h3
-                      className={`${headingFontClass} text-[19px] leading-[1.18] font-bold tracking-tight`}
-                      style={{ color: visualKit.textColor }}
-                    >
-                      {currentSlide.headline || t.carousel.untitledSlide}
-                    </h3>
                   </div>
                 ) : activeRole === 'cover' || currentSlide.archetype === 'poster' ? (
                   <div>
@@ -838,7 +798,6 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
                       { id: undefined, label: t.carousel.slideArchetypeDefault },
                       { id: 'before-after' as VisualArchetype, label: t.carousel.xStyleBeforeAfter },
                       { id: 'metric-proof' as VisualArchetype, label: t.carousel.xStyleMetric },
-                      { id: 'ui-proof' as VisualArchetype, label: t.carousel.xStyleUiProof },
                       { id: 'poster' as VisualArchetype, label: t.carousel.xStylePoster },
                     ] as const
                   ).map((arch) => {

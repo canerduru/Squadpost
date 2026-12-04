@@ -458,7 +458,10 @@ export function buildSlidePlaywrightHtml(params: {
       proof?.beforeLabel?.trim() || (brand.outputLanguage === 'TR' ? 'ESKİDEN' : 'BEFORE'),
     );
     const afterLabel = escapeHtml(
-      proof?.afterLabel?.trim() || (brand.outputLanguage === 'TR' ? `${brand.name.toUpperCase()} İLE` : `WITH ${brand.name.toUpperCase()}`),
+      proof?.afterLabel?.trim() ||
+        (brand.outputLanguage === 'TR'
+          ? `${brand.name.toLocaleUpperCase('tr-TR')} İLE`
+          : `WITH ${brand.name.toLocaleUpperCase('en-US')}`),
     );
     const beforeText = escapeHtml(proof?.beforeText?.trim() || slide.body || '');
     const afterText = escapeHtml(proof?.afterText?.trim() || slide.footerNote || slide.headline);
@@ -477,8 +480,8 @@ export function buildSlidePlaywrightHtml(params: {
         </div>
       </div>
     `;
-  } else if (slideArchetype === 'metric-proof') {
-    const metricValue = escapeHtml(proof?.metricValue?.trim() || slideNum);
+  } else if (slideArchetype === 'metric-proof' && proof?.metricValue?.trim()) {
+    const metricValue = escapeHtml((proof?.metricValue ?? '').trim());
     const metricLabel = escapeHtml(proof?.metricLabel?.trim() || slide.headline);
     const metricDelta = proof?.metricDelta?.trim() ? escapeHtml(proof.metricDelta.trim()) : '';
     centerMarkup = `
@@ -487,25 +490,6 @@ export function buildSlidePlaywrightHtml(params: {
         <div class="metric-hero">${metricValue}</div>
         <h1 class="metric-label">${metricLabel}</h1>
         ${body ? `<p class="body-copy">${body}</p>` : ''}
-      </div>
-    `;
-  } else if (slideArchetype === 'ui-proof') {
-    const domain = escapeHtml(extractBrandDomain(brand, { mainPost: '', thread: [], bioOrReplyNote: '' }));
-    centerMarkup = `
-      <div class="body-stage">
-        <div class="ui-window">
-          <div class="ui-chrome">
-            <span class="ui-dots"><i></i><i></i><i></i></span>
-            <span class="ui-url">${domain}</span>
-          </div>
-          ${
-            slideImageDataUri
-              ? `<div class="ui-shot"><img src="${slideImageDataUri}" alt="" /></div>`
-              : `<div class="ui-text-frame"><p>${body || headline}</p></div>`
-          }
-        </div>
-        <h1 class="body-headline" style="margin-top:36px;font-size:54px;">${headline}</h1>
-        ${slideImageDataUri && body ? `<p class="body-copy" style="margin-top:18px;font-size:32px;">${body}</p>` : ''}
       </div>
     `;
   } else if (role === 'cover') {
@@ -695,43 +679,6 @@ export function buildSlidePlaywrightHtml(params: {
       line-height: 1.14;
       font-weight: 700;
       letter-spacing: -0.02em;
-    }
-    .ui-window {
-      border-radius: 24px;
-      overflow: hidden;
-      border: 2px solid color-mix(in srgb, currentColor 14%, transparent);
-      background: ${safeSurface};
-      box-shadow: 0 22px 54px rgba(0,0,0,0.14);
-    }
-    .ui-chrome {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 18px 24px;
-      border-bottom: 1.5px solid color-mix(in srgb, currentColor 10%, transparent);
-      background: color-mix(in srgb, ${safeSurface} 92%, ${safeText} 8%);
-    }
-    .ui-dots { display: flex; gap: 10px; }
-    .ui-dots i {
-      width: 14px; height: 14px; border-radius: 50%; display: block;
-      background: color-mix(in srgb, currentColor 24%, transparent);
-    }
-    .ui-url {
-      font-family: 'JetBrains Mono', ui-monospace, monospace;
-      font-size: 20px;
-      opacity: 0.65;
-    }
-    .ui-shot img {
-      width: 100%;
-      height: 460px;
-      object-fit: cover;
-      display: block;
-    }
-    .ui-text-frame {
-      padding: 48px;
-      font-family: 'JetBrains Mono', ui-monospace, monospace;
-      font-size: 32px;
-      line-height: 1.5;
     }
     .cover-fullbleed {
       margin-top: auto !important;
@@ -1378,133 +1325,6 @@ export function buildXCardPlaywrightHtml(params: {
       <span style="opacity:0.72;">${ctaShort}</span>
       <span class="domain-pill">${domain} &#8599;</span>
     </footer>` : ''}
-  </main>
-</body>
-</html>`;
-  }
-
-  // STYLE 6: REAL PRODUCT UI / TERMINAL PROOF CARD
-  if (style === 'ui-proof') {
-    return `<!doctype html>
-<html lang="${brand.outputLanguage === 'TR' ? 'tr' : 'en'}">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=${width}, initial-scale=1.0" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  ${fontsLink}
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body {
-      width: ${width}px; height: ${height}px; overflow: hidden;
-      font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-      -webkit-font-smoothing: antialiased;
-      background: #0A0D12; color: #F1F5F9;
-    }
-    .canvas {
-      width: ${width}px; height: ${height}px;
-      padding: ${isWide ? '52px 68px' : '60px'};
-      display: flex; flex-direction: column; justify-content: space-between;
-      background:
-        radial-gradient(rgba(255,255,255,0.07) 1.5px, transparent 1.5px),
-        radial-gradient(circle at 80% 20%, ${safeAccent}28 0%, transparent 50%),
-        #0A0D12;
-      background-size: 28px 28px, 100% 100%, 100% 100%;
-    }
-    .top { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
-    .logo-chip {
-      display: inline-flex; align-items: center; padding: 8px 16px; border-radius: 12px;
-      background: rgba(255,255,255,0.94);
-    }
-    .logo-img { height: 36px; max-width: 170px; width: auto; object-fit: contain; display: block; }
-    .eyebrow {
-      font-family: 'JetBrains Mono', monospace; font-size: 19px; font-weight: 700;
-      letter-spacing: 0.1em; color: ${posterAccent};
-    }
-    .body {
-      flex: 1; display: flex;
-      flex-direction: ${isWide ? 'row' : 'column'};
-      gap: ${isWide ? '48px' : '32px'}; align-items: center;
-      margin: 24px 0;
-    }
-    .copy { flex: ${isWide ? '0 0 42%' : '0 0 auto'}; }
-    .headline {
-      font-family: ${headingFontCss};
-      font-size: ${isWide ? '54px' : '48px'};
-      line-height: 1.1; font-weight: 800; letter-spacing: -0.03em;
-    }
-    .sub {
-      margin-top: 20px; font-size: 26px; line-height: 1.5; color: #CBD5E1;
-    }
-    .win {
-      flex: 1; width: 100%; height: ${isWide ? '100%' : '460px'};
-      border-radius: 22px; overflow: hidden;
-      border: 1.5px solid rgba(255,255,255,0.14);
-      background: #121722;
-      box-shadow: 0 28px 70px rgba(0,0,0,0.55);
-      display: flex; flex-direction: column;
-    }
-    .win-bar {
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 16px 22px; background: #181F2E;
-      border-bottom: 1px solid rgba(255,255,255,0.1);
-    }
-    .dots { display: flex; gap: 9px; }
-    .dots i { width: 13px; height: 13px; border-radius: 50%; display: block; }
-    .win-url {
-      font-family: 'JetBrains Mono', monospace; font-size: 18px; color: #94A3B8;
-    }
-    .win-body {
-      flex: 1; overflow: hidden; display: flex; align-items: center; justify-content: center;
-      background: #0F141F;
-    }
-    .win-body img { width: 100%; height: 100%; object-fit: cover; display: block; }
-    .win-fallback {
-      padding: 36px; font-family: 'JetBrains Mono', monospace; font-size: 24px;
-      line-height: 1.65; color: #E2E8F0; width: 100%;
-    }
-    .bottom {
-      display: flex; align-items: center; justify-content: space-between;
-      font-family: 'JetBrains Mono', monospace; font-size: 21px; color: #94A3B8;
-      border-top: 1px solid rgba(255,255,255,0.1); padding-top: 20px;
-    }
-    .domain { color: ${posterAccent}; font-weight: 700; }
-  </style>
-</head>
-<body>
-  <main class="canvas">
-    <header class="top">
-      ${logoDataUri ? `<div class="logo-chip"><img class="logo-img" src="${logoDataUri}" alt="${brandName}" /></div>` : `<span style="font-weight:800;font-size:26px;">${brandName}</span>`}
-      <span class="eyebrow">${eyebrow}</span>
-    </header>
-    <section class="body">
-      <div class="copy">
-        <h1 class="headline">${leadEsc}${accentEsc ? ` <span style="color:${posterAccent};">${accentEsc}</span>` : ''}</h1>
-        ${subcopyEsc ? `<p class="sub">${subcopyEsc}</p>` : ''}
-      </div>
-      <div class="win">
-        <div class="win-bar">
-          <span class="dots">
-            <i style="background:#EF4444;"></i>
-            <i style="background:#F59E0B;"></i>
-            <i style="background:#22C55E;"></i>
-          </span>
-          <span class="win-url">${domain}</span>
-          <span style="width:48px;"></span>
-        </div>
-        <div class="win-body">
-          ${
-            visualImageDataUri
-              ? `<img src="${visualImageDataUri}" alt="" />`
-              : `<div class="win-fallback"><div style="color:${posterAccent};margin-bottom:12px;">$ ${domain}</div><div>${subcopyEsc || leadEsc}</div></div>`
-          }
-        </div>
-      </div>
-    </section>
-    <footer class="bottom">
-      <span>${ctaShort}</span>
-      <span class="domain">${domain} &#8599;</span>
-    </footer>
   </main>
 </body>
 </html>`;

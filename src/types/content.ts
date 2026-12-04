@@ -92,8 +92,7 @@ export type VisualArchetype =
   | 'split'
   | 'bold-type'
   | 'before-after'
-  | 'metric-proof'
-  | 'ui-proof';
+  | 'metric-proof';
 
 export type XCardStyle = VisualArchetype;
 

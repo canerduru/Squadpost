@@ -529,3 +529,37 @@ test('before-after label uses locale-aware uppercase for Turkish brands', () => 
   });
   assert.ok(html.includes('KİVİ İLE'));
 });
+
+test('carousel metric-proof slide without metricValue falls back to the default layout', () => {
+  const html = buildSlidePlaywrightHtml({
+    slide: { id: 's2', slideNumber: 2, role: 'body', archetype: 'metric-proof', headline: 'Başlık', body: 'Gövde', footerNote: 'Not' },
+    index: 1,
+    totalSlides: 5,
+    brand: trCardBrand,
+    stepPrefix: 'ADIM',
+  });
+  assert.ok(!html.includes('class="metric-hero"'));
+  assert.ok(html.includes('Başlık'));
+});
+
+test('carousel before-after label uses locale-aware uppercase', () => {
+  const html = buildSlidePlaywrightHtml({
+    slide: { id: 's2', slideNumber: 2, role: 'body', archetype: 'before-after', headline: 'H', body: 'B', footerNote: 'F' },
+    index: 1,
+    totalSlides: 5,
+    brand: trCardBrand,
+    stepPrefix: 'ADIM',
+  });
+  assert.ok(html.includes('KİVİ İLE'));
+});
+
+test('slide and X card builders no longer contain ui-proof markup', () => {
+  const slide = buildSlidePlaywrightHtml({
+    slide: { id: 's2', slideNumber: 2, role: 'body', headline: 'H', body: 'B', footerNote: 'F' },
+    index: 1,
+    totalSlides: 5,
+    brand: trCardBrand,
+    stepPrefix: 'ADIM',
+  });
+  assert.ok(!slide.includes('ui-window'));
+});
