@@ -12,6 +12,8 @@ import {
   removeReelsScene,
   reorderReelsScenes,
   reorderSlides,
+  resolveCarouselShowLogo,
+  resolveReelsShowLogo,
   resolveSlideRole,
   safeColorInputValue,
   validateAndParseBrandJson,
@@ -377,4 +379,70 @@ test('getWeeklyBrandCoverage counts draft, approved, and scheduled packs per bra
   assert.equal(coverage[0].totalActiveCount, 2);
   assert.equal(coverage[1].approvedCount, 1);
   assert.equal(coverage[1].totalActiveCount, 1);
+});
+
+test('logo placement defaults to carousel-only when uploaded, respects per-pack overrides, and never shows without upload', () => {
+  const noLogoBrand = {
+    id: 'b0',
+    name: 'No Logo',
+    outputLanguage: 'EN',
+    visualKit: {
+      bgColor: '#FAFAFA',
+      surfaceColor: '#FFFFFF',
+      textColor: '#111111',
+      accentColor: '#2563EB',
+      fontStyle: 'modern-sans',
+      carouselTemplate: 'minimal-quote',
+    },
+    socialAccounts: { xHandle: '', instagramHandle: '', zernioXAccountId: '', zernioIgAccountId: '' },
+  } as BrandProfile;
+
+  // Without an uploaded logo, even showLogo=true must remain false
+  assert.equal(resolveCarouselShowLogo({ showLogo: true }, noLogoBrand), false);
+  assert.equal(resolveReelsShowLogo({ showLogo: true }, noLogoBrand), false);
+
+  const brandWithLogo: BrandProfile = {
+    ...noLogoBrand,
+    visualKit: {
+      ...noLogoBrand.visualKit,
+      logoPath: 'renders/uploads/logo.svg',
+      logoPublicUrl: '/renders/uploads/logo.svg',
+    },
+  };
+
+  // Defaults: Carousel ON, Reels OFF
+  assert.equal(resolveCarouselShowLogo({}, brandWithLogo), true);
+  assert.equal(resolveReelsShowLogo({}, brandWithLogo), false);
+
+  // Per-pack overrides
+  assert.equal(resolveCarouselShowLogo({ showLogo: false }, brandWithLogo), false);
+  assert.equal(resolveReelsShowLogo({ showLogo: true }, brandWithLogo), true);
+
+  // Playwright HTML embeds uploaded logo ONLY when logoDataUri is passed
+  const slide: CarouselSlide = {
+    id: 's1',
+    slideNumber: 1,
+    role: 'cover',
+    headline: 'Title',
+    body: 'Body',
+    footerNote: 'Footer',
+  };
+  const htmlWithoutLogo = buildSlidePlaywrightHtml({
+    slide,
+    index: 0,
+    totalSlides: 3,
+    brand: brandWithLogo,
+    stepPrefix: 'STEP',
+  });
+  assert.equal(htmlWithoutLogo.includes('class="header-logo"'), false);
+
+  const htmlWithLogo = buildSlidePlaywrightHtml({
+    slide,
+    index: 0,
+    totalSlides: 3,
+    brand: brandWithLogo,
+    stepPrefix: 'STEP',
+    logoDataUri: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+  });
+  assert.equal(htmlWithLogo.includes('class="header-logo"'), true);
 });

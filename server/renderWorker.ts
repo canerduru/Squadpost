@@ -13,7 +13,12 @@ import {
   type RenderCapabilities,
 } from '../src/services/renderAdapter.ts';
 import { calculateReelsTiming } from '../src/utils/contentGuardrails.ts';
-import { buildSlidePlaywrightHtml, safeColorInputValue } from '../src/utils/studioHelpers.ts';
+import {
+  buildSlidePlaywrightHtml,
+  resolveCarouselShowLogo,
+  resolveReelsShowLogo,
+  safeColorInputValue,
+} from '../src/utils/studioHelpers.ts';
 
 const execFileAsync = promisify(execFile);
 const require = createRequire(import.meta.url);
@@ -88,6 +93,29 @@ function toPosixPublicUrl(relativePath: string): string {
   return `/${normalized}`;
 }
 
+function loadLocalImageAsDataUri(rootDir: string, relativePath?: string): string | undefined {
+  if (!relativePath || typeof relativePath !== 'string') return undefined;
+  const absPath = path.resolve(rootDir, relativePath);
+  const resolvedRenders = path.resolve(rootDir, 'renders');
+  if (!absPath.startsWith(`${resolvedRenders}${path.sep}`) || !fs.existsSync(absPath)) {
+    return undefined;
+  }
+  const ext = path.extname(absPath).toLowerCase();
+  const mime =
+    ext === '.svg'
+      ? 'image/svg+xml'
+      : ext === '.png'
+        ? 'image/png'
+        : ext === '.webp'
+          ? 'image/webp'
+          : ext === '.jpg' || ext === '.jpeg'
+            ? 'image/jpeg'
+            : null;
+  if (!mime) return undefined;
+  const b64 = fs.readFileSync(absPath).toString('base64');
+  return `data:${mime};base64,${b64}`;
+}
+
 export function buildReelSceneHtml(params: {
   scene: ReelsScene;
   sceneIndex: number;
@@ -97,6 +125,7 @@ export function buildReelSceneHtml(params: {
   elapsedLabel: string;
   screenImageDataUri?: string;
   transparentOverlay?: boolean;
+  logoDataUri?: string;
 }): string {
   const {
     scene,
@@ -107,6 +136,7 @@ export function buildReelSceneHtml(params: {
     elapsedLabel,
     screenImageDataUri,
     transparentOverlay = false,
+    logoDataUri,
   } = params;
   const safeAccent = safeColorInputValue(brand.visualKit.accentColor || brand.accentColor, '#111111');
   const headingFontCss =
@@ -223,10 +253,24 @@ export function buildReelSceneHtml(params: {
     }
     .footer-meta {
       display: flex;
+      align-items: center;
       justify-content: space-between;
       font-family: 'JetBrains Mono', ui-monospace, monospace;
       font-size: 26px;
-      color: rgba(255,255,255,0.58);
+      color: rgba(255,255,255,0.68);
+    }
+    .footer-brand {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+    .footer-logo {
+      height: 44px;
+      max-width: 150px;
+      width: auto;
+      object-fit: contain;
+      border-radius: 8px;
+      display: block;
     }
   </style>
 </head>
@@ -252,7 +296,10 @@ export function buildReelSceneHtml(params: {
     <div class="bottom-strip">
       <p class="voiceover">“${voiceover}”</p>
       <div class="footer-meta">
-        <span>${brandName}</span>
+        <span class="footer-brand">
+          ${logoDataUri ? `<img class="footer-logo" src="${logoDataUri}" alt="" />` : ''}
+          <span>${brandName}</span>
+        </span>
         <span>${String(sceneIndex + 1).padStart(2, '0')} / ${String(totalScenes).padStart(2, '0')}</span>
       </div>
     </div>
@@ -382,6 +429,9 @@ export async function renderCarouselToJpegs(
   fs.mkdirSync(absOutputDir, { recursive: true });
 
   const stepPrefix = brand.outputLanguage === 'TR' ? 'ADIM' : 'STEP';
+  const logoDataUri = resolveCarouselShowLogo(pack.carousel, brand)
+    ? loadLocalImageAsDataUri(rootDir, brand.visualKit.logoPath)
+    : undefined;
 
   return withSharedBrowser(async (browser) => {
     const page = await browser.newPage({
@@ -401,6 +451,7 @@ export async function renderCarouselToJpegs(
           totalSlides: job.slides.length,
           brand,
           stepPrefix,
+          logoDataUri,
         });
 
         await page.setContent(html, { waitUntil: 'domcontentloaded' });
@@ -708,6 +759,9 @@ export async function renderReelsToMp4(
 
   // 2. Render each 1080x1920 scene card/overlay via shared Playwright browser
   const segmentFiles: string[] = [];
+  const logoDataUri = resolveReelsShowLogo(pack.reels, brand)
+    ? loadLocalImageAsDataUri(rootDir, brand.visualKit.logoPath)
+    : undefined;
 
   await withSharedBrowser(async (browser) => {
     const page = await browser.newPage({
@@ -754,6 +808,7 @@ export async function renderReelsToMp4(
             captionPosition: job.captionPosition,
             elapsedLabel,
             transparentOverlay: true,
+            logoDataUri,
           });
           await page.setContent(overlayHtml, { waitUntil: 'domcontentloaded' });
           await waitForPageFonts(page);
@@ -802,6 +857,7 @@ export async function renderReelsToMp4(
             captionPosition: job.captionPosition,
             elapsedLabel,
             screenImageDataUri,
+            logoDataUri,
           });
 
           await page.setContent(html, { waitUntil: 'domcontentloaded' });

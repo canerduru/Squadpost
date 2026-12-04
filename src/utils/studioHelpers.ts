@@ -1,6 +1,8 @@
 import { DEFAULT_FORBIDDEN_WORDS } from '../data/seedData';
 import type {
+  BrandLogoPlacement,
   BrandProfile,
+  CarouselContent,
   CarouselSlide,
   CarouselTemplate,
   ContentPack,
@@ -8,9 +10,38 @@ import type {
   GuardrailReport,
   OutputLanguage,
   PackCostEstimate,
+  ReelsBlueprint,
   ReelsScene,
   XPost,
 } from '../types/content';
+
+export const DEFAULT_LOGO_PLACEMENT: BrandLogoPlacement = {
+  carousel: true,
+  reels: false,
+  xCard: false,
+};
+
+export function hasBrandLogo(brand: Pick<BrandProfile, 'visualKit'>): boolean {
+  return Boolean(brand.visualKit.logoPath || brand.visualKit.logoPublicUrl);
+}
+
+export function resolveCarouselShowLogo(
+  carousel: Pick<CarouselContent, 'showLogo'> | undefined,
+  brand: Pick<BrandProfile, 'visualKit'>,
+): boolean {
+  if (!hasBrandLogo(brand)) return false;
+  if (typeof carousel?.showLogo === 'boolean') return carousel.showLogo;
+  return brand.visualKit.logoPlacement?.carousel ?? DEFAULT_LOGO_PLACEMENT.carousel;
+}
+
+export function resolveReelsShowLogo(
+  reels: Pick<ReelsBlueprint, 'showLogo'> | undefined,
+  brand: Pick<BrandProfile, 'visualKit'>,
+): boolean {
+  if (!hasBrandLogo(brand)) return false;
+  if (typeof reels?.showLogo === 'boolean') return reels.showLogo;
+  return brand.visualKit.logoPlacement?.reels ?? DEFAULT_LOGO_PLACEMENT.reels;
+}
 
 const HEX6_PATTERN = /^#[0-9a-fA-F]{6}$/;
 
@@ -247,6 +278,21 @@ export function validateAndParseBrandJson(
           : accentColor,
       fontStyle,
       carouselTemplate,
+      ...(typeof rawKit.logoPath === 'string' && rawKit.logoPath.trim()
+        ? { logoPath: rawKit.logoPath.trim() }
+        : {}),
+      ...(typeof rawKit.logoPublicUrl === 'string' && rawKit.logoPublicUrl.trim()
+        ? { logoPublicUrl: rawKit.logoPublicUrl.trim() }
+        : {}),
+      ...(isRecord(rawKit.logoPlacement)
+        ? {
+            logoPlacement: {
+              carousel: Boolean(rawKit.logoPlacement.carousel),
+              reels: Boolean(rawKit.logoPlacement.reels),
+              xCard: Boolean(rawKit.logoPlacement.xCard),
+            },
+          }
+        : {}),
     },
     socialAccounts: {
       xHandle: typeof rawSocial.xHandle === 'string' ? rawSocial.xHandle : '',
@@ -291,8 +337,9 @@ export function buildSlidePlaywrightHtml(params: {
   totalSlides: number;
   brand: BrandProfile;
   stepPrefix: string;
+  logoDataUri?: string;
 }): string {
-  const { slide, index, totalSlides, brand, stepPrefix } = params;
+  const { slide, index, totalSlides, brand, stepPrefix, logoDataUri } = params;
   const { visualKit } = brand;
   const role = resolveSlideRole(slide, index, totalSlides);
   const handleWatermark = brand.socialAccounts.instagramHandle
@@ -331,6 +378,7 @@ export function buildSlidePlaywrightHtml(params: {
     centerMarkup = `
       <div class="cta-stage">
         <div class="cta-card">
+          ${logoDataUri ? `<img class="cta-logo" src="${logoDataUri}" alt="" />` : ''}
           <div class="cta-handle">${watermark}</div>
           <h1 class="cta-headline">${headline}</h1>
           ${body ? `<p class="cta-body">${body}</p>` : ''}
@@ -428,8 +476,30 @@ export function buildSlidePlaywrightHtml(params: {
       justify-content: space-between;
       font-family: 'JetBrains Mono', ui-monospace, monospace;
       font-size: 28px;
-      opacity: 0.7;
+      opacity: 0.78;
       font-variant-numeric: tabular-nums;
+    }
+    .header-brand {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      min-width: 0;
+    }
+    .header-logo {
+      height: 44px;
+      max-width: 160px;
+      width: auto;
+      object-fit: contain;
+      border-radius: 8px;
+      display: block;
+    }
+    .cta-logo {
+      height: 64px;
+      max-width: 220px;
+      width: auto;
+      object-fit: contain;
+      margin-bottom: 24px;
+      display: block;
     }
     .cover-stage, .body-stage, .cta-stage {
       margin: auto 0;
@@ -550,7 +620,10 @@ export function buildSlidePlaywrightHtml(params: {
   <main class="canvas">
     ${visualKit.carouselTemplate === 'data-card' && role === 'body' ? '<div class="top-rule"></div>' : ''}
     <header class="slide-header">
-      <span>${brandName}</span>
+      <span class="header-brand">
+        ${logoDataUri ? `<img class="header-logo" src="${logoDataUri}" alt="" />` : ''}
+        <span>${brandName}</span>
+      </span>
       <span>${slideNum} / ${totalNum}</span>
     </header>
     ${centerMarkup}
@@ -644,7 +717,12 @@ export function duplicateBrandProfile(
     name: `${brand.name}${copySuffix}`,
     forbiddenWords: [...brand.forbiddenWords],
     examplePosts: [...brand.examplePosts],
-    visualKit: { ...brand.visualKit },
+    visualKit: {
+      ...brand.visualKit,
+      ...(brand.visualKit.logoPlacement
+        ? { logoPlacement: { ...brand.visualKit.logoPlacement } }
+        : {}),
+    },
     socialAccounts: {
       xHandle: '',
       instagramHandle: '',

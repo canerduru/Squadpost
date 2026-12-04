@@ -585,9 +585,9 @@ async function startServer() {
         return;
       }
       const ext = path.extname(fileName).toLowerCase();
-      const allowedExts = new Set(['.png', '.jpg', '.jpeg', '.webp', '.mp4', '.mov', '.webm']);
+      const allowedExts = new Set(['.png', '.jpg', '.jpeg', '.webp', '.svg', '.mp4', '.mov', '.webm']);
       if (!allowedExts.has(ext)) {
-        res.status(400).json({ error: 'Unsupported media type. Use PNG, JPG, WEBP, MP4, MOV, or WEBM.' });
+        res.status(400).json({ error: 'Unsupported media type. Use PNG, JPG, WEBP, SVG, MP4, MOV, or WEBM.' });
         return;
       }
       const safeBase = path

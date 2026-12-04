@@ -27,7 +27,9 @@ import type {
 import { slugifyFilename } from '../utils/contentGuardrails';
 import {
   buildSlidePlaywrightHtml,
+  hasBrandLogo,
   reorderSlides,
+  resolveCarouselShowLogo,
   resolveSlideRole,
 } from '../utils/studioHelpers';
 
@@ -179,6 +181,8 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
   const activeRole: CarouselSlideRole = currentSlide
     ? resolveSlideRole(currentSlide, activeIndex, totalSlides)
     : 'body';
+  const brandHasLogo = hasBrandLogo(brand);
+  const showLogo = resolveCarouselShowLogo(carousel, brand);
 
   return (
     <div className="space-y-6">
@@ -194,6 +198,26 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {brandHasLogo && (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={showLogo}
+              data-testid="carousel-logo-toggle"
+              onClick={() => onChange({ ...carousel, showLogo: !showLogo })}
+              className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                showLogo
+                  ? 'border-[#111111] bg-[#FAFAFA] text-[#111111]'
+                  : 'border-[#EAEAEA] bg-white text-[#666666] hover:border-[#111111]'
+              }`}
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${showLogo ? 'bg-[#22C55E]' : 'bg-[#64748B]'}`}
+              />
+              <span>{showLogo ? t.carousel.logoToggleOn : t.carousel.logoToggleOff}</span>
+            </button>
+          )}
+
           {pack && (
             <button
               type="button"
@@ -308,9 +332,18 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
               )}
 
               {/* Top slide chrome */}
-              <div className="flex items-center justify-between text-[11px] font-mono tabular-nums opacity-70">
-                <span className="truncate">{brand.name}</span>
-                <span>
+              <div className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums opacity-80">
+                <span className="flex items-center gap-2 min-w-0">
+                  {showLogo && visualKit.logoPublicUrl && (
+                    <img
+                      src={visualKit.logoPublicUrl}
+                      alt={brand.name}
+                      className="h-5 max-w-[68px] w-auto object-contain rounded-[3px] shrink-0"
+                    />
+                  )}
+                  <span className="truncate">{brand.name}</span>
+                </span>
+                <span className="shrink-0">
                   {String(currentSlide.slideNumber).padStart(2, '0')} /{' '}
                   {String(totalSlides).padStart(2, '0')}
                 </span>
@@ -347,6 +380,13 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
                       borderColor: 'color-mix(in srgb, currentColor 12%, transparent)',
                     }}
                   >
+                    {showLogo && visualKit.logoPublicUrl && (
+                      <img
+                        src={visualKit.logoPublicUrl}
+                        alt={brand.name}
+                        className="h-7 max-w-[100px] w-auto object-contain mb-2.5"
+                      />
+                    )}
                     <span
                       className="font-mono text-[11px] font-medium mb-2.5"
                       style={{ color: visualKit.accentColor }}

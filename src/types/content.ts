@@ -36,6 +36,12 @@ export type ReelsSceneType =
   | 'kinetic_typography'
   | 'data_highlight';
 
+export interface BrandLogoPlacement {
+  carousel: boolean;
+  reels: boolean;
+  xCard: boolean;
+}
+
 export interface BrandVisualKit {
   bgColor: string;
   surfaceColor: string;
@@ -43,6 +49,9 @@ export interface BrandVisualKit {
   accentColor: string;
   fontStyle: FontStyle;
   carouselTemplate: CarouselTemplate;
+  logoPath?: string;
+  logoPublicUrl?: string;
+  logoPlacement?: BrandLogoPlacement;
 }
 
 export interface BrandSocialAccounts {
@@ -91,6 +100,7 @@ export interface CarouselSlide {
 export interface CarouselContent {
   slides: CarouselSlide[];
   caption: string;
+  showLogo?: boolean;
 }
 
 export interface ReelsScene {
@@ -115,6 +125,7 @@ export interface ReelsBlueprint {
   aspectRatio: '9:16';
   targetDurationSec: number;
   captionPosition?: 'bottom' | 'center';
+  showLogo?: boolean;
 }
 
 export interface FormatSelection {

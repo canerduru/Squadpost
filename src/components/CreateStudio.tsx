@@ -13,6 +13,7 @@ import { useLanguage } from '../i18n/LanguageContext';
 import { fileToAudioPayload, generateContentPack } from '../services/geminiService';
 import type { AudioInputPayload } from '../services/geminiService';
 import type { BrandProfile, ContentPack, FormatSelection } from '../types/content';
+import { DEFAULT_LOGO_PLACEMENT, hasBrandLogo } from '../utils/studioHelpers';
 
 interface CreateStudioProps {
   brands: BrandProfile[];
@@ -60,6 +61,11 @@ export function CreateStudio({
     reels: activeBrand?.defaultFormats?.reels ?? true,
   }));
 
+  const [logoChoices, setLogoChoices] = useState<{ carousel: boolean; reels: boolean }>(() => ({
+    carousel: activeBrand?.visualKit.logoPlacement?.carousel ?? DEFAULT_LOGO_PLACEMENT.carousel,
+    reels: activeBrand?.visualKit.logoPlacement?.reels ?? DEFAULT_LOGO_PLACEMENT.reels,
+  }));
+
   useEffect(() => {
     if (!activeBrand) return;
     setFormats({
@@ -67,11 +73,17 @@ export function CreateStudio({
       carousel: activeBrand.defaultFormats?.carousel ?? true,
       reels: activeBrand.defaultFormats?.reels ?? true,
     });
+    setLogoChoices({
+      carousel: activeBrand.visualKit.logoPlacement?.carousel ?? DEFAULT_LOGO_PLACEMENT.carousel,
+      reels: activeBrand.visualKit.logoPlacement?.reels ?? DEFAULT_LOGO_PLACEMENT.reels,
+    });
   }, [
     activeBrand?.id,
     activeBrand?.defaultFormats?.xPost,
     activeBrand?.defaultFormats?.carousel,
     activeBrand?.defaultFormats?.reels,
+    activeBrand?.visualKit.logoPlacement?.carousel,
+    activeBrand?.visualKit.logoPlacement?.reels,
   ]);
 
   // Generation state
@@ -273,8 +285,18 @@ export function CreateStudio({
         updatedAt: now,
         formats: { ...formats },
         xPost: result.xPost,
-        carousel: result.carousel,
-        reels: result.reels,
+        carousel: result.carousel
+          ? {
+              ...result.carousel,
+              ...(hasBrandLogo(activeBrand) ? { showLogo: logoChoices.carousel } : {}),
+            }
+          : undefined,
+        reels: result.reels
+          ? {
+              ...result.reels,
+              ...(hasBrandLogo(activeBrand) ? { showLogo: logoChoices.reels } : {}),
+            }
+          : undefined,
       };
 
       onPackGenerated(newPack);
@@ -362,6 +384,80 @@ export function CreateStudio({
               );
             })}
           </div>
+
+          {hasBrandLogo(activeBrand) && (formats.carousel || formats.reels) && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-4 py-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                {activeBrand.visualKit.logoPublicUrl && (
+                  <img
+                    src={activeBrand.visualKit.logoPublicUrl}
+                    alt={activeBrand.name}
+                    className="h-6 max-w-[64px] w-auto object-contain rounded bg-white p-0.5 border border-[#EAEAEA] shrink-0"
+                  />
+                )}
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-[#111111]">
+                    {t.create.logoQuestionTitle}
+                  </div>
+                  <div className="text-[11px] text-[#666666]">{t.create.logoQuestionHint}</div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {formats.carousel && (
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={logoChoices.carousel}
+                    onClick={() =>
+                      setLogoChoices((prev) => ({ ...prev, carousel: !prev.carousel }))
+                    }
+                    className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                      logoChoices.carousel
+                        ? 'border-[#111111] bg-white text-[#111111]'
+                        : 'border-[#EAEAEA] bg-transparent text-[#666666] hover:border-[#CCCCCC]'
+                    }`}
+                  >
+                    <span
+                      className={`flex h-3.5 w-3.5 items-center justify-center rounded border ${
+                        logoChoices.carousel
+                          ? 'border-[#111111] bg-[#111111] text-white'
+                          : 'border-[#CCCCCC]'
+                      }`}
+                    >
+                      {logoChoices.carousel && <Check className="h-2.5 w-2.5" />}
+                    </span>
+                    <span>{t.create.logoInCarousel}</span>
+                  </button>
+                )}
+
+                {formats.reels && (
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={logoChoices.reels}
+                    onClick={() => setLogoChoices((prev) => ({ ...prev, reels: !prev.reels }))}
+                    className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                      logoChoices.reels
+                        ? 'border-[#111111] bg-white text-[#111111]'
+                        : 'border-[#EAEAEA] bg-transparent text-[#666666] hover:border-[#CCCCCC]'
+                    }`}
+                  >
+                    <span
+                      className={`flex h-3.5 w-3.5 items-center justify-center rounded border ${
+                        logoChoices.reels
+                          ? 'border-[#111111] bg-[#111111] text-white'
+                          : 'border-[#CCCCCC]'
+                      }`}
+                    >
+                      {logoChoices.reels && <Check className="h-2.5 w-2.5" />}
+                    </span>
+                    <span>{t.create.logoInReels}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </section>
 
         {/* STEP 2: Raw Input (Text / Multimodal Voice Note) */}
@@ -649,6 +745,80 @@ export function CreateStudio({
               );
             })}
           </div>
+
+          {hasBrandLogo(activeBrand) && (formats.carousel || formats.reels) && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-4 py-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                {activeBrand.visualKit.logoPublicUrl && (
+                  <img
+                    src={activeBrand.visualKit.logoPublicUrl}
+                    alt={activeBrand.name}
+                    className="h-6 max-w-[64px] w-auto object-contain rounded bg-white p-0.5 border border-[#EAEAEA] shrink-0"
+                  />
+                )}
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-[#111111]">
+                    {t.create.logoQuestionTitle}
+                  </div>
+                  <div className="text-[11px] text-[#666666]">{t.create.logoQuestionHint}</div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {formats.carousel && (
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={logoChoices.carousel}
+                    onClick={() =>
+                      setLogoChoices((prev) => ({ ...prev, carousel: !prev.carousel }))
+                    }
+                    className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                      logoChoices.carousel
+                        ? 'border-[#111111] bg-white text-[#111111]'
+                        : 'border-[#EAEAEA] bg-transparent text-[#666666] hover:border-[#CCCCCC]'
+                    }`}
+                  >
+                    <span
+                      className={`flex h-3.5 w-3.5 items-center justify-center rounded border ${
+                        logoChoices.carousel
+                          ? 'border-[#111111] bg-[#111111] text-white'
+                          : 'border-[#CCCCCC]'
+                      }`}
+                    >
+                      {logoChoices.carousel && <Check className="h-2.5 w-2.5" />}
+                    </span>
+                    <span>{t.create.logoInCarousel}</span>
+                  </button>
+                )}
+
+                {formats.reels && (
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={logoChoices.reels}
+                    onClick={() => setLogoChoices((prev) => ({ ...prev, reels: !prev.reels }))}
+                    className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                      logoChoices.reels
+                        ? 'border-[#111111] bg-white text-[#111111]'
+                        : 'border-[#EAEAEA] bg-transparent text-[#666666] hover:border-[#CCCCCC]'
+                    }`}
+                  >
+                    <span
+                      className={`flex h-3.5 w-3.5 items-center justify-center rounded border ${
+                        logoChoices.reels
+                          ? 'border-[#111111] bg-[#111111] text-white'
+                          : 'border-[#CCCCCC]'
+                      }`}
+                    >
+                      {logoChoices.reels && <Check className="h-2.5 w-2.5" />}
+                    </span>
+                    <span>{t.create.logoInReels}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </section>
 
         {/* Action Footer */}

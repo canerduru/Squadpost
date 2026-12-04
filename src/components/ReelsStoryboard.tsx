@@ -27,7 +27,13 @@ import type {
   ReelsSceneType,
 } from '../types/content';
 import { calculateReelsTiming } from '../utils/contentGuardrails';
-import { addReelsScene, removeReelsScene, reorderReelsScenes } from '../utils/studioHelpers';
+import {
+  addReelsScene,
+  hasBrandLogo,
+  removeReelsScene,
+  reorderReelsScenes,
+  resolveReelsShowLogo,
+} from '../utils/studioHelpers';
 
 interface ReelsStoryboardProps {
   pack?: ContentPack;
@@ -47,6 +53,8 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
   const [renderResult, setRenderResult] = useState<ReelsRenderResult | null>(null);
   const [renderError, setRenderError] = useState<string | null>(null);
   const captionPosition: 'bottom' | 'center' = reels.captionPosition ?? 'center';
+  const brandHasLogo = hasBrandLogo(brand);
+  const showLogo = resolveReelsShowLogo(reels, brand);
 
   const handleUploadSceneMedia = async (sceneIndex: number, sceneId: string, file: File) => {
     setUploadingSceneId(sceneId);
@@ -257,6 +265,25 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {brandHasLogo && (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={showLogo}
+              data-testid="reels-logo-toggle"
+              onClick={() => onChange({ ...reels, showLogo: !showLogo })}
+              className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                showLogo
+                  ? 'border-[#111111] bg-[#FAFAFA] text-[#111111]'
+                  : 'border-[#EAEAEA] bg-white text-[#666666] hover:border-[#111111]'
+              }`}
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${showLogo ? 'bg-[#22C55E]' : 'bg-[#64748B]'}`}
+              />
+              <span>{showLogo ? t.reels.logoToggleOn : t.reels.logoToggleOff}</span>
+            </button>
+          )}
           <span className="font-mono text-[11.5px] text-[#666666] tabular-nums">
             {t.reels.blueprintMeta}
           </span>
@@ -447,9 +474,18 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
                   <p className="text-[11px] leading-relaxed text-white/85 line-clamp-3">
                     “{activeScene.voiceover}”
                   </p>
-                  <div className="flex items-center justify-between text-[10px] font-mono text-white/55">
-                    <span className="truncate">{brand.name}</span>
-                    <span>
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-white/65">
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      {showLogo && brand.visualKit.logoPublicUrl && (
+                        <img
+                          src={brand.visualKit.logoPublicUrl}
+                          alt={brand.name}
+                          className="h-4 max-w-[54px] w-auto object-contain rounded-[3px] shrink-0"
+                        />
+                      )}
+                      <span className="truncate">{brand.name}</span>
+                    </span>
+                    <span className="shrink-0">
                       {fmt(t.reels.sceneCounter, {
                         current: activeScene.sceneNumber,
                         total: reels.scenes.length,

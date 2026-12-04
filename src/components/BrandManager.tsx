@@ -4,6 +4,7 @@ import { DEFAULT_FORBIDDEN_WORDS } from '../data/seedData';
 import { useLanguage } from '../i18n/LanguageContext';
 import { renderAdapter } from '../services/renderAdapter';
 import type {
+  BrandLogoPlacement,
   BrandProfile,
   BrandProjectType,
   BrandStoryPersona,
@@ -15,6 +16,7 @@ import type {
 } from '../types/content';
 import { slugifyFilename } from '../utils/contentGuardrails';
 import {
+  DEFAULT_LOGO_PLACEMENT,
   duplicateBrandProfile,
   safeColorInputValue,
   validateAndParseBrandJson,
@@ -44,7 +46,10 @@ export function BrandManager({
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const [uploadingRefImage, setUploadingRefImage] = useState(false);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [logoUploadError, setLogoUploadError] = useState<string | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
+  const logoInputRef = useRef<HTMLInputElement | null>(null);
 
   const ensurePersona = (profile: BrandProfile): BrandStoryPersona =>
     profile.storyPersona ?? {
@@ -91,6 +96,52 @@ export function BrandManager({
     };
     if (commitNow) commitDraft(next);
     else setDraft(next);
+  };
+
+  const handleUploadLogo = async (file: File) => {
+    if (!draft) return;
+    setUploadingLogo(true);
+    setLogoUploadError(null);
+    try {
+      const uploaded = await renderAdapter.uploadSceneMedia(file);
+      commitDraft({
+        ...draft,
+        visualKit: {
+          ...draft.visualKit,
+          logoPath: uploaded.mediaPath,
+          logoPublicUrl: uploaded.mediaPublicUrl,
+          logoPlacement: draft.visualKit.logoPlacement ?? { ...DEFAULT_LOGO_PLACEMENT },
+        },
+      });
+    } catch (err) {
+      setLogoUploadError(err instanceof Error ? err.message : 'Logo upload failed.');
+    } finally {
+      setUploadingLogo(false);
+    }
+  };
+
+  const handleRemoveLogo = () => {
+    if (!draft) return;
+    const { logoPath: _lp, logoPublicUrl: _lpu, ...restKit } = draft.visualKit;
+    commitDraft({
+      ...draft,
+      visualKit: restKit,
+    });
+  };
+
+  const toggleLogoPlacement = (key: keyof BrandLogoPlacement) => {
+    if (!draft) return;
+    const current = draft.visualKit.logoPlacement ?? { ...DEFAULT_LOGO_PLACEMENT };
+    commitDraft({
+      ...draft,
+      visualKit: {
+        ...draft.visualKit,
+        logoPlacement: {
+          ...current,
+          [key]: !current[key],
+        },
+      },
+    });
   };
 
   const handleUploadRefImage = async (file: File) => {
@@ -1105,8 +1156,18 @@ export function BrandManager({
                     color: draft.visualKit.textColor,
                   }}
                 >
-                  <div className="flex items-center justify-between font-mono text-[10px] opacity-65">
-                    <span>{draft.visualKit.carouselTemplate}</span>
+                  <div className="flex items-center justify-between font-mono text-[10px] opacity-75">
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      {draft.visualKit.logoPublicUrl &&
+                        (draft.visualKit.logoPlacement?.carousel ?? DEFAULT_LOGO_PLACEMENT.carousel) && (
+                          <img
+                            src={draft.visualKit.logoPublicUrl}
+                            alt={draft.name}
+                            className="h-4 max-w-[56px] w-auto object-contain rounded-[3px]"
+                          />
+                        )}
+                      <span className="truncate">{draft.visualKit.carouselTemplate}</span>
+                    </span>
                     <span>01 / 05</span>
                   </div>
                   <div
@@ -1138,6 +1199,120 @@ export function BrandManager({
                     {draft.name}
                   </div>
                 </div>
+              </div>
+
+              {/* Optional Brand Logo Upload + Per-Platform Defaults */}
+              <div className="rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] p-4 space-y-3">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-semibold text-[#111111]">
+                      {t.brands.vkitLogoTitle}
+                    </div>
+                    <p className="mt-0.5 text-[11.5px] text-[#666666]">
+                      {t.brands.vkitLogoSubtitle}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <input
+                      ref={logoInputRef}
+                      type="file"
+                      accept=".png,.jpg,.jpeg,.webp,.svg,image/png,image/jpeg,image/webp,image/svg+xml"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (file) void handleUploadLogo(file);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={uploadingLogo}
+                      onClick={() => logoInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1.5 text-xs font-medium text-[#111111] hover:border-[#111111] disabled:opacity-50 transition-colors"
+                    >
+                      {uploadingLogo ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Upload className="h-3.5 w-3.5" />
+                      )}
+                      <span>
+                        {uploadingLogo ? t.brands.vkitLogoUploading : t.brands.vkitLogoUpload}
+                      </span>
+                    </button>
+                    {draft.visualKit.logoPublicUrl && (
+                      <button
+                        type="button"
+                        onClick={handleRemoveLogo}
+                        className="inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1.5 text-xs font-medium text-[#DC2626] hover:border-[#DC2626] transition-colors"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        <span>{t.brands.vkitLogoRemove}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {logoUploadError && (
+                  <p role="alert" className="text-xs text-[#DC2626]">
+                    {logoUploadError}
+                  </p>
+                )}
+
+                {draft.visualKit.logoPublicUrl && (
+                  <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[#EAEAEA] pt-3">
+                    <div className="flex items-center gap-2.5">
+                      <div className="flex h-10 w-16 items-center justify-center rounded-md border border-[#EAEAEA] bg-white p-1.5">
+                        <img
+                          src={draft.visualKit.logoPublicUrl}
+                          alt={draft.name}
+                          className="max-h-full max-w-full object-contain"
+                        />
+                      </div>
+                      <span className="font-mono text-[11px] text-[#666666]">
+                        {t.brands.vkitLogoDefaultsLabel}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {(
+                        [
+                          { key: 'carousel' as const, label: t.brands.vkitLogoCarousel },
+                          { key: 'reels' as const, label: t.brands.vkitLogoReels },
+                          { key: 'xCard' as const, label: t.brands.vkitLogoXCard },
+                        ] as const
+                      ).map((opt) => {
+                        const placement = draft.visualKit.logoPlacement ?? DEFAULT_LOGO_PLACEMENT;
+                        const active = placement[opt.key];
+                        return (
+                          <button
+                            key={opt.key}
+                            type="button"
+                            role="checkbox"
+                            aria-checked={active}
+                            onClick={() => toggleLogoPlacement(opt.key)}
+                            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
+                              active
+                                ? 'border-[#111111] bg-white text-[#111111]'
+                                : 'border-[#EAEAEA] bg-transparent text-[#666666] hover:border-[#CCCCCC]'
+                            }`}
+                          >
+                            <span
+                              className={`flex h-3.5 w-3.5 items-center justify-center rounded border ${
+                                active
+                                  ? 'border-[#111111] bg-[#111111] text-white'
+                                  : 'border-[#CCCCCC]'
+                              }`}
+                            >
+                              {active && <Check className="h-2.5 w-2.5" />}
+                            </span>
+                            <span>{opt.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             </section>
 
