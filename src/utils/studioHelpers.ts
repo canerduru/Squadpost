@@ -18,6 +18,7 @@ import type {
   XCardStyle,
   XPost,
 } from '../types/content';
+import { resolveSlideVisual } from './slideVisuals';
 
 export interface BrandVisualDna {
   preset: 'editorial-magazine' | 'saas-precision' | 'dev-terminal' | 'bold-poster';
@@ -414,7 +415,8 @@ export function buildSlidePlaywrightHtml(params: {
   logoDataUri?: string;
   slideImageDataUri?: string;
 }): string {
-  const { slide, index, totalSlides, brand, stepPrefix, logoDataUri, slideImageDataUri } = params;
+  const { index, totalSlides, brand, stepPrefix, logoDataUri, slideImageDataUri } = params;
+  const slide = resolveSlideVisual(params.slide);
   const { visualKit } = brand;
   const role = resolveSlideRole(slide, index, totalSlides);
   const handleWatermark = brand.socialAccounts.instagramHandle
@@ -440,9 +442,16 @@ export function buildSlidePlaywrightHtml(params: {
   const safeText = safeColorInputValue(visualKit.textColor, '#111111');
   const safeAccent = safeColorInputValue(visualKit.accentColor, '#111111');
 
-  const isFullBleedCover =
-    (role === 'cover' || slide.archetype === 'poster') && Boolean(slideImageDataUri);
   const slideArchetype: VisualArchetype | undefined = slide.archetype;
+  const usesTemplateLayout =
+    slideArchetype === 'chat' || slideArchetype === 'steps' || slideArchetype === 'quote';
+  const isQuote = slideArchetype === 'quote';
+  const isFullBleedCover =
+    !usesTemplateLayout &&
+    (role === 'cover' || slideArchetype === 'poster') &&
+    Boolean(slideImageDataUri);
+  const exampleLabel = brand.outputLanguage === 'TR' ? 'ÖRNEK' : 'EXAMPLE';
+  const onAccentInk = hexLuminance(safeAccent) > 0.68 ? '#0B0E14' : '#FFFFFF';
   const proof = slide.proofData;
   const brandDna = resolveBrandVisualDna(brand);
   const isDarkBg = hexLuminance(safeBg) < 0.35;
@@ -458,10 +467,7 @@ export function buildSlidePlaywrightHtml(params: {
       proof?.beforeLabel?.trim() || (brand.outputLanguage === 'TR' ? 'ESKİDEN' : 'BEFORE'),
     );
     const afterLabel = escapeHtml(
-      proof?.afterLabel?.trim() ||
-        (brand.outputLanguage === 'TR'
-          ? `${brand.name.toLocaleUpperCase('tr-TR')} İLE`
-          : `WITH ${brand.name.toLocaleUpperCase('en-US')}`),
+      proof?.afterLabel?.trim() || (brand.outputLanguage === 'TR' ? 'DOĞRUSU' : 'BETTER'),
     );
     const beforeText = escapeHtml(proof?.beforeText?.trim() || slide.body || '');
     const afterText = escapeHtml(proof?.afterText?.trim() || slide.footerNote || slide.headline);
@@ -489,6 +495,56 @@ export function buildSlidePlaywrightHtml(params: {
         ${metricDelta ? `<span class="metric-delta">${metricDelta}</span>` : ''}
         <div class="metric-hero">${metricValue}</div>
         <h1 class="metric-label">${metricLabel}</h1>
+        ${body ? `<p class="body-copy">${body}</p>` : ''}
+      </div>
+    `;
+  } else if (slideArchetype === 'chat' && proof?.chatItems) {
+    const bubbles = proof.chatItems
+      .map(
+        (item) => `
+          <div class="chat-bubble">
+            <div>
+              <div class="chat-who">${escapeHtml(item.who)}</div>
+              <div class="chat-text">${escapeHtml(item.text)}</div>
+            </div>
+            ${item.value ? `<div class="chat-value">${escapeHtml(item.value)}</div>` : ''}
+          </div>`,
+      )
+      .join('');
+    centerMarkup = `
+      <div class="body-stage">
+        <h1 class="chat-title">${headline}</h1>
+        <div class="chat-list">${bubbles}</div>
+        <div class="chat-bottom">
+          ${body ? `<p class="chat-ask">${body}</p>` : '<span></span>'}
+          <span class="example-tag">${exampleLabel}</span>
+        </div>
+      </div>
+    `;
+  } else if (slideArchetype === 'steps' && proof?.steps) {
+    const rows = proof.steps
+      .map(
+        (step, idx) => `
+          <div class="step-row">
+            <div class="step-num">${idx + 1}</div>
+            <div>
+              <div class="step-title">${escapeHtml(step.title)}</div>
+              ${step.detail ? `<div class="step-detail">${escapeHtml(step.detail)}</div>` : ''}
+            </div>
+          </div>`,
+      )
+      .join('');
+    centerMarkup = `
+      <div class="body-stage">
+        <h1 class="chat-title">${headline}</h1>
+        <div class="steps-list">${rows}</div>
+      </div>
+    `;
+  } else if (isQuote) {
+    centerMarkup = `
+      <div class="body-stage">
+        <div class="quote-mark">&ldquo;</div>
+        <h1 class="quote-text">${headline}</h1>
         ${body ? `<p class="body-copy">${body}</p>` : ''}
       </div>
     `;
@@ -591,12 +647,14 @@ export function buildSlidePlaywrightHtml(params: {
       background: ${
         isFullBleedCover
           ? `linear-gradient(180deg, rgba(10,14,23,0.52) 0%, rgba(10,14,23,0.14) 38%, rgba(10,14,23,0.88) 82%, rgba(10,14,23,0.96) 100%), url("${slideImageDataUri}") center/cover no-repeat`
-          : textureBg !== 'none'
-            ? `${textureBg}, ${safeBg}`
-            : safeBg
+          : isQuote
+            ? safeText
+            : textureBg !== 'none'
+              ? `${textureBg}, ${safeBg}`
+              : safeBg
       };
-      ${!isFullBleedCover && brandDna.texture === 'grid' ? 'background-size: 28px 28px;' : ''}
-      color: ${isFullBleedCover ? '#FFFFFF' : safeText};
+      ${!isFullBleedCover && !isQuote && brandDna.texture === 'grid' ? 'background-size: 28px 28px;' : ''}
+      color: ${isFullBleedCover ? '#FFFFFF' : isQuote ? safeBg : safeText};
     }
     .ba-title {
       font-family: ${headingFontCss};
@@ -742,9 +800,16 @@ export function buildSlidePlaywrightHtml(params: {
       margin-bottom: 24px;
       display: block;
     }
-    .cover-stage, .body-stage, .cta-stage {
+    .cover-stage, .cta-stage {
       margin: auto 0;
       padding: 28px 0;
+    }
+    .body-stage {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding: 40px 0;
     }
     .slide-visual {
       width: 100%;
@@ -802,21 +867,25 @@ export function buildSlidePlaywrightHtml(params: {
       max-width: 820px;
     }
     .data-card {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
       background: ${safeSurface};
       border: 2px solid color-mix(in srgb, currentColor 12%, transparent);
       border-radius: 28px;
-      padding: 64px;
+      padding: 72px;
     }
     .body-headline {
       font-family: ${headingFontCss};
-      font-size: 68px;
+      font-size: 80px;
       line-height: 1.16;
-      font-weight: 600;
+      font-weight: 700;
       letter-spacing: -0.02em;
     }
     .body-copy {
       margin-top: 40px;
-      font-size: 40px;
+      font-size: 44px;
       line-height: 1.58;
       opacity: 0.82;
     }
@@ -858,6 +927,100 @@ export function buildSlidePlaywrightHtml(params: {
       color: #FFFFFF;
       font-size: 30px;
       font-weight: 600;
+    }
+    .chat-title {
+      font-family: ${headingFontCss};
+      font-size: 64px;
+      line-height: 1.1;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      margin-bottom: 44px;
+    }
+    .chat-list { display: flex; flex-direction: column; gap: 22px; }
+    .chat-bubble {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 24px;
+      background: ${safeSurface};
+      border: 2px solid color-mix(in srgb, currentColor 12%, transparent);
+      border-radius: 28px;
+      padding: 28px 34px;
+    }
+    .chat-who {
+      font-family: 'JetBrains Mono', ui-monospace, monospace;
+      font-size: 24px;
+      opacity: 0.6;
+      margin-bottom: 6px;
+    }
+    .chat-text { font-size: 34px; font-weight: 500; line-height: 1.3; }
+    .chat-value {
+      font-family: ${headingFontCss};
+      font-size: 48px;
+      font-weight: 800;
+      color: ${safeAccent};
+      white-space: nowrap;
+    }
+    .chat-bottom {
+      margin-top: 40px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 24px;
+    }
+    .chat-ask {
+      font-family: ${headingFontCss};
+      font-size: 44px;
+      font-weight: 800;
+      line-height: 1.15;
+    }
+    .example-tag {
+      font-family: 'JetBrains Mono', ui-monospace, monospace;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      background: #FEF3C7;
+      color: #92400E;
+      padding: 8px 18px;
+      border-radius: 999px;
+      flex-shrink: 0;
+    }
+    .steps-list { display: flex; flex-direction: column; gap: 36px; }
+    .step-row { display: flex; gap: 28px; align-items: flex-start; }
+    .step-num {
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      background: ${safeAccent};
+      color: ${onAccentInk};
+      font-family: ${headingFontCss};
+      font-weight: 800;
+      font-size: 36px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .step-title {
+      font-family: ${headingFontCss};
+      font-size: 44px;
+      font-weight: 800;
+      line-height: 1.15;
+    }
+    .step-detail { font-size: 32px; opacity: 0.7; margin-top: 8px; line-height: 1.4; }
+    .quote-mark {
+      font-family: ${headingFontCss};
+      font-size: 220px;
+      line-height: 0.7;
+      color: ${safeAccent};
+      margin-bottom: 24px;
+    }
+    .quote-text {
+      font-family: ${headingFontCss};
+      font-size: ${slide.headline.length <= 60 ? 84 : 68}px;
+      line-height: 1.08;
+      font-weight: 800;
+      letter-spacing: -0.03em;
     }
     .slide-footer {
       display: flex;
@@ -1114,10 +1277,7 @@ export function buildXCardPlaywrightHtml(params: {
       mergedCopy.beforeLabel?.trim() || (brand.outputLanguage === 'TR' ? 'ESKİ YÖNTEM' : 'BEFORE'),
     );
     const afterLabel = escapeHtml(
-      mergedCopy.afterLabel?.trim() ||
-        (brand.outputLanguage === 'TR'
-          ? `${brand.name.toLocaleUpperCase(locale)} İLE`
-          : `WITH ${brand.name.toLocaleUpperCase(locale)}`),
+      mergedCopy.afterLabel?.trim() || (brand.outputLanguage === 'TR' ? 'DOĞRUSU' : 'BETTER'),
     );
     const beforeText = escapeHtml(
       truncateAtWordBoundary(
@@ -1475,11 +1635,11 @@ export function buildXCardPlaywrightHtml(params: {
     .cta-domain { font-family: 'JetBrains Mono', monospace; color: ${isLightAccent ? safeAccent : '#FBBF24'}; }
     .right {
       ${isWide ? 'width: 40%; height: 100%;' : 'width: 100%; height: 390px;'}
-      border-radius: 32px; overflow: hidden; background: #0F131D;
+      border-radius: 32px; overflow: hidden; background: ${safeSurface};
       border: 2px solid rgba(11,14,20,0.22); flex-shrink: 0;
       display: flex; align-items: center; justify-content: center;
     }
-    .right img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .right img { width: 100%; height: 100%; object-fit: contain; display: block; }
   </style>
 </head>
 <body>

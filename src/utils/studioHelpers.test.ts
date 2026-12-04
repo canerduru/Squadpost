@@ -528,16 +528,6 @@ test('metric-proof without a real metric renders bold-type and never fabricates 
   assert.ok(html.includes('class="headline"'));
 });
 
-test('before-after label uses locale-aware uppercase for Turkish brands', () => {
-  const html = buildXCardPlaywrightHtml({
-    xPost: { ...cardPost, posterCopy: { ...cardPost.posterCopy, afterLabel: '' } },
-    brand: trCardBrand,
-    style: 'before-after',
-    angle: 'myth',
-  });
-  assert.ok(html.includes('KİVİ İLE'));
-});
-
 test('carousel metric-proof slide without metricValue falls back to the default layout', () => {
   const html = buildSlidePlaywrightHtml({
     slide: { id: 's2', slideNumber: 2, role: 'body', archetype: 'metric-proof', headline: 'Başlık', body: 'Gövde', footerNote: 'Not' },
@@ -550,17 +540,6 @@ test('carousel metric-proof slide without metricValue falls back to the default 
   assert.ok(html.includes('Başlık'));
 });
 
-test('carousel before-after label uses locale-aware uppercase', () => {
-  const html = buildSlidePlaywrightHtml({
-    slide: { id: 's2', slideNumber: 2, role: 'body', archetype: 'before-after', headline: 'H', body: 'B', footerNote: 'F' },
-    index: 1,
-    totalSlides: 5,
-    brand: trCardBrand,
-    stepPrefix: 'ADIM',
-  });
-  assert.ok(html.includes('KİVİ İLE'));
-});
-
 test('slide and X card builders no longer contain ui-proof markup', () => {
   const slide = buildSlidePlaywrightHtml({
     slide: { id: 's2', slideNumber: 2, role: 'body', headline: 'H', body: 'B', footerNote: 'F' },
@@ -570,4 +549,87 @@ test('slide and X card builders no longer contain ui-proof markup', () => {
     stepPrefix: 'ADIM',
   });
   assert.ok(!slide.includes('ui-window'));
+});
+
+const bodySlide = (patch: Partial<CarouselSlide> = {}): CarouselSlide => ({
+  id: 's2',
+  slideNumber: 2,
+  role: 'body',
+  headline: 'Başlık <b>',
+  body: 'Hangisi doğru?',
+  footerNote: 'Not',
+  ...patch,
+});
+const slideHtml = (slide: CarouselSlide) =>
+  buildSlidePlaywrightHtml({ slide, index: 1, totalSlides: 5, brand: trCardBrand, stepPrefix: 'ADIM' });
+
+test('default body slide fills the canvas with large type', () => {
+  const html = slideHtml(bodySlide());
+  const headlinePx = Number(/\n\s+\.body-headline \{[^}]*font-size: (\d+)px/.exec(html)?.[1]);
+  const copyPx = Number(/\n\s+\.body-copy \{[^}]*font-size: (\d+)px/.exec(html)?.[1]);
+  assert.ok(headlinePx >= 64, `headline ${headlinePx}`);
+  assert.ok(copyPx >= 34, `copy ${copyPx}`);
+  assert.match(html, /\.body-stage \{[^}]*flex: 1/);
+  assert.match(html, /\.data-card \{[^}]*flex: 1/);
+});
+
+test('chat template renders messages and always shows the example tag', () => {
+  const html = slideHtml(
+    bodySlide({
+      archetype: 'chat',
+      proofData: {
+        chatItems: [
+          { who: 'Danışman A', text: 'Sahibi <bunu> istiyor', value: '8,4M ₺' },
+          { who: 'Danışman B', text: 'Son fiyat bu', value: '8,9M ₺' },
+        ],
+      },
+    }),
+  );
+  assert.equal((html.match(/class="chat-bubble"/g) ?? []).length, 2);
+  assert.ok(html.includes('Sahibi &lt;bunu&gt; istiyor'));
+  assert.ok(html.includes('class="example-tag">ÖRNEK<'));
+  assert.ok(html.includes('Hangisi doğru?'));
+});
+
+test('chat with too few items falls back to the default layout', () => {
+  const html = slideHtml(bodySlide({ archetype: 'chat', proofData: { chatItems: [{ who: 'A', text: 'x' }] } }));
+  assert.ok(!html.includes('class="chat-bubble"'));
+  assert.ok(html.includes('class="body-headline"'));
+});
+
+test('steps template renders numbered steps', () => {
+  const html = slideHtml(
+    bodySlide({
+      archetype: 'steps',
+      proofData: { steps: [{ title: 'Yetki kimde?', detail: 'Belge iste' }, { title: 'Fiyat teyidi' }, { title: 'Komisyon yazılı mı?' }] },
+    }),
+  );
+  assert.equal((html.match(/class="step-row"/g) ?? []).length, 3);
+  assert.ok(html.includes('class="step-num">3<'));
+  assert.ok(html.includes('Belge iste'));
+});
+
+test('quote template inverts brand colors', () => {
+  const html = slideHtml(bodySlide({ archetype: 'quote', headline: 'Belirsizlik tıkıyor.' }));
+  assert.ok(html.includes('class="quote-text">Belirsizlik tıkıyor.<'));
+  assert.match(html, /\.canvas \{[^}]*background: #101820;/);
+});
+
+test('before-after default after label is neutral on carousel and X card', () => {
+  const slide = slideHtml(bodySlide({ archetype: 'before-after', proofData: { beforeText: 'a', afterText: 'b' } }));
+  assert.ok(slide.includes('DOĞRUSU'));
+  assert.ok(!slide.includes('KİVİ İLE'));
+  const card = buildXCardPlaywrightHtml({
+    xPost: { ...cardPost, posterCopy: { ...cardPost.posterCopy, afterLabel: '' } },
+    brand: trCardBrand,
+    style: 'before-after',
+    angle: 'myth',
+  });
+  assert.ok(card.includes('DOĞRUSU'));
+  assert.ok(!card.includes('KİVİ İLE'));
+});
+
+test('split X card fits the image instead of cropping', () => {
+  const html = buildXCardPlaywrightHtml({ xPost: cardPost, brand: trCardBrand, style: 'split', visualImageDataUri: IMG, angle: 'observation' });
+  assert.match(html, /\.right img \{[^}]*object-fit: contain/);
 });
