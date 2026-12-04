@@ -20,6 +20,7 @@ import {
   publishToZernio,
 } from './server/zernioService.ts';
 import { createTelegramBridge } from './server/telegramBridge.ts';
+import { buildBrandSystemInstruction } from './server/promptRules.ts';
 import {
   evaluatePackGuardrails,
   extractAndMoveXLinks,
@@ -65,66 +66,6 @@ function getAiClient(): GoogleGenAI {
       },
     },
   });
-}
-
-function buildBrandSystemInstruction(brand: BrandProfile): string {
-  const languageLabel =
-    brand.outputLanguage === 'TR'
-      ? 'Turkish (natural, idiomatic native Turkish — never literal English translations)'
-      : 'English (crisp, natural native English)';
-
-  const examplesBlock =
-    brand.examplePosts.length > 0
-      ? brand.examplePosts.map((post, idx) => `Example ${idx + 1}: ${post}`).join('\n')
-      : 'No examples provided.';
-
-  const forbiddenBlock =
-    brand.forbiddenWords.length > 0 ? brand.forbiddenWords.join(', ') : 'None';
-
-  const persona = brand.storyPersona;
-  const personaBlock =
-    persona && persona.enabled
-      ? `
-CHARACTER, STORY WORLD & NARRATOR ISOLATION:
-- Project Archetype: ${brand.projectType ?? 'custom'}
-- Main On-Screen Character / Influencer: ${persona.characterName || 'Unnamed Character'}${persona.characterRole ? ` (${persona.characterRole})` : ''}
-- Story World & Ongoing Arc: ${persona.storyWorld || 'Keep consistent with brand voice.'}
-- Visual Identity Prompt (MUST include in ai_broll_hook visualPrompt for face/style consistency): ${persona.visualIdentityPrompt || 'Not specified'}
-- Narrator Mode: ${
-          persona.narratorMode === 'separate_narrator'
-            ? `SEPARATE NARRATOR (The on-screen character is visual/acted while a DIFFERENT voiceover narrator speaks: ${persona.narratorPersona || 'calm third-person narrator'}). Never confuse on-screen character actions with narrator voice.`
-            : `CHARACTER SPEAKS DIRECTLY (First-person voiceover spoken by ${persona.characterName || 'the main character'}).`
-        }`
-      : '';
-
-  return `You are the private editorial partner for "${brand.name}" inside Squadpost.
-
-ISOLATED BRAND PROFILE:
-- Project Name: ${brand.name}
-- Niche: ${brand.niche}
-- Target Audience: ${brand.targetAudience}
-- Mandatory Output Language: ${languageLabel}
-${personaBlock}
-
-BRAND VOICE GUIDE (voice.md):
-${brand.voiceMarkdown}
-
-FORBIDDEN WORDS / AI CLICHÉS (NEVER USE ANY OF THESE):
-${forbiddenBlock}
-
-FEW-SHOT REFERENCE POSTS (MATCH THIS CADENCE & TONE):
-${examplesBlock}
-
-STRICT NON-NEGOTIABLE RULES:
-1. Write 100% in ${languageLabel}. Preserve the founder's concrete opinions, specific numbers, and lived perspective.
-2. Zero generic AI filler, zero hype adjectives, zero hashtag spam (maximum 0–2 subtle tags in IG caption only if genuinely natural, zero hashtags on X).
-3. NEVER include any external URL (http://, https://, www., .com, .io, .ai, etc.) inside the main X post (\`xPost.mainPost\`). Put any link or CTA destination ONLY inside \`xPost.bioOrReplyNote\`.
-4. Keep \`xPost.mainPost\` strictly under 270 characters.
-5. For Instagram Carousels: produce 5 to 7 concise, scannable slides. Keep each slide headline sharp (under 12 words) and body tight (under 28 words) so it renders cleanly on a 4:5 (1080x1350) editorial card.
-6. For Instagram Reels: strictly target 20–30 seconds total spoken duration (~55–75 spoken words total across all scenes at ~140 WPM). Break into 4–5 timed scenes:
-   - Scene 1 (0–3s): Hook (type: "ai_broll_hook" or "kinetic_title"; if "ai_broll_hook", include a vivid 9:16 visualPrompt for fal.ai/Wan 3.0)
-   - Scenes 2–4 (3–25s): Core Value / Demo / Steps (type: "screen_demo", "kinetic_typography", or "data_highlight")
-   - Final Scene (25–30s): Crisp Closing / CTA.`;
 }
 
 function buildPackResponseSchema(formats: FormatSelection) {

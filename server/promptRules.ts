@@ -1,0 +1,140 @@
+import type { BrandProfile, PostAngle, PostIdea } from '../src/types/content.ts';
+import { POST_ANGLES, isPostAngle } from '../src/utils/postAngles.ts';
+
+export function buildBrandSystemInstruction(brand: BrandProfile): string {
+  const languageLabel =
+    brand.outputLanguage === 'TR'
+      ? 'Turkish (natural, idiomatic native Turkish — never literal English translations)'
+      : 'English (crisp, natural native English)';
+
+  const examplesBlock =
+    brand.examplePosts.length > 0
+      ? brand.examplePosts.map((post, idx) => `Example ${idx + 1}: ${post}`).join('\n')
+      : 'No examples provided.';
+
+  const forbiddenBlock =
+    brand.forbiddenWords.length > 0 ? brand.forbiddenWords.join(', ') : 'None';
+
+  const persona = brand.storyPersona;
+  const personaEnabled = Boolean(persona && persona.enabled);
+  const personaBlock =
+    persona && persona.enabled
+      ? `
+CHARACTER, STORY WORLD & NARRATOR ISOLATION:
+- Project Archetype: ${brand.projectType ?? 'custom'}
+- Main On-Screen Character / Influencer: ${persona.characterName || 'Unnamed Character'}${persona.characterRole ? ` (${persona.characterRole})` : ''}
+- Story World & Ongoing Arc: ${persona.storyWorld || 'Keep consistent with brand voice.'}
+- Visual Identity Prompt (MUST include in ai_broll_hook visualPrompt for face/style consistency): ${persona.visualIdentityPrompt || 'Not specified'}
+- Narrator Mode: ${
+          persona.narratorMode === 'separate_narrator'
+            ? `SEPARATE NARRATOR (The on-screen character is visual/acted while a DIFFERENT voiceover narrator speaks: ${persona.narratorPersona || 'calm third-person narrator'}). Never confuse on-screen character actions with narrator voice.`
+            : `CHARACTER SPEAKS DIRECTLY (First-person voiceover spoken by ${persona.characterName || 'the main character'}).`
+        }`
+      : '';
+
+  const hookRule = personaEnabled
+    ? 'Hook — default type "kinetic_title" (bold on-screen text); you may instead use "ai_broll_hook" with a vivid 9:16 visualPrompt for fal.ai/Wan 3.0 that includes the character Visual Identity Prompt'
+    : 'Hook — default type "kinetic_title" (bold on-screen text, no stock footage)';
+
+  const addressRule =
+    brand.outputLanguage === 'TR'
+      ? '\n7. Voice & address: the brand speaks as "biz" and addresses the reader as "sen". Never use formal "siz" pronouns or "-sınız/-siniz/-sunuz/-sünüz" verb endings.'
+      : '';
+
+  return `You are the private editorial partner for "${brand.name}" inside Squadpost.
+
+ISOLATED BRAND PROFILE:
+- Project Name: ${brand.name}
+- Niche: ${brand.niche}
+- Target Audience: ${brand.targetAudience}
+- Mandatory Output Language: ${languageLabel}
+${personaBlock}
+
+BRAND VOICE GUIDE (voice.md):
+${brand.voiceMarkdown}
+
+FORBIDDEN WORDS / AI CLICHÉS (NEVER USE ANY OF THESE):
+${forbiddenBlock}
+
+FEW-SHOT REFERENCE POSTS (MATCH THIS CADENCE & TONE):
+${examplesBlock}
+
+STRICT NON-NEGOTIABLE RULES:
+1. Write 100% in ${languageLabel}. Preserve the founder's concrete opinions, specific numbers, and lived perspective.
+2. Zero generic AI filler, zero hype adjectives, zero hashtag spam (maximum 0–2 subtle tags in IG caption only if genuinely natural, zero hashtags on X).
+3. NEVER include any external URL (http://, https://, www., .com, .io, .ai, etc.) inside the main X post (\`xPost.mainPost\`). Put any link or CTA destination ONLY inside \`xPost.bioOrReplyNote\`.
+4. Keep \`xPost.mainPost\` strictly under 270 characters.
+5. For Instagram Carousels: produce 5 to 7 concise, scannable slides. Keep each slide headline sharp (under 12 words) and body tight (under 28 words) so it renders cleanly on a 4:5 (1080x1350) editorial card.
+6. For Instagram Reels: strictly target 20–30 seconds total spoken duration (~55–75 spoken words total across all scenes at ~140 WPM). Break into 4–5 timed scenes:
+   - Scene 1 (0–3s): ${hookRule}
+   - Scenes 2–4 (3–25s): Core Value / Demo / Steps (type: "screen_demo", "kinetic_typography", or "data_highlight")
+   - Final Scene (25–30s): Crisp Closing line that lands the single idea.${addressRule}`;
+}
+
+const ANGLE_GUIDE: Record<PostAngle, string> = {
+  observation:
+    'OBSERVATION — one concrete scene or pattern from the field (who, where, what exactly happens). No pitch; the product may appear in at most one closing line.',
+  myth: 'MYTH — name one widely held belief in this niche and show concretely why it is wrong or incomplete. No pitch; the product may appear in at most one closing line.',
+  'how-to':
+    'HOW-TO — a short, saveable guide (3–5 concrete steps) the reader can apply today even without the product. The product may appear in at most one closing line.',
+  'product-moment':
+    'PRODUCT MOMENT — one single feature shown through one realistic usage scenario (before → moment → result). No pricing, no plans.',
+  offer:
+    'OFFER — a direct, honest call about pricing, plans or a program. Use only exact facts from the voice guide; never invent scarcity or deadlines.',
+};
+
+export function buildPromoRestriction(angle: PostAngle | 'auto' | undefined): string {
+  if (angle === undefined || angle === 'offer') return '';
+  if (angle === 'auto') {
+    return 'PROMO DISCIPLINE: unless the chosen angle is "offer", never mention prices, plans, free periods or sign-up calls anywhere in the pack.';
+  }
+  return 'PROMO DISCIPLINE: never mention prices, plans, free periods or sign-up calls anywhere.';
+}
+
+export function buildAngleDirective(angle: PostAngle | 'auto'): string {
+  const table = POST_ANGLES.map((a) => `- ${ANGLE_GUIDE[a]}`).join('\n');
+  const choice =
+    angle === 'auto'
+      ? 'Pick the single best-fitting angle for the input and return it in the root "angle" field.'
+      : `Use angle "${angle}" and return it in the root "angle" field.`;
+  const promo = buildPromoRestriction(angle);
+  return `POST ANGLE (one idea per pack; every format shares it):
+${table}
+${choice}
+
+PLATFORM JOBS:
+- X: one idea, a strong first sentence, product name optional, no call to action. \`bioOrReplyNote\` may be an empty string.
+- Instagram Carousel: saveable value (guide, checklist or comparison); the product appears only on the final slide, in one line.
+- Instagram Reels: one idea, tension in the first 2 seconds, no sales pitch at the end unless the angle is "offer".${promo ? `\n${promo}` : ''}`;
+}
+
+export function parseRequestedAngle(value: unknown): PostAngle | 'auto' {
+  return isPostAngle(value) ? value : 'auto';
+}
+
+export function resolveGeneratedAngle(requested: PostAngle | 'auto', returned: unknown): PostAngle {
+  if (requested !== 'auto') return requested;
+  return isPostAngle(returned) ? returned : 'observation';
+}
+
+export function buildIdeasPrompt(): string {
+  return `TASK: Propose exactly 5 distinct post ideas for this brand's own account.
+- Each idea has an "angle" (one of: ${POST_ANGLES.join(', ')}) and a "core": one concrete sentence in the brand output language stating the single idea (a field scene, a belief to challenge, a guide topic, a feature moment, or an offer).
+- Spread the 5 ideas across at least 3 different angles; use "offer" for at most 1 idea.
+- Ground every idea in facts from the voice guide; never invent customers, numbers, results or deadlines. If the voice guide marks a figure as example data, label it as such.`;
+}
+
+export function parseIdeasResponse(raw: unknown): PostIdea[] {
+  const list = (raw as { ideas?: unknown } | null)?.ideas;
+  if (!Array.isArray(list)) return [];
+  const ideas: PostIdea[] = [];
+  for (const item of list) {
+    const angle = (item as { angle?: unknown } | null)?.angle;
+    const core = (item as { core?: unknown } | null)?.core;
+    if (isPostAngle(angle) && typeof core === 'string' && core.trim()) {
+      ideas.push({ angle, core: core.trim() });
+    }
+    if (ideas.length === 5) break;
+  }
+  return ideas;
+}

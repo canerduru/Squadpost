@@ -1,0 +1,118 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildAngleDirective,
+  buildBrandSystemInstruction,
+  buildIdeasPrompt,
+  buildPromoRestriction,
+  parseIdeasResponse,
+  parseRequestedAngle,
+  resolveGeneratedAngle,
+} from './promptRules.ts';
+import type { BrandProfile } from '../src/types/content.ts';
+
+function brand(overrides: Partial<BrandProfile> = {}): BrandProfile {
+  return {
+    id: 'b1',
+    name: 'Kivi',
+    niche: 'B2B',
+    targetAudience: 'Danışmanlar',
+    accentColor: '#2B4BFF',
+    outputLanguage: 'TR',
+    voiceMarkdown: '# Voice',
+    forbiddenWords: [],
+    examplePosts: [],
+    visualKit: {
+      bgColor: '#F8FAFC',
+      surfaceColor: '#FFFFFF',
+      textColor: '#101820',
+      accentColor: '#2B4BFF',
+      fontStyle: 'modern-sans',
+      carouselTemplate: 'data-card',
+    },
+    socialAccounts: { xHandle: '', instagramHandle: '', zernioXAccountId: '', zernioIgAccountId: '' },
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+test('system instruction adds biz/sen address rule only for TR brands', () => {
+  assert.match(buildBrandSystemInstruction(brand()), /"biz"/);
+  assert.match(buildBrandSystemInstruction(brand()), /"sen"/);
+  assert.doesNotMatch(buildBrandSystemInstruction(brand({ outputLanguage: 'EN' })), /"biz"/);
+});
+
+test('system instruction reels rule defaults hook to kinetic_title and drops CTA ending', () => {
+  const text = buildBrandSystemInstruction(brand());
+  assert.match(text, /default type "kinetic_title"/);
+  assert.doesNotMatch(text, /Closing \/ CTA/);
+  assert.doesNotMatch(text, /"ai_broll_hook" or "kinetic_title"/);
+});
+
+test('system instruction allows ai_broll_hook only for persona brands', () => {
+  const persona = buildBrandSystemInstruction(
+    brand({
+      storyPersona: {
+        enabled: true,
+        characterName: 'Ada',
+        characterRole: '',
+        storyWorld: '',
+        visualIdentityPrompt: 'navy coat',
+        narratorMode: 'character_speaks',
+        narratorPersona: '',
+        ttsVoiceId: '',
+        ttsVoiceLabel: '',
+      },
+    }),
+  );
+  assert.match(persona, /use "ai_broll_hook"/);
+  assert.doesNotMatch(buildBrandSystemInstruction(brand()), /use "ai_broll_hook"/);
+});
+
+test('promo restriction depends on angle', () => {
+  assert.equal(buildPromoRestriction('offer'), '');
+  assert.equal(buildPromoRestriction(undefined), '');
+  assert.match(buildPromoRestriction('myth'), /never mention prices/);
+  assert.match(buildPromoRestriction('auto'), /unless the chosen angle is "offer"/);
+});
+
+test('angle directive names the requested angle or asks the model to pick', () => {
+  assert.match(buildAngleDirective('how-to'), /Use angle "how-to"/);
+  assert.match(buildAngleDirective('auto'), /Pick the single best-fitting angle/);
+  assert.match(buildAngleDirective('offer'), /OFFER/);
+  assert.equal(buildAngleDirective('offer').includes('PROMO DISCIPLINE'), false);
+});
+
+test('parseRequestedAngle and resolveGeneratedAngle fall back safely', () => {
+  assert.equal(parseRequestedAngle('myth'), 'myth');
+  assert.equal(parseRequestedAngle('nope'), 'auto');
+  assert.equal(parseRequestedAngle(undefined), 'auto');
+  assert.equal(resolveGeneratedAngle('how-to', 'offer'), 'how-to');
+  assert.equal(resolveGeneratedAngle('auto', 'offer'), 'offer');
+  assert.equal(resolveGeneratedAngle('auto', 'bogus'), 'observation');
+});
+
+test('parseIdeasResponse keeps valid ideas only, max 5', () => {
+  const ideas = parseIdeasResponse({
+    ideas: [
+      { angle: 'myth', core: '  Daha çok grup daha çok satış değil.  ' },
+      { angle: 'auto', core: 'geçersiz açı' },
+      { angle: 'how-to', core: '   ' },
+      { angle: 'offer', core: 'Kurucu programı' },
+      { angle: 'observation', core: 'a' },
+      { angle: 'observation', core: 'b' },
+      { angle: 'observation', core: 'c' },
+      { angle: 'observation', core: 'd' },
+    ],
+  });
+  assert.equal(ideas.length, 5);
+  assert.deepEqual(ideas[0], { angle: 'myth', core: 'Daha çok grup daha çok satış değil.' });
+  assert.deepEqual(parseIdeasResponse({}), []);
+  assert.deepEqual(parseIdeasResponse(null), []);
+});
+
+test('ideas prompt requires five ideas across at least three angles', () => {
+  const prompt = buildIdeasPrompt();
+  assert.match(prompt, /exactly 5/);
+  assert.match(prompt, /at least 3 different angles/);
+});
