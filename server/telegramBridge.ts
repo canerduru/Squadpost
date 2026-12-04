@@ -1,5 +1,5 @@
 import type { BrandDb } from './db.ts';
-import type { BrandProfile, ContentPack, FormatSelection } from '../src/types/content.ts';
+import type { BrandProfile, ContentPack, FormatSelection, PostAngle } from '../src/types/content.ts';
 import { evaluatePackGuardrails } from '../src/utils/contentGuardrails.ts';
 
 export interface TelegramStatus {
@@ -42,6 +42,7 @@ export type GeneratePackHandler = (params: {
   xPost?: ContentPack['xPost'];
   carousel?: ContentPack['carousel'];
   reels?: ContentPack['reels'];
+  angle?: PostAngle;
 }>;
 
 export interface TelegramBridge {
@@ -294,6 +295,7 @@ export function createTelegramBridge(options: {
         xPost: generated.xPost,
         carousel: generated.carousel,
         reels: generated.reels,
+        angle: generated.angle,
       };
 
       const saved = options.db.savePack(pack);

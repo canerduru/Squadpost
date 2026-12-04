@@ -5,6 +5,8 @@ import type {
   FormatSelection,
   HookVariation,
   PlatformTab,
+  PostAngle,
+  PostIdea,
   ReelsBlueprint,
   XPost,
 } from '../types/content';
@@ -28,6 +30,7 @@ export interface GeneratePackParams {
   formats: FormatSelection;
   textInput?: string;
   audioInput?: AudioInputPayload;
+  angle?: PostAngle | 'auto';
 }
 
 export interface SharpenPlatformParams {
@@ -42,6 +45,7 @@ export interface GeneratedPackResponse {
   xPost?: XPost;
   carousel?: CarouselContent;
   reels?: ReelsBlueprint;
+  angle?: PostAngle;
 }
 
 export async function generateContentPack(
@@ -63,6 +67,23 @@ export async function generateContentPack(
   }
 
   return data as GeneratedPackResponse;
+}
+
+export async function generatePostIdeas(brand: BrandProfile): Promise<PostIdea[]> {
+  const response = await fetch('/api/gemini/ideas', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ brand }),
+  });
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(
+      typeof data?.error === 'string' ? data.error : 'Failed to fetch post ideas from Gemini API.',
+    );
+  }
+
+  return Array.isArray(data?.ideas) ? (data.ideas as PostIdea[]) : [];
 }
 
 export async function sharpenPlatformCopy(
