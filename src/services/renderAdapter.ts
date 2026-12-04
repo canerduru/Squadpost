@@ -1,4 +1,9 @@
-import type { BrandProfile, ContentPack } from '../types/content';
+import type {
+  BrandProfile,
+  ContentPack,
+  VisualArchetype,
+  VisualProofFields,
+} from '../types/content';
 import { calculateReelsTiming, slugifyFilename } from '../utils/contentGuardrails';
 
 /**
@@ -86,6 +91,20 @@ export interface ReelsRenderResult {
   durationMs: number;
 }
 
+export interface XCardRenderResult {
+  status: 'completed';
+  packId: string;
+  outputDir: string;
+  mediaPath: string;
+  mediaPublicUrl: string;
+  width: number;
+  height: number;
+  aspectRatio: '16:9' | '1:1';
+  posterCopy?: VisualProofFields;
+  renderedAt: string;
+  durationMs: number;
+}
+
 export interface PackRenderArtifacts {
   carousel: CarouselRenderResult | null;
   reels: ReelsRenderResult | null;
@@ -101,6 +120,11 @@ export interface RenderAdapter {
     brand: BrandProfile,
     options?: { includeFal?: boolean },
   ): Promise<ReelsRenderResult>;
+  renderXCard(
+    pack: ContentPack,
+    brand: BrandProfile,
+    options?: { aspectRatio?: '16:9' | '1:1'; style?: VisualArchetype },
+  ): Promise<XCardRenderResult>;
   getPackRenderArtifacts(packId: string): Promise<PackRenderArtifacts>;
   listAllRenderArtifacts(): Promise<Record<string, PackRenderArtifacts>>;
   openRenderFolder(relativePath: string): Promise<void>;
@@ -235,6 +259,22 @@ export const renderAdapter: RenderAdapter = {
     return requestRenderJson<ReelsRenderResult>('/api/render/reels', {
       method: 'POST',
       body: JSON.stringify({ pack, brand, includeFal: options?.includeFal ?? true }),
+    });
+  },
+
+  async renderXCard(
+    pack: ContentPack,
+    brand: BrandProfile,
+    options?: { aspectRatio?: '16:9' | '1:1'; style?: VisualArchetype },
+  ): Promise<XCardRenderResult> {
+    return requestRenderJson<XCardRenderResult>('/api/render/x-card', {
+      method: 'POST',
+      body: JSON.stringify({
+        pack,
+        brand,
+        aspectRatio: options?.aspectRatio,
+        style: options?.style,
+      }),
     });
   },
 

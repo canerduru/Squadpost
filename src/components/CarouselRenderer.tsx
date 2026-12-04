@@ -12,10 +12,13 @@ import {
   Image as ImageIcon,
   Loader2,
   Plus,
+  Sparkles,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
+import { generateBrandImage } from '../services/geminiService';
 import { renderAdapter, type CarouselRenderResult } from '../services/renderAdapter';
 import type {
   BrandProfile,
@@ -23,6 +26,7 @@ import type {
   CarouselSlide,
   CarouselSlideRole,
   ContentPack,
+  VisualArchetype,
 } from '../types/content';
 import { slugifyFilename } from '../utils/contentGuardrails';
 import {
@@ -56,9 +60,50 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
   const [activeIndex, setActiveIndex] = useState(0);
   const [copiedCaption, setCopiedCaption] = useState(false);
   const [isRendering, setIsRendering] = useState(false);
+  const [isGeneratingVisual, setIsGeneratingVisual] = useState(false);
+  const [isUploadingVisual, setIsUploadingVisual] = useState(false);
   const [renderResult, setRenderResult] = useState<CarouselRenderResult | null>(null);
   const [renderError, setRenderError] = useState<string | null>(null);
   const { visualKit } = brand;
+
+  const handleGenerateSlideVisual = async () => {
+    if (!currentSlide) return;
+    setIsGeneratingVisual(true);
+    setRenderError(null);
+    try {
+      const result = await generateBrandImage({
+        brand,
+        prompt: currentSlide.visualPrompt?.trim() || undefined,
+        contextText: `${currentSlide.headline}. ${currentSlide.body}`,
+        aspectRatio: '4:5',
+        target: 'carousel',
+      });
+      updateSlide({
+        mediaPath: result.mediaPath,
+        mediaPublicUrl: result.mediaPublicUrl,
+      });
+    } catch (err) {
+      setRenderError(err instanceof Error ? err.message : t.carousel.renderJpegsError);
+    } finally {
+      setIsGeneratingVisual(false);
+    }
+  };
+
+  const handleUploadSlideVisual = async (file: File) => {
+    setIsUploadingVisual(true);
+    setRenderError(null);
+    try {
+      const uploaded = await renderAdapter.uploadSceneMedia(file);
+      updateSlide({
+        mediaPath: uploaded.mediaPath,
+        mediaPublicUrl: uploaded.mediaPublicUrl,
+      });
+    } catch (err) {
+      setRenderError(err instanceof Error ? err.message : t.carousel.renderJpegsError);
+    } finally {
+      setIsUploadingVisual(false);
+    }
+  };
 
   useEffect(() => {
     if (!pack?.id) return;
@@ -318,10 +363,18 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
             <div
               data-testid="carousel-live-slide"
               className="relative w-full max-w-[360px] aspect-[4/5] rounded-xl border border-[#EAEAEA] shadow-[0_8px_28px_rgba(0,0,0,0.06)] overflow-hidden flex flex-col justify-between p-7 transition-colors duration-200"
-              style={{
-                backgroundColor: visualKit.bgColor,
-                color: visualKit.textColor,
-              }}
+              style={
+                (activeRole === 'cover' || currentSlide.archetype === 'poster') &&
+                currentSlide.mediaPublicUrl
+                  ? {
+                      background: `linear-gradient(180deg, rgba(10,14,23,0.52) 0%, rgba(10,14,23,0.14) 38%, rgba(10,14,23,0.88) 82%, rgba(10,14,23,0.96) 100%), url("${currentSlide.mediaPublicUrl}") center/cover no-repeat`,
+                      color: '#FFFFFF',
+                    }
+                  : {
+                      backgroundColor: visualKit.bgColor,
+                      color: visualKit.textColor,
+                    }
+              }
             >
               {/* Subtle top hairline accent rule for data-card body slides */}
               {visualKit.carouselTemplate === 'data-card' && activeRole === 'body' && (
@@ -332,16 +385,25 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
               )}
 
               {/* Top slide chrome */}
-              <div className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums opacity-80">
+              <div className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums opacity-90">
                 <span className="flex items-center gap-2 min-w-0">
-                  {showLogo && visualKit.logoPublicUrl && (
-                    <img
-                      src={visualKit.logoPublicUrl}
-                      alt={brand.name}
-                      className="h-5 max-w-[68px] w-auto object-contain rounded-[3px] shrink-0"
-                    />
+                  {showLogo && visualKit.logoPublicUrl ? (
+                    <span
+                      className={
+                        activeRole === 'cover' && currentSlide.mediaPublicUrl
+                          ? 'inline-flex items-center rounded-md bg-white/95 px-2 py-1'
+                          : 'inline-flex items-center'
+                      }
+                    >
+                      <img
+                        src={visualKit.logoPublicUrl}
+                        alt={brand.name}
+                        className="h-5 max-w-[92px] w-auto object-contain rounded-[3px] shrink-0"
+                      />
+                    </span>
+                  ) : (
+                    <span className="truncate">{brand.name}</span>
                   )}
-                  <span className="truncate">{brand.name}</span>
                 </span>
                 <span className="shrink-0">
                   {String(currentSlide.slideNumber).padStart(2, '0')} /{' '}
@@ -349,24 +411,153 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
                 </span>
               </div>
 
-              {/* Center editorial stage tailored by slide role (cover | body | cta) */}
-              <div className="my-auto py-4" data-slide-role={activeRole}>
-                {activeRole === 'cover' ? (
+              {/* Center editorial stage tailored by archetype or slide role */}
+              <div
+                className={
+                  (activeRole === 'cover' || currentSlide.archetype === 'poster') &&
+                  currentSlide.mediaPublicUrl
+                    ? 'mt-auto mb-2 pt-8'
+                    : 'my-auto py-3'
+                }
+                data-slide-role={activeRole}
+              >
+                {currentSlide.mediaPublicUrl &&
+                  activeRole !== 'cover' &&
+                  currentSlide.archetype !== 'poster' &&
+                  currentSlide.archetype !== 'ui-proof' && (
+                    <div
+                      className="mb-3.5 overflow-hidden rounded-lg border"
+                      style={{ borderColor: 'color-mix(in srgb, currentColor 14%, transparent)' }}
+                    >
+                      <img
+                        src={currentSlide.mediaPublicUrl}
+                        alt={currentSlide.headline || brand.name}
+                        className="h-[132px] w-full object-cover block"
+                      />
+                    </div>
+                  )}
+                {currentSlide.archetype === 'before-after' ? (
+                  <div className="space-y-2.5">
+                    <h3
+                      className={`${headingFontClass} text-[19px] leading-[1.15] font-bold tracking-tight`}
+                      style={{ color: visualKit.textColor }}
+                    >
+                      {currentSlide.headline || t.carousel.untitledSlide}
+                    </h3>
+                    <div
+                      className="rounded-lg border p-3 opacity-75"
+                      style={{
+                        backgroundColor: visualKit.surfaceColor,
+                        borderColor: 'color-mix(in srgb, currentColor 12%, transparent)',
+                      }}
+                    >
+                      <span className="inline-block rounded-full bg-[#FEE2E2] px-2 py-0.5 font-mono text-[9px] font-bold tracking-wider text-[#DC2626] mb-1.5">
+                        ✕ {brand.outputLanguage === 'TR' ? 'ESKİDEN' : 'BEFORE'}
+                      </span>
+                      <p className="text-[12px] leading-snug" style={{ color: visualKit.textColor }}>
+                        {currentSlide.proofData?.beforeText || currentSlide.body}
+                      </p>
+                    </div>
+                    <div
+                      className="rounded-lg border-2 p-3 shadow-sm"
+                      style={{
+                        backgroundColor: visualKit.surfaceColor,
+                        borderColor: visualKit.accentColor,
+                      }}
+                    >
+                      <span
+                        className="inline-block rounded-full px-2 py-0.5 font-mono text-[9px] font-bold tracking-wider text-white mb-1.5"
+                        style={{ backgroundColor: visualKit.accentColor }}
+                      >
+                        ✓ {brand.name.toUpperCase()}
+                      </span>
+                      <p className="text-[12px] font-medium leading-snug" style={{ color: visualKit.textColor }}>
+                        {currentSlide.proofData?.afterText || currentSlide.footerNote || currentSlide.headline}
+                      </p>
+                    </div>
+                  </div>
+                ) : currentSlide.archetype === 'metric-proof' ? (
+                  <div className="space-y-2">
+                    <div
+                      className={`${headingFontClass} text-[52px] leading-none font-extrabold tracking-tight tabular-nums`}
+                      style={{ color: visualKit.accentColor }}
+                    >
+                      {currentSlide.proofData?.metricValue || String(currentSlide.slideNumber).padStart(2, '0')}
+                    </div>
+                    <h3
+                      className={`${headingFontClass} text-[20px] leading-[1.16] font-bold tracking-tight`}
+                      style={{ color: visualKit.textColor }}
+                    >
+                      {currentSlide.proofData?.metricLabel || currentSlide.headline}
+                    </h3>
+                    {currentSlide.body && (
+                      <p
+                        className="text-[12.5px] leading-[1.5] opacity-80"
+                        style={{ color: visualKit.textColor }}
+                      >
+                        {currentSlide.body}
+                      </p>
+                    )}
+                  </div>
+                ) : currentSlide.archetype === 'ui-proof' ? (
+                  <div className="space-y-3">
+                    <div
+                      className="overflow-hidden rounded-lg border shadow-sm"
+                      style={{
+                        backgroundColor: visualKit.surfaceColor,
+                        borderColor: 'color-mix(in srgb, currentColor 14%, transparent)',
+                      }}
+                    >
+                      <div
+                        className="flex items-center justify-between px-2.5 py-1.5 border-b"
+                        style={{ borderColor: 'color-mix(in srgb, currentColor 10%, transparent)' }}
+                      >
+                        <span className="flex gap-1">
+                          <span className="h-2 w-2 rounded-full bg-[#EF4444]" />
+                          <span className="h-2 w-2 rounded-full bg-[#F59E0B]" />
+                          <span className="h-2 w-2 rounded-full bg-[#22C55E]" />
+                        </span>
+                        <span className="font-mono text-[9px] opacity-60">{handleWatermark}</span>
+                      </div>
+                      {currentSlide.mediaPublicUrl ? (
+                        <img
+                          src={currentSlide.mediaPublicUrl}
+                          alt={currentSlide.headline}
+                          className="h-[140px] w-full object-cover block"
+                        />
+                      ) : (
+                        <div className="p-3 font-mono text-[11px] leading-relaxed opacity-85">
+                          {currentSlide.body || currentSlide.headline}
+                        </div>
+                      )}
+                    </div>
+                    <h3
+                      className={`${headingFontClass} text-[19px] leading-[1.18] font-bold tracking-tight`}
+                      style={{ color: visualKit.textColor }}
+                    >
+                      {currentSlide.headline || t.carousel.untitledSlide}
+                    </h3>
+                  </div>
+                ) : activeRole === 'cover' || currentSlide.archetype === 'poster' ? (
                   <div>
                     <div
-                      className="w-10 h-[3px] mb-5"
+                      className="w-10 h-[3px] mb-4"
                       style={{ backgroundColor: visualKit.accentColor }}
                     />
                     <h3
-                      className={`${headingFontClass} text-[29px] leading-[1.1] font-semibold tracking-tight`}
-                      style={{ color: visualKit.textColor }}
+                      className={`${headingFontClass} text-[26px] leading-[1.08] font-bold tracking-tight`}
+                      style={{
+                        color: currentSlide.mediaPublicUrl ? '#FFFFFF' : visualKit.textColor,
+                      }}
                     >
                       {currentSlide.headline || t.carousel.untitledSlide}
                     </h3>
                     {currentSlide.body && (
                       <p
-                        className="mt-4 text-[14px] leading-[1.55] opacity-80"
-                        style={{ color: visualKit.textColor }}
+                        className="mt-3 text-[13px] leading-[1.5] opacity-90"
+                        style={{
+                          color: currentSlide.mediaPublicUrl ? '#FFFFFF' : visualKit.textColor,
+                        }}
                       >
                         {currentSlide.body}
                       </p>
@@ -634,6 +825,175 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
                     </button>
                   ))}
                 </div>
+              </div>
+
+              {/* Per-Slide Visual Archetype Selector */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-medium text-[#666666]">
+                  {t.carousel.slideArchetypeLabel}
+                </span>
+                <div className="inline-flex flex-wrap items-center rounded-lg bg-[#F4F4F5] p-0.5 gap-0.5">
+                  {(
+                    [
+                      { id: undefined, label: t.carousel.slideArchetypeDefault },
+                      { id: 'before-after' as VisualArchetype, label: t.carousel.xStyleBeforeAfter },
+                      { id: 'metric-proof' as VisualArchetype, label: t.carousel.xStyleMetric },
+                      { id: 'ui-proof' as VisualArchetype, label: t.carousel.xStyleUiProof },
+                      { id: 'poster' as VisualArchetype, label: t.carousel.xStylePoster },
+                    ] as const
+                  ).map((arch) => {
+                    const active = currentSlide.archetype === arch.id;
+                    return (
+                      <button
+                        key={arch.id ?? 'default'}
+                        type="button"
+                        onClick={() => updateSlide({ archetype: arch.id })}
+                        className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                          active
+                            ? 'bg-white text-[#111111] shadow-xs'
+                            : 'text-[#666666] hover:text-[#111111]'
+                        }`}
+                      >
+                        {arch.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {currentSlide.archetype === 'before-after' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-medium text-[#666666] mb-1">
+                      {t.carousel.xBeforeTextLabel}
+                    </label>
+                    <input
+                      type="text"
+                      value={currentSlide.proofData?.beforeText ?? ''}
+                      onChange={(e) =>
+                        updateSlide({
+                          proofData: { ...(currentSlide.proofData ?? {}), beforeText: e.target.value },
+                        })
+                      }
+                      className="w-full rounded-lg border border-[#EAEAEA] bg-white px-3 py-1.5 text-xs text-[#111111] focus:border-[#111111] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-[#666666] mb-1">
+                      {t.carousel.xAfterTextLabel}
+                    </label>
+                    <input
+                      type="text"
+                      value={currentSlide.proofData?.afterText ?? ''}
+                      onChange={(e) =>
+                        updateSlide({
+                          proofData: { ...(currentSlide.proofData ?? {}), afterText: e.target.value },
+                        })
+                      }
+                      className="w-full rounded-lg border border-[#EAEAEA] bg-white px-3 py-1.5 text-xs text-[#111111] focus:border-[#111111] focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {currentSlide.archetype === 'metric-proof' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-medium text-[#666666] mb-1">
+                      {t.carousel.xMetricValueLabel}
+                    </label>
+                    <input
+                      type="text"
+                      value={currentSlide.proofData?.metricValue ?? ''}
+                      onChange={(e) =>
+                        updateSlide({
+                          proofData: { ...(currentSlide.proofData ?? {}), metricValue: e.target.value },
+                        })
+                      }
+                      className="w-full rounded-lg border border-[#EAEAEA] bg-white px-3 py-1.5 text-xs text-[#111111] focus:border-[#111111] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-[#666666] mb-1">
+                      {t.carousel.xMetricLabelLabel}
+                    </label>
+                    <input
+                      type="text"
+                      value={currentSlide.proofData?.metricLabel ?? ''}
+                      onChange={(e) =>
+                        updateSlide({
+                          proofData: { ...(currentSlide.proofData ?? {}), metricLabel: e.target.value },
+                        })
+                      }
+                      className="w-full rounded-lg border border-[#EAEAEA] bg-white px-3 py-1.5 text-xs text-[#111111] focus:border-[#111111] focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Per-Slide Visual Controls (Gemini AI Image or Upload) */}
+              <div className="rounded-lg border border-dashed border-[#EAEAEA] bg-[#FAFAFA] p-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-[#666666]">
+                    {t.carousel.slideVisualLabel}
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void handleGenerateSlideVisual()}
+                      disabled={isGeneratingVisual}
+                      className="inline-flex items-center gap-1 rounded-md bg-[#111111] px-2.5 py-1 text-[11px] font-medium text-white transition-colors hover:bg-[#262626] disabled:opacity-50"
+                    >
+                      {isGeneratingVisual ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Sparkles className="h-3 w-3" />
+                      )}
+                      <span>
+                        {isGeneratingVisual ? t.carousel.genAiWorking : t.carousel.genAiImage}
+                      </span>
+                    </button>
+
+                    <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1 text-[11px] font-medium text-[#111111] transition-colors hover:border-[#111111]">
+                      {isUploadingVisual ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Upload className="h-3 w-3" />
+                      )}
+                      <span>{t.carousel.uploadImage}</span>
+                      <input
+                        type="file"
+                        accept=".png,.jpg,.jpeg,.webp"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) void handleUploadSlideVisual(file);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+
+                    {currentSlide.mediaPublicUrl && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateSlide({ mediaPath: undefined, mediaPublicUrl: undefined })
+                        }
+                        className="inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2 py-1 text-[11px] font-medium text-[#666666] hover:text-[#DC2626]"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        <span>{t.carousel.removeImage}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  value={currentSlide.visualPrompt ?? ''}
+                  onChange={(e) => updateSlide({ visualPrompt: e.target.value })}
+                  placeholder={t.carousel.visualPromptPlaceholder}
+                  className="w-full rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1.5 text-xs text-[#111111] focus:border-[#111111] focus:outline-none"
+                />
               </div>
 
               <div>

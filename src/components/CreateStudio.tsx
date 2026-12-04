@@ -853,7 +853,7 @@ export function CreateStudio({
                     {activeBrand.outputLanguage}
                   </strong>{' '}
                   · {t.create.usingModel}{' '}
-                  <span className="font-mono text-[11px]">gemini-2.5-flash</span>
+                  <span className="font-mono text-[11px]">gemini-3.5-flash</span>
                 </span>
               </div>
             )}

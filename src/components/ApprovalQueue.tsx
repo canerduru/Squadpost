@@ -10,24 +10,30 @@ import {
   Copy,
   Download,
   FileAudio,
+  FolderOpen,
+  Image as ImageIcon,
   Layers,
   List,
   Loader2,
   Plus,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
   Trash2,
+  Upload,
   X,
   XCircle,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
 import {
+  generateBrandImage,
   generateContentPack,
   generateHookVariations,
   sharpenPlatformCopy,
 } from '../services/geminiService';
 import { publishAdapter } from '../services/publishAdapter';
+import { renderAdapter } from '../services/renderAdapter';
 import type {
   BrandProfile,
   ContentPack,
@@ -46,7 +52,9 @@ import {
   estimatePackCost,
   formatXPostForClipboard,
   getDefaultScheduleInputValue,
+  hasBrandLogo,
   isoToDatetimeLocal,
+  resolveXCardShowLogo,
 } from '../utils/studioHelpers';
 import { CarouselRenderer } from './CarouselRenderer';
 import { ReelsStoryboard } from './ReelsStoryboard';
@@ -515,6 +523,97 @@ export function ApprovalQueue({
     updateXPost({
       thread: selectedPack.xPost.thread.filter((_, idx) => idx !== index),
     });
+  };
+
+  const [isGeneratingXVisual, setIsGeneratingXVisual] = useState(false);
+  const [isRenderingXCard, setIsRenderingXCard] = useState(false);
+  const [isUploadingXVisual, setIsUploadingXVisual] = useState(false);
+  const [showXPosterEditor, setShowXPosterEditor] = useState(false);
+  const [xVisualError, setXVisualError] = useState<string | null>(null);
+
+  const handleGenerateXAiImage = async () => {
+    if (!selectedPack?.xPost || !selectedBrand) return;
+    setIsGeneratingXVisual(true);
+    setXVisualError(null);
+    try {
+      const aspectRatio = selectedPack.xPost.mediaAspectRatio ?? '16:9';
+      const aiImage = await generateBrandImage({
+        brand: selectedBrand,
+        prompt: selectedPack.xPost.visualPrompt?.trim() || undefined,
+        contextText: selectedPack.xPost.mainPost,
+        aspectRatio,
+        target: 'x',
+      });
+      // Automatically composite the AI artwork + crisp brand headline + logo into a ready-to-post X card
+      const packWithAiVisual: ContentPack = {
+        ...selectedPack,
+        xPost: {
+          ...selectedPack.xPost,
+          mediaPath: aiImage.mediaPath,
+          mediaPublicUrl: aiImage.mediaPublicUrl,
+          rawMediaPath: aiImage.mediaPath,
+          mediaAspectRatio: aspectRatio,
+        },
+      };
+      const card = await renderAdapter.renderXCard(packWithAiVisual, selectedBrand, {
+        aspectRatio,
+        style: selectedPack.xPost.mediaStyle ?? 'poster',
+      });
+      updateXPost({
+        mediaPath: card.mediaPath,
+        mediaPublicUrl: card.mediaPublicUrl,
+        rawMediaPath: aiImage.mediaPath,
+        mediaAspectRatio: card.aspectRatio,
+        mediaStyle: selectedPack.xPost.mediaStyle ?? 'poster',
+        posterCopy: card.posterCopy ?? selectedPack.xPost.posterCopy,
+      });
+    } catch (err) {
+      setXVisualError(err instanceof Error ? err.message : 'Failed to generate X visual.');
+    } finally {
+      setIsGeneratingXVisual(false);
+    }
+  };
+
+  const handleRenderXCard = async () => {
+    if (!selectedPack?.xPost || !selectedBrand) return;
+    setIsRenderingXCard(true);
+    setXVisualError(null);
+    try {
+      const aspectRatio = selectedPack.xPost.mediaAspectRatio ?? '16:9';
+      const style = selectedPack.xPost.mediaStyle ?? 'bold-type';
+      const result = await renderAdapter.renderXCard(selectedPack, selectedBrand, {
+        aspectRatio,
+        style,
+      });
+      updateXPost({
+        mediaPath: result.mediaPath,
+        mediaPublicUrl: result.mediaPublicUrl,
+        mediaAspectRatio: result.aspectRatio,
+        mediaStyle: style,
+        posterCopy: result.posterCopy ?? selectedPack.xPost.posterCopy,
+      });
+    } catch (err) {
+      setXVisualError(err instanceof Error ? err.message : 'Failed to render X card.');
+    } finally {
+      setIsRenderingXCard(false);
+    }
+  };
+
+  const handleUploadXVisual = async (file: File) => {
+    setIsUploadingXVisual(true);
+    setXVisualError(null);
+    try {
+      const uploaded = await renderAdapter.uploadSceneMedia(file);
+      updateXPost({
+        mediaPath: uploaded.mediaPath,
+        mediaPublicUrl: uploaded.mediaPublicUrl,
+        rawMediaPath: uploaded.mediaPath,
+      });
+    } catch (err) {
+      setXVisualError(err instanceof Error ? err.message : 'Failed to upload X visual.');
+    } finally {
+      setIsUploadingXVisual(false);
+    }
   };
 
   return (
@@ -1213,6 +1312,20 @@ export function ApprovalQueue({
                         {selectedPack.xPost.mainPost}
                       </div>
 
+                      {selectedPack.xPost.mediaPublicUrl && (
+                        <div className="overflow-hidden rounded-xl border border-[#EAEAEA] bg-black/5">
+                          <img
+                            src={selectedPack.xPost.mediaPublicUrl}
+                            alt={selectedPack.title}
+                            className={`w-full object-cover block ${
+                              selectedPack.xPost.mediaAspectRatio === '1:1'
+                                ? 'max-h-[420px] aspect-square mx-auto'
+                                : 'max-h-[360px] aspect-video'
+                            }`}
+                          />
+                        </div>
+                      )}
+
                       {selectedPack.xPost.thread.length > 0 && (
                         <div className="space-y-2.5 border-t border-[#EAEAEA] pt-3">
                           {selectedPack.xPost.thread.map((reply, idx) => (
@@ -1225,6 +1338,387 @@ export function ApprovalQueue({
                           ))}
                         </div>
                       )}
+                    </div>
+
+                    {/* X Visual Generator / Branded Card / Upload Panel */}
+                    <div className="rounded-xl border border-dashed border-[#EAEAEA] bg-[#FAFAFA]/60 p-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-semibold text-[#111111]">
+                            {t.carousel.xVisualTitle}
+                          </div>
+                          <p className="text-[11px] text-[#666666]">{t.carousel.xVisualHint}</p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <div className="inline-flex flex-wrap items-center rounded-md bg-[#EFEFEF] p-0.5 gap-0.5">
+                            {(
+                              [
+                                { id: 'poster' as const, label: t.carousel.xStylePoster },
+                                { id: 'split' as const, label: t.carousel.xStyleSplit },
+                                { id: 'bold-type' as const, label: t.carousel.xStyleBoldType },
+                                { id: 'before-after' as const, label: t.carousel.xStyleBeforeAfter },
+                                { id: 'metric-proof' as const, label: t.carousel.xStyleMetric },
+                                { id: 'ui-proof' as const, label: t.carousel.xStyleUiProof },
+                              ] as const
+                            ).map((st) => {
+                              const active = (selectedPack.xPost?.mediaStyle ?? 'poster') === st.id;
+                              return (
+                                <button
+                                  key={st.id}
+                                  type="button"
+                                  onClick={() => updateXPost({ mediaStyle: st.id })}
+                                  className={`rounded px-2 py-0.5 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                                    active
+                                      ? 'bg-white text-[#111111] shadow-xs'
+                                      : 'text-[#666666] hover:text-[#111111]'
+                                  }`}
+                                >
+                                  {st.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          <div className="inline-flex items-center rounded-md bg-[#EFEFEF] p-0.5">
+                            {(['16:9', '1:1'] as const).map((ratio) => {
+                              const active = (selectedPack.xPost?.mediaAspectRatio ?? '16:9') === ratio;
+                              return (
+                                <button
+                                  key={ratio}
+                                  type="button"
+                                  onClick={() => updateXPost({ mediaAspectRatio: ratio })}
+                                  className={`rounded px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                                    active
+                                      ? 'bg-white text-[#111111] shadow-xs'
+                                      : 'text-[#666666] hover:text-[#111111]'
+                                  }`}
+                                >
+                                  {ratio === '16:9' ? t.carousel.xAspectWide : t.carousel.xAspectSquare}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          {hasBrandLogo(selectedBrand) && (
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={resolveXCardShowLogo(selectedPack.xPost, selectedBrand)}
+                              onClick={() =>
+                                updateXPost({
+                                  showLogo: !resolveXCardShowLogo(selectedPack.xPost, selectedBrand),
+                                })
+                              }
+                              className="inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2 py-1 text-[11px] font-medium text-[#111111] hover:border-[#111111]"
+                            >
+                              <span
+                                className={`h-1.5 w-1.5 rounded-full ${
+                                  resolveXCardShowLogo(selectedPack.xPost, selectedBrand)
+                                    ? 'bg-[#22C55E]'
+                                    : 'bg-[#64748B]'
+                                }`}
+                              />
+                              <span>
+                                {resolveXCardShowLogo(selectedPack.xPost, selectedBrand)
+                                  ? t.carousel.xLogoOn
+                                  : t.carousel.xLogoOff}
+                              </span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <input
+                        type="text"
+                        value={selectedPack.xPost.visualPrompt ?? ''}
+                        onChange={(e) => updateXPost({ visualPrompt: e.target.value })}
+                        placeholder={t.carousel.xVisualPromptPlaceholder}
+                        className="w-full rounded-lg border border-[#EAEAEA] bg-white px-3 py-1.5 text-xs text-[#111111] focus:border-[#111111] focus:outline-none"
+                      />
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleGenerateXAiImage()}
+                          disabled={isGeneratingXVisual}
+                          className="inline-flex items-center gap-1.5 rounded-md bg-[#111111] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#262626] disabled:opacity-50 transition-colors"
+                        >
+                          {isGeneratingXVisual ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Sparkles className="h-3.5 w-3.5" />
+                          )}
+                          <span>
+                            {isGeneratingXVisual
+                              ? t.carousel.xGenAiWorking
+                              : t.carousel.xGenAiImage}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => void handleRenderXCard()}
+                          disabled={isRenderingXCard}
+                          className="inline-flex items-center gap-1.5 rounded-md border border-[#EAEAEA] bg-white px-3 py-1.5 text-xs font-medium text-[#111111] hover:border-[#111111] disabled:opacity-50 transition-colors"
+                        >
+                          {isRenderingXCard ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <ImageIcon className="h-3.5 w-3.5" />
+                          )}
+                          <span>
+                            {isRenderingXCard
+                              ? t.carousel.xRenderCardWorking
+                              : t.carousel.xRenderCard}
+                          </span>
+                        </button>
+
+                        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[#EAEAEA] bg-white px-3 py-1.5 text-xs font-medium text-[#111111] hover:border-[#111111] transition-colors">
+                          {isUploadingXVisual ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Upload className="h-3.5 w-3.5" />
+                          )}
+                          <span>{t.carousel.xUploadImage}</span>
+                          <input
+                            type="file"
+                            accept=".png,.jpg,.jpeg,.webp"
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (file) void handleUploadXVisual(file);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+
+                        {selectedPack.xPost.mediaPath && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void renderAdapter.openRenderFolder(selectedPack.xPost!.mediaPath!)
+                              }
+                              className="inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1.5 text-xs font-medium text-[#111111] hover:border-[#111111]"
+                            >
+                              <FolderOpen className="h-3.5 w-3.5" />
+                              <span>{t.carousel.xOpenFolder}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateXPost({
+                                  mediaPath: undefined,
+                                  mediaPublicUrl: undefined,
+                                  rawMediaPath: undefined,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1.5 text-xs font-medium text-[#666666] hover:text-[#DC2626]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              <span>{t.carousel.xRemoveImage}</span>
+                            </button>
+                          </>
+                        )}
+                      </div>
+
+                      {xVisualError && (
+                        <p role="alert" className="text-xs text-[#DC2626]">
+                          {xVisualError}
+                        </p>
+                      )}
+
+                      {/* Collapsible Live Poster Copy & Proof Fields Editor */}
+                      <div className="pt-2 border-t border-[#EAEAEA]">
+                        <button
+                          type="button"
+                          onClick={() => setShowXPosterEditor((prev) => !prev)}
+                          className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#666666] hover:text-[#111111]"
+                        >
+                          {showXPosterEditor ? (
+                            <ChevronDown className="h-3.5 w-3.5" />
+                          ) : (
+                            <ChevronRight className="h-3.5 w-3.5" />
+                          )}
+                          <span>{t.carousel.xEditPosterCopy}</span>
+                        </button>
+
+                        {showXPosterEditor && (
+                          <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <div>
+                              <label className="block text-[11px] text-[#666666] mb-1">
+                                {t.carousel.xEyebrowLabel}
+                              </label>
+                              <input
+                                type="text"
+                                value={selectedPack.xPost.posterCopy?.eyebrow ?? ''}
+                                onChange={(e) =>
+                                  updateXPost({
+                                    posterCopy: {
+                                      ...(selectedPack.xPost?.posterCopy ?? {}),
+                                      eyebrow: e.target.value,
+                                    },
+                                  })
+                                }
+                                className="w-full rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1.5 text-xs text-[#111111] focus:border-[#111111] focus:outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] text-[#666666] mb-1">
+                                {t.carousel.xCtaLabel}
+                              </label>
+                              <input
+                                type="text"
+                                value={selectedPack.xPost.posterCopy?.ctaLabel ?? ''}
+                                onChange={(e) =>
+                                  updateXPost({
+                                    posterCopy: {
+                                      ...(selectedPack.xPost?.posterCopy ?? {}),
+                                      ctaLabel: e.target.value,
+                                    },
+                                  })
+                                }
+                                className="w-full rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1.5 text-xs text-[#111111] focus:border-[#111111] focus:outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] text-[#666666] mb-1">
+                                {t.carousel.xHeadlineLeadLabel}
+                              </label>
+                              <input
+                                type="text"
+                                value={selectedPack.xPost.posterCopy?.headlineLead ?? ''}
+                                onChange={(e) =>
+                                  updateXPost({
+                                    posterCopy: {
+                                      ...(selectedPack.xPost?.posterCopy ?? {}),
+                                      headlineLead: e.target.value,
+                                    },
+                                  })
+                                }
+                                className="w-full rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1.5 text-xs text-[#111111] focus:border-[#111111] focus:outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] text-[#666666] mb-1">
+                                {t.carousel.xHeadlineAccentLabel}
+                              </label>
+                              <input
+                                type="text"
+                                value={selectedPack.xPost.posterCopy?.headlineAccent ?? ''}
+                                onChange={(e) =>
+                                  updateXPost({
+                                    posterCopy: {
+                                      ...(selectedPack.xPost?.posterCopy ?? {}),
+                                      headlineAccent: e.target.value,
+                                    },
+                                  })
+                                }
+                                className="w-full rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1.5 text-xs text-[#111111] focus:border-[#111111] focus:outline-none"
+                              />
+                            </div>
+                            <div className="sm:col-span-2">
+                              <label className="block text-[11px] text-[#666666] mb-1">
+                                {t.carousel.xSubcopyLabel}
+                              </label>
+                              <input
+                                type="text"
+                                value={selectedPack.xPost.posterCopy?.subcopy ?? ''}
+                                onChange={(e) =>
+                                  updateXPost({
+                                    posterCopy: {
+                                      ...(selectedPack.xPost?.posterCopy ?? {}),
+                                      subcopy: e.target.value,
+                                    },
+                                  })
+                                }
+                                className="w-full rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1.5 text-xs text-[#111111] focus:border-[#111111] focus:outline-none"
+                              />
+                            </div>
+                            {selectedPack.xPost.mediaStyle === 'before-after' && (
+                              <>
+                                <div>
+                                  <label className="block text-[11px] text-[#666666] mb-1">
+                                    {t.carousel.xBeforeTextLabel}
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={selectedPack.xPost.posterCopy?.beforeText ?? ''}
+                                    onChange={(e) =>
+                                      updateXPost({
+                                        posterCopy: {
+                                          ...(selectedPack.xPost?.posterCopy ?? {}),
+                                          beforeText: e.target.value,
+                                        },
+                                      })
+                                    }
+                                    className="w-full rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1.5 text-xs text-[#111111] focus:border-[#111111] focus:outline-none"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[11px] text-[#666666] mb-1">
+                                    {t.carousel.xAfterTextLabel}
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={selectedPack.xPost.posterCopy?.afterText ?? ''}
+                                    onChange={(e) =>
+                                      updateXPost({
+                                        posterCopy: {
+                                          ...(selectedPack.xPost?.posterCopy ?? {}),
+                                          afterText: e.target.value,
+                                        },
+                                      })
+                                    }
+                                    className="w-full rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1.5 text-xs text-[#111111] focus:border-[#111111] focus:outline-none"
+                                  />
+                                </div>
+                              </>
+                            )}
+                            {selectedPack.xPost.mediaStyle === 'metric-proof' && (
+                              <>
+                                <div>
+                                  <label className="block text-[11px] text-[#666666] mb-1">
+                                    {t.carousel.xMetricValueLabel}
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={selectedPack.xPost.posterCopy?.metricValue ?? ''}
+                                    onChange={(e) =>
+                                      updateXPost({
+                                        posterCopy: {
+                                          ...(selectedPack.xPost?.posterCopy ?? {}),
+                                          metricValue: e.target.value,
+                                        },
+                                      })
+                                    }
+                                    className="w-full rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1.5 text-xs text-[#111111] focus:border-[#111111] focus:outline-none"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[11px] text-[#666666] mb-1">
+                                    {t.carousel.xMetricLabelLabel}
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={selectedPack.xPost.posterCopy?.metricLabel ?? ''}
+                                    onChange={(e) =>
+                                      updateXPost({
+                                        posterCopy: {
+                                          ...(selectedPack.xPost?.posterCopy ?? {}),
+                                          metricLabel: e.target.value,
+                                        },
+                                      })
+                                    }
+                                    className="w-full rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1.5 text-xs text-[#111111] focus:border-[#111111] focus:outline-none"
+                                  />
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     </div>
 
                     {/* Inline 3 Hook Variations Strip (X) */}

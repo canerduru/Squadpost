@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { chromium, type Browser } from 'playwright-core';
-import type { BrandProfile, ContentPack, ReelsScene } from '../src/types/content.ts';
+import type { BrandProfile, ContentPack, ReelsScene, XCardStyle } from '../src/types/content.ts';
 import {
   buildWorkerRenderPayload,
   type CarouselRenderResult,
@@ -15,9 +15,12 @@ import {
 import { calculateReelsTiming } from '../src/utils/contentGuardrails.ts';
 import {
   buildSlidePlaywrightHtml,
+  buildXCardPlaywrightHtml,
   resolveCarouselShowLogo,
   resolveReelsShowLogo,
+  resolveXCardShowLogo,
   safeColorInputValue,
+  type DistilledPosterCopy,
 } from '../src/utils/studioHelpers.ts';
 
 const execFileAsync = promisify(execFile);
@@ -124,6 +127,7 @@ export function buildReelSceneHtml(params: {
   captionPosition: 'bottom' | 'center';
   elapsedLabel: string;
   screenImageDataUri?: string;
+  backgroundImageDataUri?: string;
   transparentOverlay?: boolean;
   logoDataUri?: string;
 }): string {
@@ -135,6 +139,7 @@ export function buildReelSceneHtml(params: {
     captionPosition,
     elapsedLabel,
     screenImageDataUri,
+    backgroundImageDataUri,
     transparentOverlay = false,
     logoDataUri,
   } = params;
@@ -148,16 +153,19 @@ export function buildReelSceneHtml(params: {
 
   const backgroundCss = transparentOverlay
     ? 'linear-gradient(180deg, rgba(0,0,0,0.62) 0%, rgba(0,0,0,0.08) 28%, rgba(0,0,0,0.12) 62%, rgba(0,0,0,0.78) 100%)'
-    : scene.type === 'ai_broll_hook'
-      ? `linear-gradient(160deg, #18181B 0%, #27272A 52%, ${safeAccent}55 100%)`
-      : scene.type === 'screen_demo'
-        ? 'linear-gradient(180deg, #111111 0%, #1C1917 100%)'
-        : 'linear-gradient(175deg, #141414 0%, #1F1F23 100%)';
+    : backgroundImageDataUri
+      ? `linear-gradient(180deg, rgba(11,14,20,0.68) 0%, rgba(11,14,20,0.22) 32%, rgba(11,14,20,0.28) 60%, rgba(11,14,20,0.84) 100%), url("${backgroundImageDataUri}") center/cover no-repeat`
+      : scene.type === 'ai_broll_hook'
+        ? `linear-gradient(160deg, #18181B 0%, #27272A 52%, ${safeAccent}55 100%)`
+        : scene.type === 'screen_demo'
+          ? 'linear-gradient(180deg, #111111 0%, #1C1917 100%)'
+          : 'linear-gradient(175deg, #141414 0%, #1F1F23 100%)';
 
-  const typeBadge = escapeHtml(scene.type.replace(/_/g, ' ').toUpperCase());
   const onScreenText = escapeHtml(scene.onScreenText || '');
   const voiceover = escapeHtml(scene.voiceover || '');
   const brandName = escapeHtml(brand.name);
+  const sceneCounter = `${String(sceneIndex + 1).padStart(2, '0')} / ${String(totalScenes).padStart(2, '0')}`;
+  const isKineticHero = scene.type === 'kinetic_title' || scene.type === 'data_highlight';
   const progressBars = Array.from({ length: totalScenes }, (_, idx) => {
     const filled = idx <= sceneIndex ? '100%' : '0%';
     return `<div class="bar-track"><div class="bar-fill" style="width:${filled}"></div></div>`;
@@ -226,18 +234,27 @@ export function buildReelSceneHtml(params: {
       padding: 48px 0;
     }
     .kinetic-card {
-      background: rgba(0,0,0,0.48);
-      border: 2px solid rgba(255,255,255,0.14);
+      background: ${isKineticHero ? 'transparent' : 'rgba(11,14,20,0.62)'};
+      border: ${isKineticHero ? 'none' : '1.5px solid rgba(255,255,255,0.16)'};
       border-radius: 28px;
-      padding: 48px 52px;
+      padding: ${isKineticHero ? '16px 8px' : '44px 48px'};
+      backdrop-filter: ${isKineticHero ? 'none' : 'blur(10px)'};
+    }
+    .kinetic-accent-rule {
+      width: 96px;
+      height: 8px;
+      border-radius: 999px;
+      background: ${safeAccent};
+      margin-bottom: 28px;
     }
     .kinetic-text {
       font-family: ${headingFontCss};
-      font-size: 74px;
-      line-height: 1.18;
-      font-weight: 700;
-      letter-spacing: -0.02em;
+      font-size: ${scene.type === 'data_highlight' ? '88px' : '74px'};
+      line-height: 1.14;
+      font-weight: 800;
+      letter-spacing: -0.025em;
       color: #FFFFFF;
+      text-shadow: 0 8px 30px rgba(0,0,0,0.52);
     }
     .bottom-strip {
       border-top: 2px solid rgba(255,255,255,0.14);
@@ -279,8 +296,8 @@ export function buildReelSceneHtml(params: {
     <div class="top-stack">
       <div class="bars">${progressBars}</div>
       <div class="meta-row">
-        <span class="badge">${typeBadge}</span>
-        <span class="timecode">${escapeHtml(elapsedLabel)}</span>
+        <span class="badge">${brandName}</span>
+        <span class="timecode">${sceneCounter}</span>
       </div>
     </div>
     <div class="stage">
@@ -290,6 +307,7 @@ export function buildReelSceneHtml(params: {
           : ''
       }
       <div class="kinetic-card">
+        ${isKineticHero ? '<div class="kinetic-accent-rule"></div>' : ''}
         <p class="kinetic-text">${onScreenText}</p>
       </div>
     </div>
@@ -297,8 +315,7 @@ export function buildReelSceneHtml(params: {
       <p class="voiceover">“${voiceover}”</p>
       <div class="footer-meta">
         <span class="footer-brand">
-          ${logoDataUri ? `<img class="footer-logo" src="${logoDataUri}" alt="" />` : ''}
-          <span>${brandName}</span>
+          ${logoDataUri ? `<img class="footer-logo" src="${logoDataUri}" alt="${brandName}" />` : `<span>${brandName}</span>`}
         </span>
         <span>${String(sceneIndex + 1).padStart(2, '0')} / ${String(totalScenes).padStart(2, '0')}</span>
       </div>
@@ -445,6 +462,7 @@ export async function renderCarouselToJpegs(
 
       for (let idx = 0; idx < job.slides.length; idx++) {
         const slide = job.slides[idx];
+        const slideImageDataUri = loadLocalImageAsDataUri(rootDir, slide.mediaPath);
         const html = buildSlidePlaywrightHtml({
           slide,
           index: idx,
@@ -452,6 +470,7 @@ export async function renderCarouselToJpegs(
           brand,
           stepPrefix,
           logoDataUri,
+          slideImageDataUri,
         });
 
         await page.setContent(html, { waitUntil: 'domcontentloaded' });
@@ -778,10 +797,7 @@ export async function renderReelsToMp4(
         cursorSec += dur;
 
         const brollPath = brollClipMap.get(scene.sceneNumber);
-        const uploadedMediaAbs =
-          scene.type === 'screen_demo' && scene.mediaPath
-            ? path.resolve(rootDir, scene.mediaPath)
-            : null;
+        const uploadedMediaAbs = scene.mediaPath ? path.resolve(rootDir, scene.mediaPath) : null;
         const hasUploadedVideo =
           Boolean(uploadedMediaAbs && fs.existsSync(uploadedMediaAbs)) &&
           /\.(mp4|mov|webm|m4v)$/i.test(uploadedMediaAbs!);
@@ -823,6 +839,8 @@ export async function renderReelsToMp4(
             omitBackground: true,
           });
 
+          const fadeSec = Math.min(0.2, Number((dur / 5).toFixed(2)));
+          const fadeOutStart = Math.max(0, Number((dur - fadeSec).toFixed(2)));
           await execFileAsync(ffmpegBin, [
             '-y',
             '-stream_loop',
@@ -834,7 +852,7 @@ export async function renderReelsToMp4(
             '-t',
             String(dur),
             '-filter_complex',
-            '[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,setsar=1[bg];[bg][1:v]overlay=0:0:shortest=0,format=yuv420p[out]',
+            `[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,setsar=1[bg];[bg][1:v]overlay=0:0:shortest=0,fade=t=in:st=0:d=${fadeSec},fade=t=out:st=${fadeOutStart}:d=${fadeSec},format=yuv420p[out]`,
             '-map',
             '[out]',
             ...SEGMENT_H264_ARGS,
@@ -842,11 +860,17 @@ export async function renderReelsToMp4(
           ]);
         } else {
           let screenImageDataUri: string | undefined;
+          let backgroundImageDataUri: string | undefined;
           if (hasUploadedImage && uploadedMediaAbs) {
             const ext = path.extname(uploadedMediaAbs).toLowerCase().replace('.', '');
             const mime = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
             const b64 = fs.readFileSync(uploadedMediaAbs).toString('base64');
-            screenImageDataUri = `data:${mime};base64,${b64}`;
+            const dataUri = `data:${mime};base64,${b64}`;
+            if (scene.type === 'screen_demo') {
+              screenImageDataUri = dataUri;
+            } else {
+              backgroundImageDataUri = dataUri;
+            }
           }
 
           const html = buildReelSceneHtml({
@@ -857,6 +881,7 @@ export async function renderReelsToMp4(
             captionPosition: job.captionPosition,
             elapsedLabel,
             screenImageDataUri,
+            backgroundImageDataUri,
             logoDataUri,
           });
 
@@ -866,16 +891,33 @@ export async function renderReelsToMp4(
           const pngPath = path.join(framesDir, `scene-${String(idx + 1).padStart(2, '0')}.png`);
           await page.screenshot({ path: pngPath, type: 'png' });
 
+          // $0 Ken Burns subtle zoom + smooth fade transitions (single-frame decode into zoompan)
+          const frames = Math.max(15, Math.round(dur * 30));
+          const fadeSec = Math.min(0.2, Number((dur / 5).toFixed(2)));
+          const fadeOutStart = Math.max(0, Number((dur - fadeSec).toFixed(2)));
+          const isZoomIn = idx % 2 === 0;
+          const maxZoom = scene.type === 'screen_demo' ? 1.025 : 1.055;
+          const deltaZoom = (maxZoom - 1).toFixed(3);
+          const zoomExpr = isZoomIn
+            ? `1+${deltaZoom}*on/${frames}`
+            : `${maxZoom.toFixed(3)}-${deltaZoom}*on/${frames}`;
+          const vf = [
+            'scale=1296:2304:flags=bilinear',
+            `zoompan=z='${zoomExpr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=1080x1920:fps=30`,
+            `fade=t=in:st=0:d=${fadeSec}`,
+            `fade=t=out:st=${fadeOutStart}:d=${fadeSec}`,
+            'setsar=1',
+            'format=yuv420p',
+          ].join(',');
+
           await execFileAsync(ffmpegBin, [
             '-y',
-            '-loop',
-            '1',
             '-i',
             pngPath,
             '-t',
             String(dur),
             '-vf',
-            'fps=30,setsar=1,format=yuv420p',
+            vf,
             ...SEGMENT_H264_ARGS,
             segmentPath,
           ]);
@@ -931,6 +973,101 @@ export async function renderReelsToMp4(
     durationSec: totalDurationSec,
     falUsed,
     falWarnings,
+    renderedAt: new Date().toISOString(),
+    durationMs: Date.now() - startedAt,
+  };
+}
+
+export interface XCardRenderResult {
+  status: 'completed';
+  packId: string;
+  outputDir: string;
+  mediaPath: string;
+  mediaPublicUrl: string;
+  width: number;
+  height: number;
+  aspectRatio: '16:9' | '1:1';
+  posterCopy?: DistilledPosterCopy;
+  renderedAt: string;
+  durationMs: number;
+}
+
+export async function renderXCardToJpeg(
+  pack: ContentPack,
+  brand: BrandProfile,
+  options?: {
+    rootDir?: string;
+    aspectRatio?: '16:9' | '1:1';
+    style?: XCardStyle;
+    distilledCopy?: DistilledPosterCopy;
+  },
+): Promise<XCardRenderResult> {
+  const startedAt = Date.now();
+  if (!pack.xPost) {
+    throw new Error('This content pack does not contain an X post to render.');
+  }
+
+  const aspectRatio: '16:9' | '1:1' = options?.aspectRatio ?? pack.xPost.mediaAspectRatio ?? '16:9';
+  const width = aspectRatio === '1:1' ? 1080 : 1600;
+  const height = aspectRatio === '1:1' ? 1080 : 900;
+  const rootDir = options?.rootDir ?? process.cwd();
+  const outputDir = path.join('renders', pack.id);
+  const absOutputDir = path.resolve(rootDir, outputDir);
+  fs.mkdirSync(absOutputDir, { recursive: true });
+
+  const logoDataUri = resolveXCardShowLogo(pack.xPost, brand)
+    ? loadLocalImageAsDataUri(rootDir, brand.visualKit.logoPath)
+    : undefined;
+  // Prefer preserved rawMediaPath (AI/uploaded artwork), else non-x-card mediaPath
+  const existingVisualPath =
+    pack.xPost.rawMediaPath ||
+    (pack.xPost.mediaPath && !pack.xPost.mediaPath.includes('x-card-')
+      ? pack.xPost.mediaPath
+      : undefined);
+  const visualImageDataUri = loadLocalImageAsDataUri(rootDir, existingVisualPath);
+
+  const html = buildXCardPlaywrightHtml({
+    xPost: pack.xPost,
+    brand,
+    aspectRatio,
+    style: options?.style ?? pack.xPost.mediaStyle,
+    logoDataUri,
+    visualImageDataUri,
+    distilledCopy: options?.distilledCopy,
+  });
+
+  const fileName = `x-card-${aspectRatio === '1:1' ? '1x1' : '16x9'}-${Date.now()}.jpg`;
+  const absFilePath = path.join(absOutputDir, fileName);
+
+  await withSharedBrowser(async (browser) => {
+    const page = await browser.newPage({
+      viewport: { width, height },
+      deviceScaleFactor: 1,
+    });
+    try {
+      await page.setContent(html, { waitUntil: 'domcontentloaded' });
+      await waitForPageFonts(page);
+      await page.screenshot({
+        path: absFilePath,
+        type: 'jpeg',
+        quality: 92,
+      });
+    } finally {
+      await page.close();
+    }
+  });
+
+  const mediaPath = path.join(outputDir, fileName);
+  return {
+    status: 'completed',
+    packId: pack.id,
+    outputDir,
+    mediaPath,
+    mediaPublicUrl: toPosixPublicUrl(mediaPath),
+    width,
+    height,
+    aspectRatio,
+    posterCopy: { ...(options?.distilledCopy ?? {}), ...(pack.xPost.posterCopy ?? {}) },
     renderedAt: new Date().toISOString(),
     durationMs: Date.now() - startedAt,
   };

@@ -12,12 +12,14 @@ import {
   Play,
   Plus,
   RotateCcw,
+  Sparkles,
   Trash2,
   Upload,
   Volume2,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
+import { generateBrandImage } from '../services/geminiService';
 import { renderAdapter, type ReelsRenderResult } from '../services/renderAdapter';
 import type {
   BrandProfile,
@@ -50,11 +52,34 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
   const [copiedCaption, setCopiedCaption] = useState(false);
   const [isRendering, setIsRendering] = useState(false);
   const [uploadingSceneId, setUploadingSceneId] = useState<string | null>(null);
+  const [generatingSceneId, setGeneratingSceneId] = useState<string | null>(null);
   const [renderResult, setRenderResult] = useState<ReelsRenderResult | null>(null);
   const [renderError, setRenderError] = useState<string | null>(null);
   const captionPosition: 'bottom' | 'center' = reels.captionPosition ?? 'center';
   const brandHasLogo = hasBrandLogo(brand);
   const showLogo = resolveReelsShowLogo(reels, brand);
+
+  const handleGenerateSceneVisual = async (sceneIndex: number, scene: ReelsScene) => {
+    setGeneratingSceneId(scene.id);
+    setRenderError(null);
+    try {
+      const result = await generateBrandImage({
+        brand,
+        prompt: scene.visualPrompt?.trim() || undefined,
+        contextText: `${scene.onScreenText}. ${scene.voiceover}`,
+        aspectRatio: '9:16',
+        target: 'reels',
+      });
+      updateScene(sceneIndex, {
+        mediaPath: result.mediaPath,
+        mediaPublicUrl: result.mediaPublicUrl,
+      });
+    } catch (err) {
+      setRenderError(err instanceof Error ? err.message : t.reels.renderMp4Error);
+    } finally {
+      setGeneratingSceneId(null);
+    }
+  };
 
   const handleUploadSceneMedia = async (sceneIndex: number, sceneId: string, file: File) => {
     setUploadingSceneId(sceneId);
@@ -360,11 +385,15 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
               className="relative aspect-[9/16] w-full overflow-hidden rounded-[20px] flex flex-col justify-between p-4 text-white"
               style={{
                 background:
-                  activeScene?.type === 'ai_broll_hook'
-                    ? `linear-gradient(160deg, #18181B 0%, #27272A 50%, ${brand.accentColor}44 100%)`
-                    : activeScene?.type === 'screen_demo'
-                      ? 'linear-gradient(180deg, #111111 0%, #1C1917 100%)'
-                      : `linear-gradient(175deg, #141414 0%, #1F1F23 100%)`,
+                  activeScene?.mediaPublicUrl &&
+                  activeScene.type !== 'screen_demo' &&
+                  /\.(png|jpe?g|webp)$/i.test(activeScene.mediaPublicUrl)
+                    ? `linear-gradient(180deg, rgba(11,14,20,0.68) 0%, rgba(11,14,20,0.22) 34%, rgba(11,14,20,0.28) 62%, rgba(11,14,20,0.84) 100%), url("${activeScene.mediaPublicUrl}") center/cover no-repeat`
+                    : activeScene?.type === 'ai_broll_hook'
+                      ? `linear-gradient(160deg, #18181B 0%, #27272A 50%, ${brand.accentColor}44 100%)`
+                      : activeScene?.type === 'screen_demo'
+                        ? 'linear-gradient(180deg, #111111 0%, #1C1917 100%)'
+                        : `linear-gradient(175deg, #141414 0%, #1F1F23 100%)`,
               }}
             >
               {/* Top Timeline Progress Bars */}
@@ -400,17 +429,18 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
                   })}
                 </div>
 
-                {/* Scene Type & Timecode Overlay */}
+                {/* Clean Brand Pill & Scene Counter (mirrors exported MP4) */}
                 {activeScene && (
                   <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
                     <span
-                      className="rounded px-1.5 py-0.5 text-white font-medium"
+                      className="rounded px-2 py-0.5 text-white font-semibold"
                       style={{ backgroundColor: `${brand.accentColor}CC` }}
                     >
-                      {sceneTypeLabels[activeScene.type]}
+                      {brand.name}
                     </span>
                     <span className="tabular-nums text-white/75">
-                      {elapsedSec.toFixed(1)}s / {totalPreviewSec}s
+                      {String(activeScene.sceneNumber).padStart(2, '0')} /{' '}
+                      {String(reels.scenes.length).padStart(2, '0')}
                     </span>
                   </div>
                 )}
@@ -445,7 +475,7 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
                     )
                   )}
 
-                  {activeScene.type === 'ai_broll_hook' && (
+                  {activeScene.type === 'ai_broll_hook' && !activeScene.mediaPublicUrl && (
                     <div className="text-[10px] font-mono text-white/60 border border-white/15 rounded-lg p-2.5 bg-black/30">
                       <div className="text-white/90 mb-1">fal.ai / Wan 3.0 B-Roll</div>
                       <p className="line-clamp-3 leading-relaxed">
@@ -457,10 +487,23 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
                   <div
                     key={activeScene.id}
                     data-caption-position={captionPosition}
-                    className="rounded-lg bg-black/45 px-3.5 py-3 backdrop-blur-[2px] transition-opacity duration-200"
+                    className={
+                      activeScene.type === 'kinetic_title' || activeScene.type === 'data_highlight'
+                        ? 'px-1 py-2 transition-opacity duration-200'
+                        : 'rounded-xl border border-white/15 bg-[#0B0E14]/65 px-3.5 py-3 backdrop-blur-sm transition-opacity duration-200'
+                    }
                   >
+                    {(activeScene.type === 'kinetic_title' ||
+                      activeScene.type === 'data_highlight') && (
+                      <div
+                        className="mb-2 h-1 w-8 rounded-full"
+                        style={{ backgroundColor: brand.accentColor }}
+                      />
+                    )}
                     <p
-                      className={`${kineticFontClass} text-[17px] font-semibold leading-[1.25] tracking-tight text-white`}
+                      className={`${kineticFontClass} ${
+                        activeScene.type === 'data_highlight' ? 'text-[21px]' : 'text-[17px]'
+                      } font-bold leading-[1.2] tracking-tight text-white drop-shadow`}
                     >
                       {activeScene.onScreenText}
                     </p>
@@ -476,14 +519,15 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
                   </p>
                   <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-white/65">
                     <span className="flex items-center gap-1.5 min-w-0">
-                      {showLogo && brand.visualKit.logoPublicUrl && (
+                      {showLogo && brand.visualKit.logoPublicUrl ? (
                         <img
                           src={brand.visualKit.logoPublicUrl}
                           alt={brand.name}
-                          className="h-4 max-w-[54px] w-auto object-contain rounded-[3px] shrink-0"
+                          className="h-4 max-w-[68px] w-auto object-contain rounded-[3px] shrink-0"
                         />
+                      ) : (
+                        <span className="truncate">{brand.name}</span>
                       )}
-                      <span className="truncate">{brand.name}</span>
                     </span>
                     <span className="shrink-0">
                       {fmt(t.reels.sceneCounter, {
@@ -690,54 +734,71 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
                       />
                     </div>
 
-                    {scene.type === 'screen_demo' && (
-                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-[#EAEAEA] bg-[#FAFAFA] px-3 py-2">
-                        <div className="flex items-center gap-2 min-w-0 text-xs">
-                          <ImageIcon className="h-3.5 w-3.5 text-[#666666] shrink-0" />
-                          <span className="truncate font-mono text-[11px] text-[#666666]">
-                            {scene.mediaPath
-                              ? scene.mediaPath.split('/').pop()
+                    {/* Scene Visual Controls: AI 9:16 Image or Upload PNG/MP4 (available on all scenes) */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-[#EAEAEA] bg-[#FAFAFA] px-3 py-2">
+                      <div className="flex items-center gap-2 min-w-0 text-xs">
+                        <ImageIcon className="h-3.5 w-3.5 text-[#666666] shrink-0" />
+                        <span className="truncate font-mono text-[11px] text-[#666666]">
+                          {scene.mediaPath
+                            ? scene.mediaPath.split('/').pop()
+                            : t.reels.sceneMediaLabel}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => void handleGenerateSceneVisual(idx, scene)}
+                          disabled={generatingSceneId === scene.id}
+                          className="inline-flex items-center gap-1 rounded-md bg-[#111111] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#262626] disabled:opacity-50 transition-colors"
+                        >
+                          {generatingSceneId === scene.id ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <Sparkles className="h-3 w-3" />
+                          )}
+                          <span>
+                            {generatingSceneId === scene.id
+                              ? t.reels.genSceneAiWorking
+                              : t.reels.genSceneAiImage}
+                          </span>
+                        </button>
+
+                        <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1 text-[11px] font-medium text-[#111111] hover:border-[#111111] transition-colors">
+                          {uploadingSceneId === scene.id ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <Upload className="h-3 w-3" />
+                          )}
+                          <span>
+                            {uploadingSceneId === scene.id
+                              ? t.reels.uploadingScreenMedia
                               : t.reels.uploadScreenMedia}
                           </span>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1 text-[11px] font-medium text-[#111111] hover:border-[#111111] transition-colors">
-                            {uploadingSceneId === scene.id ? (
-                              <Loader2 className="h-3 w-3 animate-spin" />
-                            ) : (
-                              <Upload className="h-3 w-3" />
-                            )}
-                            <span>
-                              {uploadingSceneId === scene.id
-                                ? t.reels.uploadingScreenMedia
-                                : t.reels.uploadScreenMedia}
-                            </span>
-                            <input
-                              type="file"
-                              accept=".png,.jpg,.jpeg,.webp,.mp4,.mov,.webm"
-                              className="hidden"
-                              onChange={(e) => {
-                                const file = e.target.files?.[0];
-                                if (file) void handleUploadSceneMedia(idx, scene.id, file);
-                                e.target.value = '';
-                              }}
-                            />
-                          </label>
-                          {scene.mediaPath && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                updateScene(idx, { mediaPath: undefined, mediaPublicUrl: undefined })
-                              }
-                              aria-label={t.reels.removeScreenMedia}
-                              className="rounded-md p-1 text-[#666666] hover:text-[#DC2626]"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-                        </div>
+                          <input
+                            type="file"
+                            accept=".png,.jpg,.jpeg,.webp,.mp4,.mov,.webm"
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (file) void handleUploadSceneMedia(idx, scene.id, file);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                        {scene.mediaPath && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateScene(idx, { mediaPath: undefined, mediaPublicUrl: undefined })
+                            }
+                            aria-label={t.reels.removeScreenMedia}
+                            className="rounded-md p-1 text-[#666666] hover:text-[#DC2626]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </div>
-                    )}
+                    </div>
 
                     {scene.type === 'ai_broll_hook' && (
                       <div>

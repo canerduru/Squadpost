@@ -113,6 +113,40 @@ export async function generateHookVariations(
   return Array.isArray(data?.hooks) ? (data.hooks as HookVariation[]) : [];
 }
 
+export interface GenerateBrandImageParams {
+  brand: BrandProfile;
+  prompt?: string;
+  contextText?: string;
+  aspectRatio?: '16:9' | '1:1' | '4:5' | '9:16';
+  target: 'x' | 'carousel' | 'reels';
+}
+
+export interface GeneratedBrandImageResult {
+  mediaPath: string;
+  mediaPublicUrl: string;
+  promptUsed: string;
+  model: string;
+}
+
+export async function generateBrandImage(
+  params: GenerateBrandImageParams,
+): Promise<GeneratedBrandImageResult> {
+  const response = await fetch('/api/gemini/generate-image', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(
+      typeof data?.error === 'string' ? data.error : 'Failed to generate image with Gemini.',
+    );
+  }
+
+  return data as GeneratedBrandImageResult;
+}
+
 export async function fileToAudioPayload(
   blob: Blob,
   fileName: string,

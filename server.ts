@@ -12,6 +12,7 @@ import {
   detectRenderCapabilities,
   renderCarouselToJpegs,
   renderReelsToMp4,
+  renderXCardToJpeg,
 } from './server/renderWorker.ts';
 import {
   getZernioStatus,
@@ -23,6 +24,7 @@ import {
   evaluatePackGuardrails,
   extractAndMoveXLinks,
 } from './src/utils/contentGuardrails.ts';
+import { resolveBrandVisualDna } from './src/utils/studioHelpers.ts';
 import type { CarouselRenderResult, ReelsRenderResult } from './src/services/renderAdapter.ts';
 import type {
   BrandProfile,
@@ -44,8 +46,9 @@ if (fs.existsSync(envPath)) {
   dotenv.config({ path: envPath });
 }
 
-const GEMINI_MODEL = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
-const GEMINI_LITE_MODEL = process.env.GEMINI_LITE_MODEL?.trim() || 'gemini-2.5-flash-lite';
+const GEMINI_MODEL = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash';
+const GEMINI_LITE_MODEL = process.env.GEMINI_LITE_MODEL?.trim() || 'gemini-3.5-flash-lite';
+const GEMINI_IMAGE_MODEL = process.env.GEMINI_IMAGE_MODEL?.trim() || 'gemini-3.1-flash-image';
 
 function getAiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -181,9 +184,20 @@ function buildPackResponseSchema(formats: FormatSelection) {
                 enum: ['cover', 'body', 'cta'],
                 description: 'Slide layout role: slide 1 is cover, middle slides are body, final slide is cta.',
               },
-              headline: { type: Type.STRING },
-              body: { type: Type.STRING },
-              footerNote: { type: Type.STRING },
+              headline: {
+                type: Type.STRING,
+                description:
+                  'Punchy billboard headline: STRICTLY 3–6 words (<= 40 chars). Outcome-focused, never a long sentence.',
+              },
+              body: {
+                type: Type.STRING,
+                description:
+                  'Concise supporting copy: 1 short complete sentence for cover (<= 75 chars), 1–2 crisp sentences for body slides (<= 115 chars). Never overflow.',
+              },
+              footerNote: {
+                type: Type.STRING,
+                description: 'Short 2–4 word pill or cue (<= 28 chars).',
+              },
             },
             required: ['slideNumber', 'role', 'headline', 'body', 'footerNote'],
           },
@@ -665,6 +679,249 @@ async function startServer() {
     } catch (err) {
       res.status(500).json({
         error: err instanceof Error ? err.message : 'Reels render failed.',
+      });
+    }
+  });
+
+  app.post('/api/render/x-card', async (req: Request, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as {
+        packId?: string;
+        pack?: ContentPack;
+        brand?: BrandProfile;
+        aspectRatio?: '16:9' | '1:1';
+        style?: 'poster' | 'split' | 'bold-type' | 'before-after' | 'metric-proof' | 'ui-proof';
+      };
+      const pack = body.pack ?? (body.packId ? db.getPack(body.packId) : null);
+      if (!pack) {
+        res.status(400).json({ error: 'Content pack not found for X card render.' });
+        return;
+      }
+      const brand = body.brand ?? db.getBrand(pack.brandId);
+      if (!brand) {
+        res.status(400).json({ error: 'Brand profile not found for X card render.' });
+        return;
+      }
+
+      // Skip LLM distillation if user already has edited/saved posterCopy for this style
+      const existingCopy = pack.xPost?.posterCopy;
+      const needsBeforeAfter = body.style === 'before-after' && !existingCopy?.beforeText;
+      const needsMetric = body.style === 'metric-proof' && !existingCopy?.metricValue;
+      const shouldDistill =
+        Boolean(process.env.GEMINI_API_KEY && pack.xPost?.mainPost) &&
+        (!existingCopy?.headlineLead || needsBeforeAfter || needsMetric);
+
+      let distilledCopy:
+        | {
+            eyebrow?: string;
+            headlineLead?: string;
+            headlineAccent?: string;
+            subcopy?: string;
+            ctaLabel?: string;
+            beforeLabel?: string;
+            beforeText?: string;
+            afterLabel?: string;
+            afterText?: string;
+            metricValue?: string;
+            metricLabel?: string;
+            metricDelta?: string;
+          }
+        | undefined;
+      if (shouldDistill && pack.xPost?.mainPost) {
+        try {
+          const ai = getAiClient();
+          const resp = await ai.models.generateContent({
+            model: GEMINI_LITE_MODEL,
+            contents: [
+              `You are a conversion copywriter distilling a social post into a scroll-stopping visual card.`,
+              `Output language MUST be strictly: ${brand.outputLanguage === 'TR' ? 'Turkish (TR)' : 'English (EN)'}.`,
+              `Brand: ${brand.name} — ${brand.niche}`,
+              `Forbidden words (NEVER use): ${brand.forbiddenWords.join(', ')}`,
+              `Brand example posts for tone: ${(brand.examplePosts || []).slice(0, 2).join(' | ')}`,
+              `Strict Conversion Copywriting Rules:`,
+              `- SPECIFICITY BEATS BUZZWORDS: NEVER write generic slogans like "Doğru Meslektaş Hızlı Eşleşme" or "Grow your business". Name the concrete pain or concrete outcome (e.g. "Grup kaosu yerine tek eşleşme.", "60 saniyede markalı PDF sunum.").`,
+              `- eyebrow: 2–3 uppercase words MAX (<= 22 chars).`,
+              `- headlineLead + headlineAccent: TOGETHER strictly 4–6 words MAX (<= 38 chars total!) so it fits in 2 bold lines. Split cleanly into 2 parts.`,
+              `- subcopy: ONE complete, concrete outcome sentence (<= 70 chars). Must end cleanly with a period.`,
+              `- ctaLabel: 2–4 short words (<= 26 chars).`,
+              `- beforeLabel / beforeText: Short contrast label (e.g. "ESKİ YÖNTEM") + 1 concrete pain line (<= 85 chars) from the post.`,
+              `- afterLabel / afterText: Short contrast label (e.g. "${brand.name.toUpperCase()} İLE") + 1 concrete outcome line (<= 85 chars).`,
+              `- metricValue / metricLabel / metricDelta: Extract the single sharpest real number/metric from the post (e.g. "0 ₺", "60 sn", "3 Adım", "24 saat", never fabricated!) + 4–6 word metric label + 2–3 word delta pill.`,
+              `Source post: """${pack.xPost.mainPost}\n${(pack.xPost.thread || []).join(' ')}"""`,
+            ].join('\n'),
+            config: {
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  eyebrow: { type: Type.STRING },
+                  headlineLead: { type: Type.STRING },
+                  headlineAccent: { type: Type.STRING },
+                  subcopy: { type: Type.STRING },
+                  ctaLabel: { type: Type.STRING },
+                  beforeLabel: { type: Type.STRING },
+                  beforeText: { type: Type.STRING },
+                  afterLabel: { type: Type.STRING },
+                  afterText: { type: Type.STRING },
+                  metricValue: { type: Type.STRING },
+                  metricLabel: { type: Type.STRING },
+                  metricDelta: { type: Type.STRING },
+                },
+                required: [
+                  'eyebrow',
+                  'headlineLead',
+                  'headlineAccent',
+                  'subcopy',
+                  'ctaLabel',
+                  'beforeLabel',
+                  'beforeText',
+                  'afterLabel',
+                  'afterText',
+                  'metricValue',
+                  'metricLabel',
+                  'metricDelta',
+                ],
+              },
+            },
+          });
+          const parsed = JSON.parse(resp.text || '{}');
+          if (parsed && typeof parsed.headlineLead === 'string' && parsed.headlineLead.trim()) {
+            distilledCopy = parsed;
+          }
+        } catch {
+          // Fallback to deterministic splitter in studioHelpers if LLM fails
+        }
+      }
+
+      const result = await renderXCardToJpeg(pack, brand, {
+        aspectRatio: body.aspectRatio,
+        style: body.style,
+        distilledCopy,
+      });
+      res.json(result);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'X card render failed.',
+      });
+    }
+  });
+
+  app.post('/api/gemini/generate-image', async (req: Request, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as {
+        brand?: BrandProfile;
+        brandId?: string;
+        prompt?: string;
+        contextText?: string;
+        aspectRatio?: '16:9' | '1:1' | '4:5' | '9:16';
+        target?: 'x' | 'carousel' | 'reels';
+      };
+      const brand = body.brand ?? (body.brandId ? db.getBrand(body.brandId) : null);
+      if (!brand) {
+        res.status(400).json({ error: 'Brand profile is required for image generation.' });
+        return;
+      }
+      const target = body.target ?? 'carousel';
+      const aspectRatio =
+        body.aspectRatio ??
+        (target === 'reels' ? '9:16' : target === 'x' ? '16:9' : '4:5');
+
+      const orientationHint =
+        aspectRatio === '9:16'
+          ? 'vertical 9:16 portrait composition'
+          : aspectRatio === '16:9'
+            ? 'wide 16:9 horizontal composition'
+            : aspectRatio === '1:1'
+              ? 'balanced 1:1 square composition'
+              : 'editorial 4:3 horizontal-inset composition';
+
+      const userConcept = (body.prompt || body.contextText || brand.niche).trim().slice(0, 700);
+      const isFacelessBrand = /yüzsüz|ai karaktersiz|faceless|no people|no faces/i.test(
+        `${brand.voiceMarkdown} ${brand.niche}`,
+      );
+      const brandDna = resolveBrandVisualDna(brand);
+
+      const ai = getAiClient();
+
+      // Step 1: Turn raw post copy into a concrete, literal, non-abstract visual scene description
+      // infused with the brand's signature art-direction DNA.
+      let artDirection = userConcept;
+      try {
+        const directorResp = await ai.models.generateContent({
+          model: GEMINI_LITE_MODEL,
+          contents: [
+            `You are a senior art director creating a single crystal-clear visual brief for an image generation model.`,
+            `Brand: "${brand.name}" — ${brand.niche}`,
+            `Brand Visual DNA: ${brandDna.artDirectionPrompt}`,
+            `Target format: ${target} (${orientationHint})`,
+            `Brand colors: bg ${brand.visualKit.bgColor}, surface ${brand.visualKit.surfaceColor}, accent ${brand.visualKit.accentColor}, ink ${brand.visualKit.textColor}.`,
+            isFacelessBrand
+              ? `STRICT BRAND RULE: This is a FACELESS brand. NEVER include any human faces, people, or characters — use clean architectural scenes, objects, hands-only if needed, clean minimal geometric visuals, or crisp studio photography.`
+              : `Avoid cheesy stock-photo smiling people.`,
+            target === 'x' || target === 'carousel'
+              ? `Composition note: leave clean, calmer negative space in the lower third so crisp overlay typography reads effortlessly.`
+              : `Composition note: vertical 9:16 framing with strong focal depth in the middle third.`,
+            `Post text / user direction: """${userConcept}"""`,
+            `Write ONE concise, concrete, literal English visual scene description (2–3 sentences max) that immediately communicates the idea at a glance without any text/words inside the image. Avoid surreal/abstract metaphors or random objects.`,
+          ].join('\n'),
+        });
+        const refined = (directorResp.text || '').trim();
+        if (refined.length > 20) {
+          artDirection = refined;
+        }
+      } catch {
+        // Fall back to userConcept if director step fails
+      }
+
+      const imagePrompt = [
+        `Create a high-craft editorial visual for "${brand.name}" (${brand.niche}).`,
+        `Scene: ${artDirection}`,
+        `Composition: ${orientationHint}.`,
+        `Signature Brand Art Direction: ${brandDna.artDirectionPrompt}`,
+        `Brand color palette: background ${brand.visualKit.bgColor}, surface ${brand.visualKit.surfaceColor}, accent ${brand.visualKit.accentColor}, ink ${brand.visualKit.textColor}.`,
+        `Exclusions: ${brandDna.negativePrompt}`,
+        isFacelessBrand
+          ? `STRICT RULES: ZERO people, ZERO human faces, ZERO text, ZERO letters, ZERO numbers, ZERO logos, ZERO watermarks, ZERO UI gibberish.`
+          : `STRICT RULES: ZERO text, ZERO letters, ZERO numbers, ZERO logos, ZERO watermarks, ZERO UI gibberish. Pure clean visual artwork only.`,
+      ].join('\n');
+
+      const response = await ai.models.generateContent({
+        model: GEMINI_IMAGE_MODEL,
+        contents: imagePrompt,
+        config: {
+          responseModalities: ['IMAGE'],
+        },
+      });
+
+      const parts = response.candidates?.[0]?.content?.parts ?? [];
+      const imgPart = parts.find(
+        (part): part is { inlineData: { data: string; mimeType?: string } } =>
+          Boolean((part as { inlineData?: { data?: string } })?.inlineData?.data),
+      );
+      if (!imgPart) {
+        res.status(502).json({ error: 'Gemini did not return an image. Please refine the prompt and retry.' });
+        return;
+      }
+
+      const mimeType = imgPart.inlineData.mimeType || 'image/jpeg';
+      const ext = mimeType.includes('png') ? '.png' : mimeType.includes('webp') ? '.webp' : '.jpg';
+      const safeBrand = brand.id.replace(/[^a-z0-9-]+/gi, '-').toLowerCase().slice(0, 32);
+      const uploadsDir = path.join(rendersDir, 'uploads');
+      fs.mkdirSync(uploadsDir, { recursive: true });
+      const fileName = `${Date.now()}-${safeBrand}-${target}-ai${ext}`;
+      const absPath = path.join(uploadsDir, fileName);
+      fs.writeFileSync(absPath, Buffer.from(imgPart.inlineData.data, 'base64'));
+
+      const mediaPath = path.join('renders', 'uploads', fileName);
+      res.json({
+        mediaPath,
+        mediaPublicUrl: `/renders/uploads/${fileName}`,
+        promptUsed: userConcept,
+        model: GEMINI_IMAGE_MODEL,
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Gemini image generation failed.',
       });
     }
   });

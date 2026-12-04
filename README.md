@@ -19,7 +19,7 @@ Local-first, human-in-the-loop multi-brand content production studio for managin
    cp .env.example .env.local
    ```
    Fill in `.env.local` (all keys remain strictly server-side — never prefix with `VITE_`):
-   - `GEMINI_API_KEY` *(required)*: Content pack generation, multimodal voice notes, sharpening & 3-hook variations (`gemini-2.5-flash`).
+   - `GEMINI_API_KEY` *(required)*: Content pack generation, multimodal voice notes, sharpening & 3-hook variations (`gemini-3.5-flash` / `gemini-3.5-flash-lite`).
    - `FAL_KEY` *(optional, pay-per-use)*: Reels ElevenLabs TTS voiceover + 3–5s Wan 3.0 B-roll hooks. Media is content-hash cached in `renders/.cache/` so re-renders after copy tweaks cost $0.
    - `ZERNIO_API_KEY` *(optional)*: Live X + Creator Instagram scheduling via `POST /v1/posts`.
    - `TELEGRAM_BOT_TOKEN` & `TELEGRAM_ALLOWED_CHAT_ID` *(optional, fail-closed)*: Local long-polling bridge for remote voice notes and draft approvals.

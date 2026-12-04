@@ -80,10 +80,43 @@ export interface BrandProfile {
   updatedAt: string;
 }
 
+export type VisualArchetype =
+  | 'poster'
+  | 'split'
+  | 'bold-type'
+  | 'before-after'
+  | 'metric-proof'
+  | 'ui-proof';
+
+export type XCardStyle = VisualArchetype;
+
+export interface VisualProofFields {
+  eyebrow?: string;
+  headlineLead?: string;
+  headlineAccent?: string;
+  subcopy?: string;
+  ctaLabel?: string;
+  beforeLabel?: string;
+  beforeText?: string;
+  afterLabel?: string;
+  afterText?: string;
+  metricValue?: string;
+  metricLabel?: string;
+  metricDelta?: string;
+}
+
 export interface XPost {
   mainPost: string;
   thread: string[];
   bioOrReplyNote: string;
+  mediaPath?: string;
+  mediaPublicUrl?: string;
+  rawMediaPath?: string;
+  mediaAspectRatio?: '16:9' | '1:1';
+  mediaStyle?: XCardStyle;
+  posterCopy?: VisualProofFields;
+  visualPrompt?: string;
+  showLogo?: boolean;
 }
 
 export type CarouselSlideRole = 'cover' | 'body' | 'cta';
@@ -92,9 +125,14 @@ export interface CarouselSlide {
   id: string;
   slideNumber: number;
   role?: CarouselSlideRole;
+  archetype?: VisualArchetype;
+  proofData?: VisualProofFields;
   headline: string;
   body: string;
   footerNote: string;
+  mediaPath?: string;
+  mediaPublicUrl?: string;
+  visualPrompt?: string;
 }
 
 export interface CarouselContent {

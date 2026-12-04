@@ -67,7 +67,7 @@ export function SystemHandoff({
     },
     {
       label: 'Gemini API',
-      detail: `${health?.model ?? 'gemini-2.5-flash'} / ${health?.liteModel ?? 'gemini-2.5-flash-lite'}`,
+      detail: `${health?.model ?? 'gemini-3.5-flash'} / ${health?.liteModel ?? 'gemini-3.5-flash-lite'}`,
       ok: Boolean(health?.geminiConfigured),
       required: true,
     },
