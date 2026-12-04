@@ -10,6 +10,7 @@ import type {
   GuardrailReport,
   OutputLanguage,
   PackCostEstimate,
+  PostAngle,
   ReelsBlueprint,
   ReelsScene,
   VisualArchetype,
@@ -1055,6 +1056,7 @@ export function buildXCardPlaywrightHtml(params: {
   logoDataUri?: string;
   visualImageDataUri?: string;
   distilledCopy?: DistilledPosterCopy;
+  angle?: PostAngle;
 }): string {
   const { xPost, brand, aspectRatio = '16:9', logoDataUri, visualImageDataUri, distilledCopy } =
     params;
@@ -1064,8 +1066,13 @@ export function buildXCardPlaywrightHtml(params: {
   };
   const requestedStyle: XCardStyle =
     params.style ?? xPost.mediaStyle ?? (visualImageDataUri ? 'poster' : 'bold-type');
+  const hasMetric = Boolean(mergedCopy.metricValue?.trim());
   const style: XCardStyle =
-    requestedStyle === 'poster' && !visualImageDataUri ? 'bold-type' : requestedStyle;
+    (requestedStyle === 'poster' && !visualImageDataUri) ||
+    (requestedStyle === 'metric-proof' && !hasMetric)
+      ? 'bold-type'
+      : requestedStyle;
+  const isOffer = params.angle === 'offer';
 
   const { visualKit } = brand;
   const brandDna = resolveBrandVisualDna(brand);
@@ -1161,8 +1168,8 @@ export function buildXCardPlaywrightHtml(params: {
     const afterLabel = escapeHtml(
       mergedCopy.afterLabel?.trim() ||
         (brand.outputLanguage === 'TR'
-          ? `${brand.name.toUpperCase()} İLE`
-          : `WITH ${brand.name.toUpperCase()}`),
+          ? `${brand.name.toLocaleUpperCase(locale)} İLE`
+          : `WITH ${brand.name.toLocaleUpperCase(locale)}`),
     );
     const beforeText = escapeHtml(
       truncateAtWordBoundary(
@@ -1171,7 +1178,7 @@ export function buildXCardPlaywrightHtml(params: {
       ),
     );
     const afterText = escapeHtml(
-      truncateAtWordBoundary(mergedCopy.afterText?.trim() || subcopy || ctaShort, 110),
+      truncateAtWordBoundary(mergedCopy.afterText?.trim() || subcopy || (isOffer ? ctaShort : ''), 110),
     );
     return `<!doctype html>
 <html lang="${brand.outputLanguage === 'TR' ? 'tr' : 'en'}">
@@ -1271,10 +1278,10 @@ export function buildXCardPlaywrightHtml(params: {
         <p class="panel-copy">${afterText}</p>
       </div>
     </section>
-    <footer class="bottom">
+    ${isOffer ? `<footer class="bottom">
       <span style="opacity:0.75;">${ctaShort}</span>
       <span class="domain-pill">${domain} &#8599;</span>
-    </footer>
+    </footer>` : ''}
   </main>
 </body>
 </html>`;
@@ -1283,7 +1290,7 @@ export function buildXCardPlaywrightHtml(params: {
   // STYLE 5: BIG METRIC + 1-LINE CAUSAL PROOF
   if (style === 'metric-proof') {
     const metricVal = escapeHtml(
-      truncateAtWordBoundary(mergedCopy.metricValue?.trim() || '0 ₺', 14),
+      truncateAtWordBoundary((mergedCopy.metricValue ?? '').trim(), 14),
     );
     const metricLbl = escapeHtml(
       truncateAtWordBoundary(mergedCopy.metricLabel?.trim() || `${lead} ${accent}`.trim(), 48),
@@ -1367,10 +1374,10 @@ export function buildXCardPlaywrightHtml(params: {
       <h1 class="headline">${metricLbl}</h1>
       ${subcopyEsc ? `<p class="sub">${subcopyEsc}</p>` : ''}
     </section>
-    <footer class="bottom">
+    ${isOffer ? `<footer class="bottom">
       <span style="opacity:0.72;">${ctaShort}</span>
       <span class="domain-pill">${domain} &#8599;</span>
-    </footer>
+    </footer>` : ''}
   </main>
 </body>
 </html>`;
@@ -1579,10 +1586,10 @@ export function buildXCardPlaywrightHtml(params: {
       <h1 class="headline">${leadEsc}${accentEsc ? ` <span class="headline-accent">${accentEsc}</span>` : ''}</h1>
       ${subcopyEsc ? `<p class="subcopy">${subcopyEsc}</p>` : ''}
     </section>
-    <footer class="bottom-bar">
+    ${isOffer ? `<footer class="bottom-bar">
       <span class="cta-text">${ctaShort}</span>
       <span class="domain-pill">${domain} &#8599;</span>
-    </footer>
+    </footer>` : ''}
   </main>
 </body>
 </html>`;
@@ -1669,10 +1676,10 @@ export function buildXCardPlaywrightHtml(params: {
         <h1 class="headline">${leadEsc}${accentEsc ? ` ${accentEsc}` : ''}</h1>
         ${subcopyEsc ? `<p class="subcopy">${subcopyEsc}</p>` : ''}
       </div>
-      <div class="cta-bar">
+      ${isOffer ? `<div class="cta-bar">
         <span>${ctaShort}</span>
         <span class="cta-domain">${domain}</span>
-      </div>
+      </div>` : ''}
     </div>
     <div class="right">
       ${visualImageDataUri ? `<img src="${visualImageDataUri}" alt="" />` : `<div class="right-fallback">${brandName}</div>`}
@@ -1740,8 +1747,8 @@ export function buildXCardPlaywrightHtml(params: {
       <h1 class="headline">${leadEsc}${accentEsc ? ` <span class="headline-contrast">${accentEsc}</span>` : ''}</h1>
     </section>
     <footer class="bottom">
-      <span>${subcopyEsc || ctaShort}</span>
-      <span class="domain">${domain}</span>
+      <span>${isOffer ? subcopyEsc || ctaShort : subcopyEsc}</span>
+      ${isOffer ? `<span class="domain">${domain}</span>` : ''}
     </footer>
   </main>
 </body>

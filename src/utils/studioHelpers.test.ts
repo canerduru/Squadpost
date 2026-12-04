@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   addReelsScene,
   buildSlidePlaywrightHtml,
+  buildXCardPlaywrightHtml,
   duplicateBrandProfile,
   estimatePackCost,
   formatXPostForClipboard,
@@ -18,7 +19,7 @@ import {
   safeColorInputValue,
   validateAndParseBrandJson,
 } from './studioHelpers';
-import type { BrandProfile, CarouselSlide, ContentPack, ReelsScene } from '../types/content';
+import type { BrandProfile, CarouselSlide, ContentPack, ReelsScene, XPost } from '../types/content';
 
 test('reorderSlides moves slides left/right and renumbers slideNumber sequentially', () => {
   const slides: CarouselSlide[] = [
@@ -445,4 +446,86 @@ test('logo placement defaults to carousel-only when uploaded, respects per-pack 
     logoDataUri: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
   });
   assert.equal(htmlWithLogo.includes('class="header-logo"'), true);
+});
+
+const trCardBrand: BrandProfile = {
+  id: 'b-ev',
+  name: 'Kivi',
+  niche: 'Kapalı Devre B2B Ağ',
+  targetAudience: 'Danışmanlar',
+  accentColor: '#2B4BFF',
+  outputLanguage: 'TR',
+  voiceMarkdown: 'Site: kivi.com',
+  forbiddenWords: [],
+  examplePosts: [],
+  visualKit: {
+    bgColor: '#F8FAFC',
+    surfaceColor: '#FFFFFF',
+    textColor: '#101820',
+    accentColor: '#2B4BFF',
+    fontStyle: 'modern-sans',
+    carouselTemplate: 'data-card',
+  },
+  socialAccounts: { xHandle: '', instagramHandle: '', zernioXAccountId: '', zernioIgAccountId: '' },
+  updatedAt: '2026-01-01T00:00:00.000Z',
+};
+const IMG = 'data:image/png;base64,AAAA';
+const cardPost: XPost = {
+  mainPost: 'Aynı portföy 6 grupta 4 farklı fiyatla dolaşıyor.',
+  thread: [],
+  bioOrReplyNote: '',
+  posterCopy: {
+    headlineLead: 'Aynı portföy',
+    headlineAccent: '6 grupta',
+    subcopy: 'Dört farklı fiyat, tek ilan.',
+    ctaLabel: 'Davetiye al',
+    metricValue: '6',
+    metricLabel: 'grup',
+    beforeText: 'Grup kaosu',
+    afterText: 'Tek eşleşme',
+  },
+};
+const CARD_STYLES = ['poster', 'split', 'bold-type', 'before-after', 'metric-proof'] as const;
+
+test('X card hides CTA and domain unless the pack angle is offer', () => {
+  for (const style of CARD_STYLES) {
+    const nonOffer = buildXCardPlaywrightHtml({
+      xPost: cardPost, brand: trCardBrand, style, visualImageDataUri: IMG, angle: 'observation',
+    });
+    assert.ok(!nonOffer.includes('kivi.com'), `${style} leaks domain`);
+    assert.ok(!nonOffer.includes('Davetiye al'), `${style} leaks CTA`);
+    assert.ok(!nonOffer.includes('class="cta-bar"'), `${style} renders cta-bar`);
+
+    const offer = buildXCardPlaywrightHtml({
+      xPost: cardPost, brand: trCardBrand, style, visualImageDataUri: IMG, angle: 'offer',
+    });
+    assert.ok(offer.includes('kivi.com'), `${style} offer misses domain`);
+  }
+});
+
+test('X card treats missing angle as non-offer', () => {
+  const html = buildXCardPlaywrightHtml({ xPost: cardPost, brand: trCardBrand, style: 'split', visualImageDataUri: IMG });
+  assert.ok(!html.includes('kivi.com'));
+});
+
+test('metric-proof without a real metric renders bold-type and never fabricates 0 ₺', () => {
+  const html = buildXCardPlaywrightHtml({
+    xPost: { ...cardPost, posterCopy: { ...cardPost.posterCopy, metricValue: '' } },
+    brand: trCardBrand,
+    style: 'metric-proof',
+    angle: 'observation',
+  });
+  assert.ok(!html.includes('<div class="metric">'));
+  assert.ok(!html.includes('0 ₺'));
+  assert.ok(html.includes('class="headline"'));
+});
+
+test('before-after label uses locale-aware uppercase for Turkish brands', () => {
+  const html = buildXCardPlaywrightHtml({
+    xPost: { ...cardPost, posterCopy: { ...cardPost.posterCopy, afterLabel: '' } },
+    brand: trCardBrand,
+    style: 'before-after',
+    angle: 'myth',
+  });
+  assert.ok(html.includes('KİVİ İLE'));
 });

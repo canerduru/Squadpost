@@ -1034,6 +1034,7 @@ export async function renderXCardToJpeg(
     logoDataUri,
     visualImageDataUri,
     distilledCopy: options?.distilledCopy,
+    angle: pack.angle,
   });
 
   const fileName = `x-card-${aspectRatio === '1:1' ? '1x1' : '16x9'}-${Date.now()}.jpg`;
