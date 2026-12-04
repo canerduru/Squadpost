@@ -219,6 +219,46 @@ test('scanPromoOutsideOffer scans bioOrReplyNote, carousel and reels fields', ()
   assert.deepEqual(locations, ['X Bio/Reply Note', 'Slide 2', 'Reels Hook Title']);
 });
 
+test('scanPromoOutsideOffer catches scaled amounts like 8,5M ₺ and 8,5 milyon ₺', () => {
+  const matches = scanPromoOutsideOffer(
+    xOnly('Bir grupta 8,5M ₺, diğerinde 8,2 milyon ₺, kirası 45 bin TL, bütçe $1.2k.'),
+    'myth',
+  ).map((m) => m.match);
+  assert.deepEqual(matches, ['8,5M ₺', '8,2 milyon ₺', '45 bin TL', '$1.2k']);
+  assert.deepEqual(scanPromoOutsideOffer(xOnly('5 milyon kişi, 3 bin grup.'), 'myth'), []);
+});
+
+test('scanPromoOutsideOffer skips fields that carry an example label', () => {
+  const pack: Pick<ContentPack, 'xPost' | 'carousel' | 'reels'> = {
+    xPost: { mainPost: 'Aynı daire 8,5M ₺ (Örnek) diye dolaşıyor.', thread: [], bioOrReplyNote: '' },
+    reels: {
+      hookTitle: '',
+      ttsModel: 'm',
+      ttsVoiceLabel: 'm',
+      caption: '',
+      aspectRatio: '9:16',
+      targetDurationSec: 25,
+      scenes: [
+        {
+          id: 'sc1',
+          sceneNumber: 2,
+          startSec: 3,
+          endSec: 8,
+          type: 'kinetic_typography',
+          onScreenText: '8,5M ₺ — ÖRNEK',
+          voiceover: 'Aynı daire bir grupta 8,5 milyon ₺.',
+        },
+      ],
+    },
+  };
+  const found = scanPromoOutsideOffer(pack, 'observation').map((m) => `${m.location}: ${m.match}`);
+  assert.deepEqual(found, ['Reel Scene 2 VO: 8,5 milyon ₺']);
+  assert.deepEqual(
+    scanPromoOutsideOffer(xOnly('Örneğin 499 ₺ gibi bir plan.'), 'myth').map((m) => m.match),
+    ['499 ₺'],
+  );
+});
+
 test('scanFormalAddress catches siz pronouns and -sInIz verbs in TR only', () => {
   const words = scanFormalAddress(
     xOnly('Size söylüyoruz. SİZE de. Sizinle çalışırız. Formu doldurabilirsiniz, zaman kaybediyorsunuz.'),

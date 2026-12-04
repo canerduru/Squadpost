@@ -49,6 +49,14 @@ test('system instruction reels rule defaults hook to kinetic_title and drops CTA
   assert.doesNotMatch(text, /"ai_broll_hook" or "kinetic_title"/);
 });
 
+test('system instruction requires example labels in every field, including voiceover', () => {
+  for (const language of ['TR', 'EN'] as const) {
+    const text = buildBrandSystemInstruction(brand({ outputLanguage: language }));
+    assert.match(text, /label every such figure in every field where it appears/);
+    assert.match(text, /including Reels voiceover/);
+  }
+});
+
 test('system instruction allows ai_broll_hook only for persona brands', () => {
   const persona = buildBrandSystemInstruction(
     brand({

@@ -125,7 +125,12 @@ export function scanForbiddenWords(
   return matches;
 }
 
-const PROMO_PRICE_REGEX = /(?:[₺$€]\s?\d(?:[\d.,]*\d)?|\d(?:[\d.,]*\d)?\s?(?:₺|tl(?!\p{L})|\$|€))/giu;
+const PRICE_AMOUNT = String.raw`\d(?:[\d.,]*\d)?(?:\s?(?:milyar|milyon|mn|bin|m|k)(?!\p{L}))?`;
+const PROMO_PRICE_REGEX = new RegExp(
+  String.raw`(?:[₺$€]\s?${PRICE_AMOUNT}|${PRICE_AMOUNT}\s?(?:₺|tl(?!\p{L})|\$|€))`,
+  'giu',
+);
+const EXAMPLE_LABEL_REGEX = /(?<!\p{L})(?:örnek|example)(?!\p{L})/u;
 const FORMAL_PRONOUN_REGEX = /(?<!\p{L})siz(?:ler)?(?:e|i|in|inle|de|den|ce)?(?!\p{L})/giu;
 const FORMAL_VERB_REGEX = /\p{L}+(?:siniz|sınız|sunuz|sünüz)(?!\p{L})/giu;
 
@@ -168,11 +173,13 @@ export function scanPromoOutsideOffer(
 ): PromoMatch[] {
   if (!angle || angle === 'offer') return [];
   return collectPackTexts(pack).flatMap(({ text, platform, location }) =>
-    (text.match(PROMO_PRICE_REGEX) ?? []).map((match) => ({
-      platform,
-      location,
-      match,
-    })),
+    EXAMPLE_LABEL_REGEX.test(normalizeForLocale(text))
+      ? []
+      : (text.match(PROMO_PRICE_REGEX) ?? []).map((match) => ({
+          platform,
+          location,
+          match,
+        })),
   );
 }
 

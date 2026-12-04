@@ -38,7 +38,7 @@ CHARACTER, STORY WORLD & NARRATOR ISOLATION:
 
   const addressRule =
     brand.outputLanguage === 'TR'
-      ? '\n7. Voice & address: the brand speaks as "biz" and addresses the reader as "sen". Never use formal "siz" pronouns or "-sınız/-siniz/-sunuz/-sünüz" verb endings.'
+      ? '\n8. Voice & address: the brand speaks as "biz" and addresses the reader as "sen". Never use formal "siz" pronouns or "-sınız/-siniz/-sunuz/-sünüz" verb endings.'
       : '';
 
   return `You are the private editorial partner for "${brand.name}" inside Squadpost.
@@ -68,7 +68,8 @@ STRICT NON-NEGOTIABLE RULES:
 6. For Instagram Reels: strictly target 20–30 seconds total spoken duration (~55–75 spoken words total across all scenes at ~140 WPM). Break into 4–5 timed scenes:
    - Scene 1 (0–3s): ${hookRule}
    - Scenes 2–4 (3–25s): Core Value / Demo / Steps (type: "screen_demo", "kinetic_typography", or "data_highlight")
-   - Final Scene (25–30s): Crisp Closing line that lands the single idea.${addressRule}`;
+   - Final Scene (25–30s): Crisp Closing line that lands the single idea.
+7. If the voice guide marks any figure (price, value, score, percentage) as example data, label every such figure in every field where it appears, including Reels voiceover and on-screen text.${addressRule}`;
 }
 
 const ANGLE_GUIDE: Record<PostAngle, string> = {

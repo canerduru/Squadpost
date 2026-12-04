@@ -229,7 +229,7 @@ export const translations = {
         'No packs scheduled yet. Open any pack in List view and use Schedule (Mock) to place it on the calendar.',
       calendarPlatformCar: 'Car',
       postAngleBadge: 'Angle: {angle}',
-      promoOutsideOfferWarning: 'Price mention outside an offer post: {items}',
+      promoOutsideOfferWarning: 'Unlabeled price in a non-offer post: {items}',
       formalAddressWarning: 'Formal address ("siz") found: {items}',
     },
     carousel: {
@@ -777,7 +777,7 @@ export const translations = {
         'Henüz planlanmış paket yok. Liste görünümünden bir paket açıp Planla (Önizleme) ile takvime ekleyin.',
       calendarPlatformCar: 'Kar',
       postAngleBadge: 'Açı: {angle}',
-      promoOutsideOfferWarning: 'Teklif olmayan postta fiyat geçiyor: {items}',
+      promoOutsideOfferWarning: 'Teklif olmayan postta etiketsiz fiyat: {items}',
       formalAddressWarning: 'Resmî hitap ("siz") bulundu: {items}',
     },
     carousel: {
