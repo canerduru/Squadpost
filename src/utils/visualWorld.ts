@@ -1,0 +1,95 @@
+import type { VisualFamily, VisualWorld, WorldPeopleRule } from '../types/content';
+
+export const VISUAL_FAMILIES: VisualFamily[] = [
+  'cinematic-3d',
+  'tactile-craft',
+  'editorial-photo',
+  'typographic',
+];
+
+const PEOPLE_RULES: WorldPeopleRule[] = ['none', 'no-faces', 'allowed'];
+
+export const FAMILY_STYLE: Record<VisualFamily, string> = {
+  'cinematic-3d': 'cinematic 3D render, product-shot quality, dramatic studio lighting, shallow depth of field',
+  'tactile-craft': 'handmade tactile craft photographed from above, real materials with visible texture, soft natural shadows',
+  'editorial-photo': 'editorial documentary photograph, natural light, 35mm lens, realistic and unstaged',
+  typographic: 'no imagery',
+};
+
+export const FAMILY_COMPOSITION: Record<VisualFamily, string> = {
+  'cinematic-3d':
+    'Keep the top 35% of the frame an empty dark backdrop for a headline; place the hero subject in the lower-middle, centered.',
+  'tactile-craft':
+    'Keep the top 40% and the left half calm, empty textured surface for text; place objects in the lower-right area.',
+  'editorial-photo':
+    'Keep the top 35% of the frame dark and uncluttered (wall, sky or shadow) for a headline; subject in the lower half.',
+  typographic: 'No image is used for this family.',
+};
+
+function cleanText(value: unknown, max = 200): string {
+  return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '';
+}
+
+export function parseVisualWorldDraft(raw: unknown): VisualWorld | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const data = raw as Record<string, unknown>;
+  const family = data.family as VisualFamily;
+  if (!VISUAL_FAMILIES.includes(family)) return null;
+  const motif = cleanText(data.motif);
+  if (family !== 'typographic' && !motif) return null;
+  const peopleRule = PEOPLE_RULES.includes(data.peopleRule as WorldPeopleRule)
+    ? (data.peopleRule as WorldPeopleRule)
+    : 'no-faces';
+  return {
+    family,
+    motif,
+    materials: cleanText(data.materials),
+    lighting: cleanText(data.lighting),
+    palette: cleanText(data.palette),
+    peopleRule,
+    allowScreens: data.allowScreens === true,
+    status: 'draft',
+    library: [],
+  };
+}
+
+export function mergeClientWorld(
+  stored: VisualWorld | undefined,
+  incoming: VisualWorld | undefined,
+): VisualWorld | undefined {
+  if (!incoming) return stored;
+  return { ...incoming, library: stored?.library ?? [] };
+}
+
+export function worldUsesImages(world: VisualWorld | undefined): boolean {
+  return Boolean(world && world.status === 'approved' && world.family !== 'typographic');
+}
+
+const PEOPLE_RULE_TEXT: Record<WorldPeopleRule, string> = {
+  none: 'No people, no human faces, no hands or body parts.',
+  'no-faces': 'People only from behind or cropped; no human faces.',
+  allowed: 'People are allowed; natural, unposed, never cheesy stock-photo smiles.',
+};
+
+export function buildWorldImagePrompt(params: {
+  world: VisualWorld;
+  scene: string;
+  brandName: string;
+  niche: string;
+  hasReferences: boolean;
+}): string {
+  const { world } = params;
+  return [
+    `Create one image for the brand "${params.brandName}" (${params.niche}).`,
+    `Style: ${FAMILY_STYLE[world.family]}.`,
+    `Recurring motif: ${world.motif}. Materials: ${world.materials}. Lighting: ${world.lighting}. Palette: ${world.palette}.`,
+    `Scene: ${params.scene}`,
+    `Composition: ${FAMILY_COMPOSITION[world.family]}`,
+    PEOPLE_RULE_TEXT[world.peopleRule],
+    world.allowScreens ? 'Screens may appear but must show no readable UI.' : 'No screens, monitors, phones or tablets.',
+    'No text, letters, numbers, logos or watermarks anywhere in the image.',
+    params.hasReferences ? 'Match the style, materials, lighting and palette of the attached reference images exactly.' : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
