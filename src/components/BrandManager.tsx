@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { DEFAULT_FORBIDDEN_WORDS } from '../data/seedData';
 import { useLanguage } from '../i18n/LanguageContext';
 import { renderAdapter } from '../services/renderAdapter';
+import VisualWorldPanel from './VisualWorldPanel';
 import type {
   BrandLogoPlacement,
   BrandProfile,
@@ -1029,6 +1030,8 @@ export function BrandManager({
                 ))}
               </div>
             </section>
+
+            <VisualWorldPanel key={draft.id} brand={draft} onCommit={(next) => commitDraft(next)} />
 
             {/* Visual Kit */}
             <section className="p-6 space-y-4">

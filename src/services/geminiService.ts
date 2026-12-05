@@ -8,6 +8,7 @@ import type {
   PostAngle,
   PostIdea,
   ReelsBlueprint,
+  WorldAsset,
   XPost,
 } from '../types/content';
 
@@ -192,3 +193,28 @@ export async function fileToAudioPayload(
     reader.readAsDataURL(blob);
   });
 }
+
+async function postWorld<T>(url: string, body: Record<string, unknown>): Promise<T> {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(typeof data?.error === 'string' ? data.error : 'Visual world request failed.');
+  }
+  return data as T;
+}
+
+export const draftVisualWorld = (brandId: string) =>
+  postWorld<{ brand: BrandProfile }>('/api/visual-world/draft', { brandId });
+
+export const regenerateWorldSamples = (brandId: string) =>
+  postWorld<{ brand: BrandProfile }>('/api/visual-world/samples', { brandId });
+
+export const approveVisualWorld = (brandId: string) =>
+  postWorld<{ brand: BrandProfile }>('/api/visual-world/approve', { brandId });
+
+export const generateWorldScene = (brandId: string, scene: string) =>
+  postWorld<{ asset: WorldAsset }>('/api/visual-world/scene', { brandId, scene });
