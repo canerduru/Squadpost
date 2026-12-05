@@ -397,7 +397,7 @@ export function resolveSlideRole(
   return 'body';
 }
 
-function escapeHtml(text: string): string {
+export function escapeHtml(text: string): string {
   return text
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -1093,7 +1093,7 @@ function truncateAtWordBoundary(text: string, maxChars: number, ellipsis = ''): 
   return `${base.replace(/[,;:\-–—]+$/, '').trim()}${ellipsis}`;
 }
 
-function ensureReadableAccentOnDark(hex: string): string {
+export function ensureReadableAccentOnDark(hex: string): string {
   const clean = hex.replace('#', '');
   if (clean.length !== 6) return '#93C5FD';
   let r = parseInt(clean.slice(0, 2), 16);
@@ -1111,7 +1111,7 @@ function ensureReadableAccentOnDark(hex: string): string {
   return `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
 }
 
-function hexLuminance(hex: string): number {
+export function hexLuminance(hex: string): number {
   const clean = hex.replace('#', '');
   if (clean.length !== 6) return 0.5;
   const r = parseInt(clean.slice(0, 2), 16) / 255;

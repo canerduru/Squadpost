@@ -1,0 +1,96 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildCarouselSlideHtml } from './worldSlides';
+import { SEED_BRANDS } from '../data/seedData';
+import type { BrandProfile, CarouselSlide, VisualFamily } from '../types/content';
+
+const brandWith = (family: VisualFamily | null, status: 'draft' | 'approved' = 'approved'): BrandProfile => ({
+  ...SEED_BRANDS[0],
+  outputLanguage: 'TR',
+  ...(family
+    ? {
+        visualWorld: {
+          family,
+          motif: 'm',
+          materials: '',
+          lighting: '',
+          palette: '',
+          peopleRule: 'none',
+          allowScreens: false,
+          status,
+          library: [],
+        },
+      }
+    : {}),
+});
+
+const slide = (patch: Partial<CarouselSlide> = {}): CarouselSlide => ({
+  id: 's1',
+  slideNumber: 1,
+  role: 'cover',
+  headline: 'Kalkıştan önce tam kontrol.',
+  body: 'AI ajanları yakında iş başında.',
+  footerNote: '',
+  eyebrow: 'fırlat v2',
+  emphasis: 'tam kontrol',
+  ...patch,
+});
+
+const render = (family: VisualFamily | null, patch: Partial<CarouselSlide> = {}, image?: string) =>
+  buildCarouselSlideHtml({
+    slide: slide(patch),
+    index: patch.slideNumber ? patch.slideNumber - 1 : 0,
+    totalSlides: 4,
+    brand: brandWith(family),
+    stepPrefix: 'ADIM',
+    slideImageDataUri: image,
+  });
+
+test('brands without an approved world keep the existing layout', () => {
+  assert.doesNotMatch(render(null), /class="world /);
+  assert.match(render('cinematic-3d'), /class="world family-cinematic-3d/);
+});
+
+test('a draft world keeps the existing layout', () => {
+  const html = buildCarouselSlideHtml({
+    slide: slide(),
+    index: 0,
+    totalSlides: 4,
+    brand: brandWith('cinematic-3d', 'draft'),
+    stepPrefix: 'ADIM',
+  });
+  assert.doesNotMatch(html, /class="world /);
+});
+
+test('world cover shows image, eyebrow, emphasis and counter', () => {
+  const html = render('tactile-craft', {}, 'data:image/png;base64,AAA');
+  assert.match(html, /<img class="bg" src="data:image\/png;base64,AAA"/);
+  assert.match(html, /FIRLAT V2/);
+  assert.match(html, /Kalkıştan önce <span class="em">tam kontrol<\/span>\./);
+  assert.match(html, /01 \/ 04/);
+});
+
+test('typographic family never renders an image', () => {
+  assert.doesNotMatch(render('typographic', {}, 'data:image/png;base64,AAA'), /<img class="bg"/);
+});
+
+test('world chat and steps slides render themed components and escape text', () => {
+  const chat = render('cinematic-3d', {
+    slideNumber: 2,
+    role: 'body',
+    archetype: 'chat',
+    headline: 'Kim ne dedi?',
+    proofData: { chatItems: [{ who: 'A', text: '<b>Merhaba</b>' }, { who: 'B', text: 'Selam' }] },
+  });
+  assert.match(chat, /class="panel bubble"/);
+  assert.match(chat, /&lt;b&gt;Merhaba&lt;\/b&gt;/);
+  assert.match(chat, /ÖRNEK/);
+  const steps = render('editorial-photo', {
+    slideNumber: 2,
+    role: 'body',
+    archetype: 'steps',
+    headline: 'Üç adım',
+    proofData: { steps: [{ title: 'Bir' }, { title: 'İki' }, { title: 'Üç' }] },
+  });
+  assert.match(steps, /class="panel step"/);
+});
