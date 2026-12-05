@@ -133,6 +133,7 @@ async function renderAssets(
           brandName: brand.name,
           niche: brand.niche,
           hasReferences: references.length > 0,
+          role: kind === 'plate' ? 'background' : 'hero',
         }),
         referencePaths: references,
         rootDir,

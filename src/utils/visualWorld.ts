@@ -96,18 +96,25 @@ export function buildWorldImagePrompt(params: {
   brandName: string;
   niche: string;
   hasReferences: boolean;
+  role?: 'hero' | 'background';
 }): string {
   const { world } = params;
+  const background = params.role === 'background';
   return [
     `Create one image for the brand "${params.brandName}" (${params.niche}).`,
     `Style: ${FAMILY_STYLE[world.family]}.`,
-    `Recurring motif: ${world.motif}. Materials: ${world.materials}. Lighting: ${world.lighting}. Palette: ${world.palette}.`,
+    background
+      ? `This is a background plate. The brand motif (${world.motif}) appears at most a small, off-center detail or not at all; the scene below is the subject.`
+      : `Recurring motif: ${world.motif}.`,
+    `Materials: ${world.materials}. Lighting: ${world.lighting}. Palette: ${world.palette}.`,
     `Scene: ${params.scene}`,
     `Composition: ${FAMILY_COMPOSITION[world.family]}`,
     PEOPLE_RULE_TEXT[world.peopleRule],
     world.allowScreens ? 'Screens may appear but must show no readable UI.' : 'No screens, monitors, phones or tablets.',
     'No text, letters, numbers, logos or watermarks anywhere in the image.',
-    params.hasReferences ? 'Match the style, materials, lighting and palette of the attached reference images exactly.' : '',
+    params.hasReferences
+      ? 'Use the attached reference images only for style, materials, lighting and palette; do not copy their composition, camera angle or subject placement.'
+      : '',
   ]
     .filter(Boolean)
     .join('\n');

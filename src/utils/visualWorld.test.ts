@@ -205,3 +205,15 @@ test('splitEmphasis splits on the first exact match and ignores missing phrases'
   assert.deepEqual(splitEmphasis('Başlık', 'yok'), { before: 'Başlık', em: '', after: '' });
   assert.deepEqual(splitEmphasis('Başlık', undefined), { before: 'Başlık', em: '', after: '' });
 });
+
+test('buildWorldImagePrompt uses references for style only and keeps the motif small on backgrounds', () => {
+  const base = { world: world(), scene: 'empty navy floor', brandName: 'b', niche: 'n', hasReferences: true };
+  const hero = buildWorldImagePrompt(base);
+  assert.match(hero, /Recurring motif: glossy orange toy rocket/);
+  assert.match(hero, /do not copy their composition/);
+  assert.doesNotMatch(hero, /exactly/);
+  const background = buildWorldImagePrompt({ ...base, role: 'background' });
+  assert.doesNotMatch(background, /Recurring motif/);
+  assert.match(background, /at most a small, off-center detail/);
+  assert.match(background, /empty navy floor/);
+});
