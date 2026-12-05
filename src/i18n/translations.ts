@@ -407,6 +407,7 @@ export const translations = {
       worldApproving: 'Building the image library…',
       worldApproved: 'Approved · {count} library images',
       worldEditedHint: 'You changed the world. Regenerate samples and approve again to rebuild the library.',
+      worldNeedSamplesHint: 'Generate samples first so the library matches this world.',
       worldCostHint: 'Creating uses 3 images, approving uses 8 (about $0.07 each).',
       heading: 'Brand-as-Code Profiles',
       subtitle:
@@ -995,6 +996,7 @@ export const translations = {
       worldApproving: 'Görsel kütüphane hazırlanıyor…',
       worldApproved: 'Onaylandı · {count} kütüphane görseli',
       worldEditedHint: 'Dünyayı değiştirdin. Kütüphanenin yenilenmesi için örnekleri yeniden üretip tekrar onayla.',
+      worldNeedSamplesHint: 'Kütüphanenin bu dünyaya uyması için önce örnek üret.',
       worldCostHint: 'Oluşturmak 3, onaylamak 8 görsel kullanır (görsel başına yaklaşık $0,07).',
       heading: 'Brand-as-Code Profilleri',
       subtitle:

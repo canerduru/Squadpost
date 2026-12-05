@@ -58,6 +58,7 @@ export default function VisualWorldPanel({ brand, onCommit }: VisualWorldPanelPr
   const usesImages = world && world.family !== 'typographic';
   const samples = world?.library.filter((asset) => asset.kind === 'sample') ?? [];
   const hasPlates = world?.library.some((asset) => asset.kind === 'plate') ?? false;
+  const needsSamples = Boolean(usesImages) && samples.length === 0;
   const segmentClass = (active: boolean) =>
     `rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
       active ? 'bg-white text-[#111111] shadow-xs' : 'text-[#666666] hover:text-[#111111]'
@@ -127,11 +128,12 @@ export default function VisualWorldPanel({ brand, onCommit }: VisualWorldPanelPr
                       id={`world-${field}`}
                       type="text"
                       defaultValue={world[field]}
+                      disabled={busy !== null}
                       onBlur={(e) => {
                         const value = e.target.value.trim();
                         if (value !== world[field]) updateWorld({ [field]: value });
                       }}
-                      className="w-full rounded-lg border border-[#EAEAEA] bg-white px-3 py-2 text-sm text-[#111111] focus:border-[#111111] focus:outline-none"
+                      className="w-full rounded-lg border border-[#EAEAEA] bg-white px-3 py-2 text-sm text-[#111111] focus:border-[#111111] focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
                     />
                   </div>
                 ))}
@@ -207,14 +209,14 @@ export default function VisualWorldPanel({ brand, onCommit }: VisualWorldPanelPr
             </div>
           ) : (
             <div className="space-y-2">
-              {hasPlates && (
+              {(hasPlates || needsSamples) && (
                 <div className="rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-xs text-[#92400E]">
-                  {t.brands.worldEditedHint}
+                  {needsSamples ? t.brands.worldNeedSamplesHint : t.brands.worldEditedHint}
                 </div>
               )}
               <button
                 type="button"
-                disabled={busy !== null}
+                disabled={busy !== null || needsSamples}
                 onClick={() => run('approve', approveVisualWorld)}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[#111111] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#333333] disabled:cursor-not-allowed disabled:opacity-50"
               >

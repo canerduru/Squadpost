@@ -52,7 +52,10 @@ CHARACTER, STORY WORLD & NARRATOR ISOLATION:
     brand.visualWorld && worldUsesImages(brand.visualWorld)
       ? ` Give slide 1 and at most 2 other slides a "visualPrompt": one concrete English sentence describing a scene in this brand's visual world (motif: ${brand.visualWorld.motif}; materials: ${brand.visualWorld.materials}) that shows the slide's idea through objects and places, never words or screens. Leave "visualPrompt" empty on all other slides.`
       : '';
-  const slideDesignRule = `\n10. Carousel slide design: give every slide an "eyebrow" (2–3 word topic label, at most 24 characters, no emoji) and an "emphasis" (2–4 consecutive words copied exactly from that slide's headline, the part to highlight).${sceneRule}`;
+  const slideDesignRule =
+    brand.visualWorld?.status === 'approved'
+      ? `\n10. Carousel slide design: give every slide an "eyebrow" (2–3 word topic label, at most 24 characters, no emoji) and an "emphasis" (2–4 consecutive words copied exactly from that slide's headline, the part to highlight).${sceneRule}`
+      : '';
 
   return `You are the private editorial partner for "${brand.name}" inside Squadpost.
 

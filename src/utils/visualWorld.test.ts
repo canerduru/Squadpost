@@ -62,6 +62,26 @@ test('mergeClientWorld keeps the server library and takes the rest from the clie
   assert.deepEqual(mergeClientWorld(undefined, incoming)?.library, []);
 });
 
+test('mergeClientWorld drops samples when the world content changed and keeps plates and scenes', () => {
+  const asset = (id: string, kind: 'sample' | 'plate' | 'scene') => ({
+    id,
+    kind,
+    mediaPath: id,
+    mediaPublicUrl: `/${id}`,
+    description: 'd',
+  });
+  const stored = world({ library: [asset('s1', 'sample'), asset('p1', 'plate'), asset('c1', 'scene')] });
+  assert.deepEqual(
+    mergeClientWorld(stored, world({ family: 'editorial-photo' }))?.library.map((a) => a.id),
+    ['p1', 'c1'],
+  );
+  assert.deepEqual(
+    mergeClientWorld(stored, world({ allowScreens: true }))?.library.map((a) => a.id),
+    ['p1', 'c1'],
+  );
+  assert.deepEqual(mergeClientWorld(stored, world())?.library, stored.library);
+});
+
 test('mergeClientWorld never lets the client set status', () => {
   assert.equal(mergeClientWorld(world(), world({ status: 'approved' }))?.status, 'draft');
   assert.equal(mergeClientWorld(undefined, world({ status: 'approved' }))?.status, 'draft');

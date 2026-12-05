@@ -62,7 +62,12 @@ export function mergeClientWorld(
   if (!parsed) return stored;
   const unchanged =
     stored !== undefined && WORLD_CONTENT_FIELDS.every((field) => parsed[field] === stored[field]);
-  return { ...parsed, status: unchanged ? stored.status : 'draft', library: stored?.library ?? [] };
+  const library = stored?.library ?? [];
+  return {
+    ...parsed,
+    status: unchanged ? stored.status : 'draft',
+    library: unchanged ? library : library.filter((asset) => asset.kind !== 'sample'),
+  };
 }
 
 const WORLD_CONTENT_FIELDS = [

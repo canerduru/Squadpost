@@ -1031,7 +1031,14 @@ export function BrandManager({
               </div>
             </section>
 
-            <VisualWorldPanel key={draft.id} brand={draft} onCommit={(next) => commitDraft(next)} />
+            <VisualWorldPanel
+              key={draft.id}
+              brand={draft}
+              onCommit={(next) => {
+                onSaveBrand(next);
+                setDraft((current) => (current?.id === next.id ? next : current));
+              }}
+            />
 
             {/* Visual Kit */}
             <section className="p-6 space-y-4">

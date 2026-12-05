@@ -169,10 +169,10 @@ test('system instruction enforces brand first-person plural in both languages', 
   assert.match(buildBrandSystemInstruction(brand({ outputLanguage: 'EN' })), /"I heard" → "we heard"/);
 });
 
-test('rule 10 asks for eyebrow and emphasis always and scenes only for approved image worlds', () => {
+test('rule 10 asks for eyebrow and emphasis only for approved worlds and scenes only for image worlds', () => {
   const plain = buildBrandSystemInstruction(brand());
-  assert.match(plain, /"eyebrow"/);
-  assert.match(plain, /"emphasis"/);
+  assert.doesNotMatch(plain, /eyebrow/);
+  assert.doesNotMatch(plain, /"emphasis"/);
   assert.doesNotMatch(plain, /visualPrompt/);
 
   const world = {
@@ -187,10 +187,18 @@ test('rule 10 asks for eyebrow and emphasis always and scenes only for approved 
     library: [],
   };
   const withWorld = buildBrandSystemInstruction(brand({ visualWorld: world }));
+  assert.match(withWorld, /"eyebrow"/);
+  assert.match(withWorld, /"emphasis"/);
   assert.match(withWorld, /visualPrompt/);
   assert.match(withWorld, /orange rocket/);
+
+  const typographic = buildBrandSystemInstruction(brand({ visualWorld: { ...world, family: 'typographic' } }));
+  assert.match(typographic, /"eyebrow"/);
+  assert.match(typographic, /"emphasis"/);
+  assert.doesNotMatch(typographic, /visualPrompt/);
+
   assert.doesNotMatch(
-    buildBrandSystemInstruction(brand({ visualWorld: { ...world, family: 'typographic' } })),
-    /visualPrompt/,
+    buildBrandSystemInstruction(brand({ visualWorld: { ...world, status: 'draft' } })),
+    /eyebrow/,
   );
 });
