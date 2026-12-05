@@ -451,7 +451,18 @@ async function startServer() {
       const scened = limitScenes(parsed.carousel.slides, `Signature hero shot of ${world.motif}.`);
       const { slides, world: nextWorld } = assignPlates(scened, world, new Date().toISOString());
       parsed.carousel.slides = slides;
-      db.saveBrand({ ...(db.getBrand(stored.id) ?? stored), visualWorld: nextWorld });
+      const latest = db.getBrand(stored.id) ?? stored;
+      const latestWorld = latest.visualWorld ?? nextWorld;
+      const usedAt = new Map(nextWorld.library.map((asset) => [asset.id, asset.lastUsedAt]));
+      db.saveBrand({
+        ...latest,
+        visualWorld: {
+          ...latestWorld,
+          library: latestWorld.library.map((asset) =>
+            usedAt.get(asset.id) ? { ...asset, lastUsedAt: usedAt.get(asset.id) } : asset,
+          ),
+        },
+      });
     } else {
       parsed.carousel.slides = parsed.carousel.slides.map(
         ({ visualPrompt: _drop, ...slide }: CarouselSlide) => slide,
