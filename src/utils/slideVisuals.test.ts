@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ensureCoverTemplate,
   itemsToProofLines,
   mergeSharpenedSlides,
+  splitExampleMarker,
   proofLinesToItems,
   resolveSlideVisual,
 } from './slideVisuals';
@@ -98,6 +100,21 @@ test('resolveSlideVisual strips numbering from step titles', () => {
     resolved.proofData?.steps?.map((step) => step.title),
     ['Yetki Doğrulaması', 'Fiyat', 'Komisyon'],
   );
+});
+
+test('ensureCoverTemplate turns a template-less cover into a quote and leaves others alone', () => {
+  const slides = [base({ role: 'cover' }), base({ id: 's2', slideNumber: 2 })];
+  const out = ensureCoverTemplate(slides);
+  assert.equal(out[0].archetype, 'quote');
+  assert.equal(out[1].archetype, undefined);
+  const chatCover = base({ role: 'cover', archetype: 'before-after', proofData: { beforeText: 'a', afterText: 'b' } });
+  assert.equal(ensureCoverTemplate([chatCover])[0].archetype, 'before-after');
+  assert.deepEqual(ensureCoverTemplate([]), []);
+});
+
+test('splitExampleMarker separates the label from the value', () => {
+  assert.deepEqual(splitExampleMarker('%57 (Örnek)'), { text: '%57', isExample: true });
+  assert.deepEqual(splitExampleMarker('12 gün'), { text: '12 gün', isExample: false });
 });
 
 test('proof lines round-trip for chat and steps', () => {

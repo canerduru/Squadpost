@@ -14,6 +14,17 @@ function stripExampleMarker(text: string | undefined): string {
   return (text ?? '').replace(EXAMPLE_MARKER, ' ').replace(/\s+/g, ' ').trim();
 }
 
+export function splitExampleMarker(text: string | undefined): { text: string; isExample: boolean } {
+  const raw = (text ?? '').trim();
+  const stripped = stripExampleMarker(raw);
+  return { text: stripped, isExample: stripped !== raw.replace(/\s+/g, ' ') };
+}
+
+export function ensureCoverTemplate(slides: CarouselSlide[]): CarouselSlide[] {
+  if (slides.length === 0 || slides[0].archetype) return slides;
+  return [{ ...slides[0], archetype: 'quote' }, ...slides.slice(1)];
+}
+
 function cleanChatItem(item: ChatItem | undefined): ChatItem {
   const who = stripExampleMarker(item?.who);
   let text = stripExampleMarker(item?.text);

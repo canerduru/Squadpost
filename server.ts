@@ -28,10 +28,13 @@ import {
   parseIdeasResponse,
   parseRequestedAngle,
   resolveGeneratedAngle,
+  acceptShortenedXPost,
+  buildXShortenPrompt,
 } from './server/promptRules.ts';
 import { POST_ANGLES } from './src/utils/postAngles.ts';
-import { mergeSharpenedSlides, resolveSlideVisual } from './src/utils/slideVisuals.ts';
+import { ensureCoverTemplate, mergeSharpenedSlides, resolveSlideVisual } from './src/utils/slideVisuals.ts';
 import {
+  MAX_X_CHARS,
   evaluatePackGuardrails,
   extractAndMoveXLinks,
 } from './src/utils/contentGuardrails.ts';
@@ -367,6 +370,22 @@ Return valid JSON matching the exact schema.`,
         ...(slide.proofData && typeof slide.proofData === 'object' ? { proofData: slide.proofData } : {}),
       }),
     ).map((slide: CarouselSlide) => resolveSlideVisual(slide));
+    parsed.carousel.slides = ensureCoverTemplate(parsed.carousel.slides);
+  }
+
+  const mainPost = typeof parsed.xPost?.mainPost === 'string' ? parsed.xPost.mainPost : '';
+  if (mainPost.length > MAX_X_CHARS) {
+    try {
+      const shortened = await ai.models.generateContent({
+        model: GEMINI_MODEL,
+        contents: buildXShortenPrompt(mainPost),
+        config: { systemInstruction },
+      });
+      const accepted = acceptShortenedXPost(shortened.text);
+      if (accepted) parsed.xPost.mainPost = accepted;
+    } catch (error) {
+      console.warn('X post shorten failed; keeping the original.', error);
+    }
   }
 
   if (parsed.reels?.scenes && Array.isArray(parsed.reels.scenes)) {

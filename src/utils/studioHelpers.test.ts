@@ -540,6 +540,27 @@ test('carousel metric-proof slide without metricValue falls back to the default 
   assert.ok(html.includes('Başlık'));
 });
 
+test('metric example marker renders as a small tag, not inside the big number', () => {
+  const html = buildSlidePlaywrightHtml({
+    slide: {
+      id: 's2',
+      slideNumber: 2,
+      role: 'body',
+      archetype: 'metric-proof',
+      proofData: { metricValue: '%57 (Örnek)' },
+      headline: 'Başlık',
+      body: '',
+      footerNote: '',
+    },
+    index: 1,
+    totalSlides: 5,
+    brand: trCardBrand,
+    stepPrefix: 'ADIM',
+  });
+  assert.ok(html.includes('<div class="metric-hero">%57</div>'));
+  assert.ok(html.includes('<span class="example-tag">ÖRNEK</span>'));
+});
+
 test('slide and X card builders no longer contain ui-proof markup', () => {
   const slide = buildSlidePlaywrightHtml({
     slide: { id: 's2', slideNumber: 2, role: 'body', headline: 'H', body: 'B', footerNote: 'F' },

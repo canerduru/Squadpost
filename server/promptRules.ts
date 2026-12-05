@@ -1,5 +1,6 @@
 import type { BrandProfile, PostAngle, PostIdea } from '../src/types/content.ts';
 import { POST_ANGLES, isPostAngle } from '../src/utils/postAngles.ts';
+import { MAX_X_CHARS, detectLinksInXPost } from '../src/utils/contentGuardrails.ts';
 
 export function buildBrandSystemInstruction(brand: BrandProfile): string {
   const languageLabel =
@@ -127,7 +128,20 @@ export function buildIdeasPrompt(): string {
   return `TASK: Propose exactly 5 distinct post ideas for this brand's own account.
 - Each idea has an "angle" (one of: ${POST_ANGLES.join(', ')}) and a "core": one concrete sentence in the brand output language stating the single idea (a field scene, a belief to challenge, a guide topic, a feature moment, or an offer).
 - Spread the 5 ideas across at least 3 different angles; use "offer" for at most 1 idea.
+- A how-to idea must be a method the reader can apply without the product (never a walkthrough of the product's own screens or flow).
 - Ground every idea in facts from the voice guide; never invent customers, numbers, results or deadlines. If the voice guide marks a figure as example data, label it as such.`;
+}
+
+export function buildXShortenPrompt(post: string): string {
+  return `Shorten this X post to under 260 characters. Keep the same language, voice, first sentence idea and any numbers with their example labels. No URLs, no hashtags. Return only the post text.
+
+"""${post}"""`;
+}
+
+export function acceptShortenedXPost(text: string | undefined): string | null {
+  const clean = (text ?? '').trim();
+  if (!clean || clean.length > MAX_X_CHARS || detectLinksInXPost(clean).length > 0) return null;
+  return clean;
 }
 
 export function parseIdeasResponse(raw: unknown): PostIdea[] {

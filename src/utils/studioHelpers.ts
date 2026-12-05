@@ -18,7 +18,7 @@ import type {
   XCardStyle,
   XPost,
 } from '../types/content';
-import { resolveSlideVisual } from './slideVisuals';
+import { resolveSlideVisual, splitExampleMarker } from './slideVisuals';
 
 export interface BrandVisualDna {
   preset: 'editorial-magazine' | 'saas-precision' | 'dev-terminal' | 'bold-poster';
@@ -490,13 +490,15 @@ export function buildSlidePlaywrightHtml(params: {
       </div>
     `;
   } else if (slideArchetype === 'metric-proof') {
-    const metricValue = escapeHtml((proof?.metricValue ?? '').trim());
+    const metric = splitExampleMarker(proof?.metricValue);
+    const metricValue = escapeHtml(metric.text);
     const metricLabel = escapeHtml(proof?.metricLabel?.trim() || slide.headline);
     const metricDelta = proof?.metricDelta?.trim() ? escapeHtml(proof.metricDelta.trim()) : '';
     centerMarkup = `
       <div class="body-stage metric-stage">
         ${metricDelta ? `<span class="metric-delta">${metricDelta}</span>` : ''}
-        <div class="metric-hero">${metricValue}</div>
+        ${metric.isExample ? `<span class="example-tag">${exampleLabel}</span>` : ''}
+        <div class="metric-hero${metric.text.length > 7 ? ' metric-hero-long' : ''}">${metricValue}</div>
         <h1 class="metric-label">${metricLabel}</h1>
         ${body ? `<p class="body-copy">${body}</p>` : ''}
       </div>
@@ -538,7 +540,7 @@ export function buildSlidePlaywrightHtml(params: {
       )
       .join('');
     centerMarkup = `
-      <div class="body-stage">
+      <div class="body-stage${proof.steps.length >= 4 ? ' steps-dense' : ''}">
         <h1 class="chat-title">${headline}</h1>
         <div class="steps-list">${rows}</div>
       </div>
@@ -724,6 +726,8 @@ export function buildSlidePlaywrightHtml(params: {
       color: ${safeAccent};
       margin-bottom: 24px;
     }
+    .metric-stage .example-tag { margin-bottom: 24px; }
+    .metric-hero.metric-hero-long { font-size: 112px; }
     .metric-hero {
       font-family: ${headingFontCss};
       font-size: 164px;
@@ -1011,11 +1015,14 @@ export function buildSlidePlaywrightHtml(params: {
     }
     .step-title {
       font-family: ${headingFontCss};
-      font-size: 34px;
+      font-size: 40px;
       font-weight: 800;
       line-height: 1.15;
     }
-    .step-detail { font-size: 26px; opacity: 0.7; margin-top: 8px; line-height: 1.4; }
+    .step-detail { font-size: 32px; opacity: 0.75; margin-top: 8px; line-height: 1.35; }
+    .steps-dense .steps-list { gap: 18px; }
+    .steps-dense .step-title { font-size: 34px; }
+    .steps-dense .step-detail { font-size: 28px; margin-top: 4px; }
     .quote-mark {
       font-family: ${headingFontCss};
       font-size: 220px;

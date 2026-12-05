@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  acceptShortenedXPost,
+  buildXShortenPrompt,
   buildAngleDirective,
   buildBrandSystemInstruction,
   buildIdeasPrompt,
@@ -134,6 +136,23 @@ test('ideas prompt requires five ideas across at least three angles', () => {
   const prompt = buildIdeasPrompt();
   assert.match(prompt, /exactly 5/);
   assert.match(prompt, /at least 3 different angles/);
+});
+
+test('ideas prompt keeps how-to ideas usable without the product', () => {
+  assert.match(buildIdeasPrompt(), /how-to idea must be a method the reader can apply without the product/);
+});
+
+test('X shorten prompt carries the post and the limit', () => {
+  const prompt = buildXShortenPrompt('uzun post');
+  assert.match(prompt, /uzun post/);
+  assert.match(prompt, /under 260 characters/);
+});
+
+test('acceptShortenedXPost keeps only a non-empty, link-free post under the limit', () => {
+  assert.equal(acceptShortenedXPost('  kısa post  '), 'kısa post');
+  assert.equal(acceptShortenedXPost('x'.repeat(271)), null);
+  assert.equal(acceptShortenedXPost('bak evliyo.com'), null);
+  assert.equal(acceptShortenedXPost('   '), null);
 });
 
 test('system instruction guides carousel templates', () => {
