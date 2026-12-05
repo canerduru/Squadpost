@@ -1,12 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  assignPlates,
   buildWorldImagePrompt,
+  isSlideImageStale,
+  limitScenes,
   mergeClientWorld,
   parseVisualWorldDraft,
+  slideSourceText,
+  splitEmphasis,
   worldUsesImages,
 } from './visualWorld';
-import type { VisualWorld } from '../types/content';
+import type { CarouselSlide, VisualWorld } from '../types/content';
 
 const world = (patch: Partial<VisualWorld> = {}): VisualWorld => ({
   family: 'cinematic-3d',
@@ -82,4 +87,85 @@ test('worldUsesImages is true only for approved image families', () => {
   assert.equal(worldUsesImages(world({ status: 'draft' })), false);
   assert.equal(worldUsesImages(world({ status: 'approved', family: 'typographic' })), false);
   assert.equal(worldUsesImages(undefined), false);
+});
+
+const slide = (patch: Partial<CarouselSlide> = {}): CarouselSlide => ({
+  id: 's',
+  slideNumber: 1,
+  role: 'body',
+  headline: 'Başlık',
+  body: 'Gövde',
+  footerNote: '',
+  ...patch,
+});
+
+test('limitScenes keeps the cover scene plus two more and fills a missing cover scene', () => {
+  const slides = [
+    slide({ id: 'a', role: 'cover' }),
+    slide({ id: 'b', visualPrompt: 'scene b' }),
+    slide({ id: 'c', visualPrompt: 'scene c' }),
+    slide({ id: 'd', visualPrompt: 'scene d' }),
+  ];
+  const out = limitScenes(slides, 'hero shot of the rocket');
+  assert.equal(out[0].visualPrompt, 'hero shot of the rocket');
+  assert.equal(out[1].visualPrompt, 'scene b');
+  assert.equal(out[2].visualPrompt, 'scene c');
+  assert.equal(out[3].visualPrompt, undefined);
+});
+
+test('assignPlates gives each slide without media the least recently used asset, no repeats', () => {
+  const w = world({
+    status: 'approved',
+    library: [
+      { id: 'p1', kind: 'plate', mediaPath: 'r/p1', mediaPublicUrl: '/r/p1', description: '', lastUsedAt: '2026-12-01T00:00:00.000Z' },
+      { id: 'p2', kind: 'plate', mediaPath: 'r/p2', mediaPublicUrl: '/r/p2', description: '' },
+      { id: 'p3', kind: 'scene', mediaPath: 'r/p3', mediaPublicUrl: '/r/p3', description: '', lastUsedAt: '2026-11-01T00:00:00.000Z' },
+    ],
+  });
+  const now = '2026-12-05T10:00:00.000Z';
+  const { slides, world: next } = assignPlates(
+    [slide({ id: 'a' }), slide({ id: 'b', mediaPath: 'own', mediaPublicUrl: '/own' }), slide({ id: 'c' })],
+    w,
+    now,
+  );
+  assert.equal(slides[0].plateId, 'p2');
+  assert.equal(slides[0].mediaPath, 'r/p2');
+  assert.equal(slides[1].mediaPath, 'own');
+  assert.equal(slides[2].plateId, 'p3');
+  assert.equal(next.library.find((a) => a.id === 'p2')?.lastUsedAt, now);
+  assert.equal(next.library.find((a) => a.id === 'p1')?.lastUsedAt, '2026-12-01T00:00:00.000Z');
+});
+
+test('assignPlates cycles when the library is smaller than the slide count and skips empty libraries', () => {
+  const w = world({
+    status: 'approved',
+    library: [{ id: 'p1', kind: 'plate', mediaPath: 'r/p1', mediaPublicUrl: '/r/p1', description: '' }],
+  });
+  const { slides } = assignPlates([slide({ id: 'a' }), slide({ id: 'b' })], w, '2026-12-05T10:00:00.000Z');
+  assert.equal(slides[0].plateId, 'p1');
+  assert.equal(slides[1].plateId, 'p1');
+  const empty = assignPlates([slide()], world({ status: 'approved' }), 'x');
+  assert.equal(empty.slides[0].mediaPath, undefined);
+});
+
+test('isSlideImageStale flags images whose source text mostly changed', () => {
+  const base = slide({ headline: 'Komisyon oranını yazılı netleştir', body: 'Paylaşım oranı baştan belli olsun.' });
+  const generated = { ...base, mediaSourceText: slideSourceText(base) };
+  assert.equal(isSlideImageStale(generated), false);
+  assert.equal(isSlideImageStale({ ...generated, headline: 'Komisyon oranını mutlaka yazılı netleştir' }), false);
+  assert.equal(
+    isSlideImageStale({ ...generated, headline: 'Yetki belgesini kontrol et', body: 'Numara sor ve doğrula.' }),
+    true,
+  );
+  assert.equal(isSlideImageStale(base), false);
+});
+
+test('splitEmphasis splits on the first exact match and ignores missing phrases', () => {
+  assert.deepEqual(splitEmphasis('Kalkıştan önce tam kontrol.', 'tam kontrol'), {
+    before: 'Kalkıştan önce ',
+    em: 'tam kontrol',
+    after: '.',
+  });
+  assert.deepEqual(splitEmphasis('Başlık', 'yok'), { before: 'Başlık', em: '', after: '' });
+  assert.deepEqual(splitEmphasis('Başlık', undefined), { before: 'Başlık', em: '', after: '' });
 });

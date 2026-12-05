@@ -1,4 +1,4 @@
-import type { VisualFamily, VisualWorld, WorldPeopleRule } from '../types/content';
+import type { CarouselSlide, VisualFamily, VisualWorld, WorldPeopleRule } from '../types/content';
 
 export const VISUAL_FAMILIES: VisualFamily[] = [
   'cinematic-3d',
@@ -92,4 +92,80 @@ export function buildWorldImagePrompt(params: {
   ]
     .filter(Boolean)
     .join('\n');
+}
+
+const MAX_EXTRA_SCENES = 2;
+
+export function limitScenes(slides: CarouselSlide[], coverFallbackScene: string): CarouselSlide[] {
+  let extras = 0;
+  return slides.map((slide, idx) => {
+    const scene = slide.visualPrompt?.trim();
+    if (idx === 0) return { ...slide, visualPrompt: scene || coverFallbackScene };
+    if (scene && extras < MAX_EXTRA_SCENES) {
+      extras += 1;
+      return { ...slide, visualPrompt: scene };
+    }
+    const { visualPrompt: _drop, ...rest } = slide;
+    return rest;
+  });
+}
+
+export function assignPlates(
+  slides: CarouselSlide[],
+  world: VisualWorld,
+  nowIso: string,
+): { slides: CarouselSlide[]; world: VisualWorld } {
+  if (world.library.length === 0) return { slides, world };
+  const order = [...world.library].sort((a, b) =>
+    (a.lastUsedAt ?? '').localeCompare(b.lastUsedAt ?? '') || a.id.localeCompare(b.id),
+  );
+  const used = new Set<string>();
+  let cursor = 0;
+  const nextSlides = slides.map((slide) => {
+    if (slide.mediaPath) return slide;
+    const asset = order[cursor % order.length];
+    cursor += 1;
+    used.add(asset.id);
+    return { ...slide, plateId: asset.id, mediaPath: asset.mediaPath, mediaPublicUrl: asset.mediaPublicUrl };
+  });
+  return {
+    slides: nextSlides,
+    world: {
+      ...world,
+      library: world.library.map((asset) => (used.has(asset.id) ? { ...asset, lastUsedAt: nowIso } : asset)),
+    },
+  };
+}
+
+export function slideSourceText(slide: Pick<CarouselSlide, 'headline' | 'body'>): string {
+  return `${slide.headline} ${slide.body}`.trim();
+}
+
+function words(text: string): Set<string> {
+  return new Set(
+    text
+      .toLocaleLowerCase('tr-TR')
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter((w) => w.length >= 3),
+  );
+}
+
+export function isSlideImageStale(slide: CarouselSlide): boolean {
+  if (!slide.mediaSourceText) return false;
+  const source = words(slide.mediaSourceText);
+  if (source.size === 0) return false;
+  const current = words(slideSourceText(slide));
+  let common = 0;
+  for (const w of source) if (current.has(w)) common += 1;
+  return common / source.size < 0.5;
+}
+
+export function splitEmphasis(
+  headline: string,
+  emphasis: string | undefined,
+): { before: string; em: string; after: string } {
+  const phrase = emphasis?.trim();
+  const at = phrase ? headline.indexOf(phrase) : -1;
+  if (!phrase || at < 0) return { before: headline, em: '', after: '' };
+  return { before: headline.slice(0, at), em: phrase, after: headline.slice(at + phrase.length) };
 }
