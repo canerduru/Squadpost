@@ -150,11 +150,12 @@ function buildWorldSlideHtml(params: SlideHtmlParams, family: VisualFamily): str
       </div>`;
   } else if (isMetric && proof?.metricValue) {
     const metric = splitExampleMarker(proof.metricValue);
+    const metricLabel = proof.metricLabel?.trim() || slide.body?.trim();
     content = `
       <div class="panel metric">
         ${metric.isExample ? `<span class="tag">${exampleLabel}</span>` : ''}
         <div class="metric-value${metric.text.length > 7 ? ' long' : ''}">${escapeHtml(metric.text)}</div>
-        ${proof.metricLabel ? `<div class="metric-label">${escapeHtml(proof.metricLabel)}</div>` : ''}
+        ${metricLabel ? `<div class="metric-label">${escapeHtml(metricLabel)}</div>` : ''}
       </div>`;
   } else if (isBa && proof?.beforeText && proof.afterText) {
     const beforeLabel = proof.beforeLabel?.trim() || (brand.outputLanguage === 'TR' ? 'ESKİDEN' : 'BEFORE');

@@ -113,3 +113,15 @@ test('world chat and steps slides render themed components and escape text', () 
   });
   assert.match(steps, /class="panel step"/);
 });
+
+test('world metric without a label shows the slide body inside the panel', () => {
+  const html = render('cinematic-3d', {
+    slideNumber: 2,
+    role: 'body',
+    archetype: 'metric-proof',
+    headline: 'Eşit şartlar',
+    body: 'Herkesin günde bir yakıt hakkı var.',
+    proofData: { metricValue: '1' },
+  });
+  assert.match(html, /class="metric-label">Herkesin günde bir yakıt hakkı var\.</);
+});
