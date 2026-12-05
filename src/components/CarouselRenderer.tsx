@@ -31,12 +31,12 @@ import type {
 import { slugifyFilename } from '../utils/contentGuardrails';
 import { itemsToProofLines, proofLinesToItems } from '../utils/slideVisuals';
 import {
-  buildSlidePlaywrightHtml,
   hasBrandLogo,
   reorderSlides,
   resolveCarouselShowLogo,
   resolveSlideRole,
 } from '../utils/studioHelpers';
+import { buildCarouselSlideHtml } from '../utils/worldSlides';
 
 interface CarouselRendererProps {
   pack?: ContentPack;
@@ -198,7 +198,7 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
 
   const handleDownloadSlideHtml = () => {
     if (!currentSlide) return;
-    const html = buildSlidePlaywrightHtml({
+    const html = buildCarouselSlideHtml({
       slide: currentSlide,
       index: activeIndex,
       totalSlides: carousel.slides.length,
@@ -356,7 +356,7 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
           {currentSlide && (
             <SlideHtmlPreview
               title={t.carousel.previewFrameTitle}
-              html={buildSlidePlaywrightHtml({
+              html={buildCarouselSlideHtml({
                 slide: currentSlide,
                 index: activeIndex,
                 totalSlides,

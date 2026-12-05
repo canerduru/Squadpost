@@ -14,7 +14,6 @@ import {
 } from '../src/services/renderAdapter.ts';
 import { calculateReelsTiming } from '../src/utils/contentGuardrails.ts';
 import {
-  buildSlidePlaywrightHtml,
   buildXCardPlaywrightHtml,
   resolveCarouselShowLogo,
   resolveReelsShowLogo,
@@ -22,6 +21,7 @@ import {
   safeColorInputValue,
   type DistilledPosterCopy,
 } from '../src/utils/studioHelpers.ts';
+import { buildCarouselSlideHtml } from '../src/utils/worldSlides.ts';
 
 const execFileAsync = promisify(execFile);
 const require = createRequire(import.meta.url);
@@ -463,7 +463,7 @@ export async function renderCarouselToJpegs(
       for (let idx = 0; idx < job.slides.length; idx++) {
         const slide = job.slides[idx];
         const slideImageDataUri = loadLocalImageAsDataUri(rootDir, slide.mediaPath);
-        const html = buildSlidePlaywrightHtml({
+        const html = buildCarouselSlideHtml({
           slide,
           index: idx,
           totalSlides: job.slides.length,
