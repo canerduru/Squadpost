@@ -25,6 +25,7 @@ import {
   generateSceneAsset,
   generateWorldPlates,
   generateWorldSamples,
+  worldAssetDir,
 } from './server/visualWorldService.ts';
 import {
   buildAngleDirective,
@@ -442,14 +443,19 @@ async function startServer() {
   const app = express();
   const db = createBrandDb();
   const generatePackWithPlates: typeof generatePackFromInput = async (params) => {
-    const parsed = await generatePackFromInput(params);
     const stored = db.getBrand(params.brand.id);
     const world = stored?.visualWorld;
-    if (stored && world && worldUsesImages(world) && Array.isArray(parsed.carousel?.slides)) {
+    const parsed = await generatePackFromInput({ ...params, brand: { ...params.brand, visualWorld: world } });
+    if (!Array.isArray(parsed.carousel?.slides)) return parsed;
+    if (stored && world && worldUsesImages(world)) {
       const scened = limitScenes(parsed.carousel.slides, `Signature hero shot of ${world.motif}.`);
       const { slides, world: nextWorld } = assignPlates(scened, world, new Date().toISOString());
       parsed.carousel.slides = slides;
-      db.saveBrand({ ...stored, visualWorld: nextWorld });
+      db.saveBrand({ ...(db.getBrand(stored.id) ?? stored), visualWorld: nextWorld });
+    } else {
+      parsed.carousel.slides = parsed.carousel.slides.map(
+        ({ visualPrompt: _drop, ...slide }: CarouselSlide) => slide,
+      );
     }
     return parsed;
   };
@@ -1004,6 +1010,11 @@ async function startServer() {
   const saveLatestWorld = (brand: BrandProfile, visualWorld: VisualWorld) =>
     db.saveBrand({ ...(db.getBrand(brand.id) ?? brand), visualWorld });
 
+  const sendWorldError = (res: Response, err: unknown) => {
+    const formatted = formatGeminiError(err);
+    res.status(formatted.status).json({ error: formatted.message });
+  };
+
   app.post('/api/visual-world/draft', async (req: Request, res: Response) => {
     const brand = worldBrandOr400(req, res);
     if (!brand) return;
@@ -1017,7 +1028,7 @@ async function startServer() {
       const saved = saveLatestWorld(brand, { ...draft, library: samples });
       res.json({ brand: saved });
     } catch (err) {
-      res.status(502).json({ error: err instanceof Error ? err.message : 'Visual world draft failed.' });
+      sendWorldError(res, err);
     }
   });
 
@@ -1031,11 +1042,12 @@ async function startServer() {
     }
     try {
       const samples = await generateWorldSamples(getAiClient(), GEMINI_IMAGE_MODEL, brand, world, process.cwd());
-      const library = [...world.library.filter((a) => a.kind !== 'sample'), ...samples];
-      const saved = saveLatestWorld(brand, { ...world, status: 'draft', library });
+      const latestWorld = db.getBrand(brand.id)?.visualWorld ?? world;
+      const library = [...latestWorld.library.filter((a) => a.kind !== 'sample'), ...samples];
+      const saved = saveLatestWorld(brand, { ...latestWorld, status: 'draft', library });
       res.json({ brand: saved });
     } catch (err) {
-      res.status(502).json({ error: err instanceof Error ? err.message : 'Sample generation failed.' });
+      sendWorldError(res, err);
     }
   });
 
@@ -1052,11 +1064,12 @@ async function startServer() {
         world.family === 'typographic'
           ? []
           : await generateWorldPlates(getAiClient(), GEMINI_MODEL, GEMINI_IMAGE_MODEL, brand, world, process.cwd());
-      const library = [...world.library.filter((a) => a.kind !== 'plate'), ...plates];
-      const saved = saveLatestWorld(brand, { ...world, status: 'approved', library });
+      const latestWorld = db.getBrand(brand.id)?.visualWorld ?? world;
+      const library = [...latestWorld.library.filter((a) => a.kind !== 'plate'), ...plates];
+      const saved = saveLatestWorld(brand, { ...latestWorld, status: 'approved', library });
       res.json({ brand: saved });
     } catch (err) {
-      res.status(502).json({ error: err instanceof Error ? err.message : 'Plate generation failed.' });
+      sendWorldError(res, err);
     }
   });
 
@@ -1075,7 +1088,7 @@ async function startServer() {
       saveLatestWorld(brand, { ...latestWorld, library: [...latestWorld.library, asset] });
       res.json({ asset });
     } catch (err) {
-      res.status(502).json({ error: err instanceof Error ? err.message : 'Scene generation failed.' });
+      sendWorldError(res, err);
     }
   });
 
@@ -1095,7 +1108,7 @@ async function startServer() {
     }
     const existing = db.getBrand(brand.id);
     const visualWorld = mergeClientWorld(existing?.visualWorld, (brand as BrandProfile).visualWorld);
-    res.json(db.saveBrand({ ...(brand as BrandProfile), ...(visualWorld ? { visualWorld } : {}) }));
+    res.json(db.saveBrand({ ...(brand as BrandProfile), visualWorld }));
   });
 
   app.put('/api/brands/:id', (req: Request, res: Response) => {
@@ -1107,7 +1120,7 @@ async function startServer() {
     }
     const existing = db.getBrand(id);
     const visualWorld = mergeClientWorld(existing?.visualWorld, (brand as BrandProfile).visualWorld);
-    res.json(db.saveBrand({ ...(brand as BrandProfile), id, ...(visualWorld ? { visualWorld } : {}) }));
+    res.json(db.saveBrand({ ...(brand as BrandProfile), id, visualWorld }));
   });
 
   app.delete('/api/brands/:id', (req: Request, res: Response) => {
@@ -1117,6 +1130,7 @@ async function startServer() {
       cleanupRenderDirsForPack(pack.id);
     }
     safeRemoveRenderDir(path.join('renders', brandId));
+    safeRemoveRenderDir(worldAssetDir(brandId));
     db.deleteBrand(brandId);
     res.status(204).end();
   });

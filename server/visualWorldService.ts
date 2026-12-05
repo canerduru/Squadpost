@@ -59,11 +59,12 @@ export function referencePathsFor(world: VisualWorld): string[] {
 export async function generateWorldImage(
   ai: GenAiLike,
   model: string,
-  params: { prompt: string; referencePaths: string[]; rootDir: string; aspectRatio: '3:4' | '16:9' },
+  params: { prompt: string; referencePaths: string[]; rootDir: string; aspectRatio: '3:4' },
 ): Promise<{ data: Buffer; mimeType: string }> {
+  const rendersRoot = path.resolve(params.rootDir, 'renders') + path.sep;
   const refParts = params.referencePaths
     .map((rel) => path.resolve(params.rootDir, rel))
-    .filter((abs) => fs.existsSync(abs))
+    .filter((abs) => abs.startsWith(rendersRoot) && fs.existsSync(abs))
     .map((abs) => ({
       inlineData: {
         data: fs.readFileSync(abs).toString('base64'),
@@ -87,6 +88,10 @@ export async function generateWorldImage(
   };
 }
 
+export function worldAssetDir(brandId: string): string {
+  return path.join('renders', `brand-${brandId.replace(/[^a-z0-9-]+/gi, '-').toLowerCase().slice(0, 40)}`);
+}
+
 export function saveWorldAsset(params: {
   rootDir: string;
   brandId: string;
@@ -94,10 +99,9 @@ export function saveWorldAsset(params: {
   image: { data: Buffer; mimeType: string };
   description: string;
 }): WorldAsset {
-  const safeBrand = `brand-${params.brandId.replace(/[^a-z0-9-]+/gi, '-').toLowerCase().slice(0, 40)}`;
   const ext = params.image.mimeType.includes('png') ? '.png' : params.image.mimeType.includes('webp') ? '.webp' : '.jpg';
   const id = `${params.kind}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  const relDir = path.join('renders', safeBrand, 'world');
+  const relDir = path.join(worldAssetDir(params.brandId), 'world');
   fs.mkdirSync(path.resolve(params.rootDir, relDir), { recursive: true });
   const mediaPath = path.join(relDir, `${id}${ext}`);
   fs.writeFileSync(path.resolve(params.rootDir, mediaPath), params.image.data);
@@ -137,7 +141,17 @@ async function renderAssets(
       return saveWorldAsset({ rootDir, brandId: brand.id, kind, image, description: scene });
     }),
   );
-  return results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+  const assets: WorldAsset[] = [];
+  const errors: unknown[] = [];
+  for (const r of results) {
+    if (r.status === 'fulfilled') assets.push(r.value);
+    else {
+      console.warn('World image generation failed:', r.reason);
+      errors.push(r.reason);
+    }
+  }
+  if (assets.length === 0) throw errors[0] instanceof Error ? errors[0] : new Error('No world images could be generated.');
+  return assets;
 }
 
 export async function generateWorldSamples(
@@ -152,9 +166,7 @@ export async function generateWorldSamples(
     `Wide establishing scene that places ${world.motif} in its world.`,
     `Close-up detail of ${world.motif} with generous empty space.`,
   ];
-  const assets = await renderAssets(ai, imageModel, brand, world, rootDir, 'sample', scenes);
-  if (assets.length === 0) throw new Error('No sample images could be generated.');
-  return assets;
+  return renderAssets(ai, imageModel, brand, world, rootDir, 'sample', scenes);
 }
 
 export async function generateWorldPlates(
@@ -203,6 +215,5 @@ export async function generateSceneAsset(
   rootDir: string,
 ): Promise<WorldAsset> {
   const [asset] = await renderAssets(ai, imageModel, brand, world, rootDir, 'scene', [scene]);
-  if (!asset) throw new Error('Gemini did not return a scene image.');
   return asset;
 }

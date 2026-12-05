@@ -51,14 +51,30 @@ test('parseVisualWorldDraft rejects unknown families and image families without 
 });
 
 test('mergeClientWorld keeps the server library and takes the rest from the client', () => {
-  const stored = world({ library: [{ id: 'p1', kind: 'plate', mediaPath: 'a', mediaPublicUrl: '/a', description: 'd' }] });
-  const incoming = world({ motif: 'new motif', library: [] });
+  const plate = { id: 'p1', kind: 'plate' as const, mediaPath: 'a', mediaPublicUrl: '/a', description: 'd' };
+  const stored = world({ library: [plate] });
+  const incoming = world({ motif: 'new motif', library: [{ ...plate, id: 'forged' }] });
   const merged = mergeClientWorld(stored, incoming);
   assert.equal(merged?.motif, 'new motif');
-  assert.equal(merged?.library.length, 1);
+  assert.deepEqual(merged?.library, [plate]);
   assert.equal(mergeClientWorld(stored, undefined), stored);
   assert.equal(mergeClientWorld(undefined, undefined), undefined);
   assert.deepEqual(mergeClientWorld(undefined, incoming)?.library, []);
+});
+
+test('mergeClientWorld never lets the client set status', () => {
+  assert.equal(mergeClientWorld(world(), world({ status: 'approved' }))?.status, 'draft');
+  assert.equal(mergeClientWorld(undefined, world({ status: 'approved' }))?.status, 'draft');
+  const approved = world({ status: 'approved' });
+  assert.equal(mergeClientWorld(approved, world({ status: 'draft' }))?.status, 'approved');
+  assert.equal(mergeClientWorld(approved, world({ status: 'approved', motif: 'paper boat' }))?.status, 'draft');
+});
+
+test('mergeClientWorld ignores an invalid client world and clips long fields', () => {
+  const stored = world({ status: 'approved' });
+  assert.equal(mergeClientWorld(stored, { ...world(), family: 'nope' } as unknown as VisualWorld), stored);
+  assert.equal(mergeClientWorld(undefined, { ...world(), family: 'nope' } as unknown as VisualWorld), undefined);
+  assert.equal(mergeClientWorld(stored, world({ palette: 'x'.repeat(500) }))?.palette.length, 200);
 });
 
 test('buildWorldImagePrompt carries the world, scene, composition and hard rules', () => {

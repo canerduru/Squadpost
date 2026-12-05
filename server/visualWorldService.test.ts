@@ -6,6 +6,7 @@ import path from 'node:path';
 import {
   draftVisualWorld,
   generateSceneAsset,
+  generateWorldImage,
   generateWorldPlates,
   generateWorldSamples,
   referencePathsFor,
@@ -24,6 +25,17 @@ function fakeAi(textPayload: unknown, calls: unknown[] = []): GenAiLike {
         if (req.config?.responseModalities?.includes('IMAGE')) {
           return { candidates: [{ content: { parts: [{ inlineData: { data: PNG_1PX, mimeType: 'image/png' } }] } }] };
         }
+        return { text: JSON.stringify(textPayload) };
+      },
+    },
+  } as unknown as GenAiLike;
+}
+
+function quotaFailingAi(textPayload: unknown): GenAiLike {
+  return {
+    models: {
+      generateContent: async (req: { config?: { responseModalities?: string[] } }) => {
+        if (req.config?.responseModalities?.includes('IMAGE')) throw new Error('quota exceeded');
         return { text: JSON.stringify(textPayload) };
       },
     },
@@ -105,6 +117,37 @@ test('generateSceneAsset returns a scene asset and referencePathsFor picks at mo
     assert.equal(asset.description, 'rocket at dusk');
     const many = { ...world, library: [...world.library, ...world.library, ...world.library] };
     assert.equal(referencePathsFor(many).length, 2);
+  } finally {
+    fs.rmSync(rootDir, { recursive: true, force: true });
+  }
+});
+
+test('world image generation surfaces the underlying error when every image fails', async () => {
+  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vw-'));
+  try {
+    const world = approvedWorld(rootDir);
+    const ai = quotaFailingAi({ plates: ['empty launch pad at night'] });
+    await assert.rejects(generateWorldSamples(ai, 'img', SEED_BRANDS[0], world, rootDir), /quota exceeded/);
+    await assert.rejects(generateWorldPlates(ai, 'text', 'img', SEED_BRANDS[0], world, rootDir), /quota exceeded/);
+    await assert.rejects(generateSceneAsset(ai, 'img', SEED_BRANDS[0], world, 'rocket', rootDir), /quota exceeded/);
+  } finally {
+    fs.rmSync(rootDir, { recursive: true, force: true });
+  }
+});
+
+test('generateWorldImage only sends reference files that live inside renders/', async () => {
+  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vw-'));
+  const calls: Array<{ contents?: Array<{ parts: unknown[] }> }> = [];
+  try {
+    const inside = approvedWorld(rootDir).library[0].mediaPath;
+    fs.writeFileSync(path.join(rootDir, 'secret.png'), 'secret');
+    await generateWorldImage(fakeAi({}, calls), 'img', {
+      prompt: 'p',
+      referencePaths: [path.relative(rootDir, '/etc/hosts'), '../../etc/hosts', 'secret.png', 'renders/../secret.png', inside],
+      rootDir,
+      aspectRatio: '3:4',
+    });
+    assert.equal(calls[0].contents?.[0].parts.length, 2);
   } finally {
     fs.rmSync(rootDir, { recursive: true, force: true });
   }

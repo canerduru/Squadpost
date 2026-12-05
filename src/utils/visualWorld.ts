@@ -58,8 +58,22 @@ export function mergeClientWorld(
   incoming: VisualWorld | undefined,
 ): VisualWorld | undefined {
   if (!incoming) return stored;
-  return { ...incoming, library: stored?.library ?? [] };
+  const parsed = parseVisualWorldDraft(incoming);
+  if (!parsed) return stored;
+  const unchanged =
+    stored !== undefined && WORLD_CONTENT_FIELDS.every((field) => parsed[field] === stored[field]);
+  return { ...parsed, status: unchanged ? stored.status : 'draft', library: stored?.library ?? [] };
 }
+
+const WORLD_CONTENT_FIELDS = [
+  'family',
+  'motif',
+  'materials',
+  'lighting',
+  'palette',
+  'peopleRule',
+  'allowScreens',
+] as const satisfies ReadonlyArray<keyof VisualWorld>;
 
 export function worldUsesImages(world: VisualWorld | undefined): boolean {
   return Boolean(world && world.status === 'approved' && world.family !== 'typographic');
