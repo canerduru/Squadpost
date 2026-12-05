@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
-import { generateBrandImage } from '../services/geminiService';
+import { generateBrandImage, generateWorldScene } from '../services/geminiService';
 import { renderAdapter, type CarouselRenderResult } from '../services/renderAdapter';
 import type {
   BrandProfile,
@@ -27,6 +27,7 @@ import type {
   CarouselSlideRole,
   ContentPack,
   VisualArchetype,
+  WorldAsset,
 } from '../types/content';
 import { slugifyFilename } from '../utils/contentGuardrails';
 import { itemsToProofLines, proofLinesToItems } from '../utils/slideVisuals';
@@ -36,6 +37,7 @@ import {
   resolveCarouselShowLogo,
   resolveSlideRole,
 } from '../utils/studioHelpers';
+import { isSlideImageStale, slideSourceText, worldUsesImages } from '../utils/visualWorld';
 import { buildCarouselSlideHtml } from '../utils/worldSlides';
 
 interface CarouselRendererProps {
@@ -54,13 +56,38 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
   const [isUploadingVisual, setIsUploadingVisual] = useState(false);
   const [renderResult, setRenderResult] = useState<CarouselRenderResult | null>(null);
   const [renderError, setRenderError] = useState<string | null>(null);
+  const [batchStatus, setBatchStatus] = useState<string | null>(null);
+  const [isBatchGenerating, setIsBatchGenerating] = useState(false);
   const { visualKit } = brand;
+  const usesWorld = worldUsesImages(brand.visualWorld);
+  // Scene generation takes seconds; results must land on the carousel as it is then, not as it was on click.
+  const latestRef = useRef({ carousel, onChange });
+  latestRef.current = { carousel, onChange };
+
+  const applySceneAssets = (assets: Map<string, WorldAsset>) => {
+    const latest = latestRef.current;
+    latest.onChange({
+      ...latest.carousel,
+      slides: latest.carousel.slides.map((s) => {
+        const asset = assets.get(s.id);
+        return asset
+          ? { ...s, mediaPath: asset.mediaPath, mediaPublicUrl: asset.mediaPublicUrl, mediaSourceText: slideSourceText(s), plateId: undefined }
+          : s;
+      }),
+    });
+  };
 
   const handleGenerateSlideVisual = async () => {
     if (!currentSlide) return;
     setIsGeneratingVisual(true);
     setRenderError(null);
     try {
+      if (usesWorld) {
+        const scene = currentSlide.visualPrompt?.trim() || slideSourceText(currentSlide);
+        const { asset } = await generateWorldScene(brand.id, scene);
+        applySceneAssets(new Map([[currentSlide.id, asset]]));
+        return;
+      }
       const result = await generateBrandImage({
         brand,
         prompt: currentSlide.visualPrompt?.trim() || undefined,
@@ -112,6 +139,30 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
       mounted = false;
     };
   }, [pack?.id]);
+
+  const pendingScenes = carousel.slides.flatMap((s) => {
+    const scene = s.visualPrompt?.trim();
+    return scene && !s.mediaSourceText ? [{ id: s.id, scene }] : [];
+  });
+
+  const handleGenerateAllVisuals = async () => {
+    if (!usesWorld || pendingScenes.length === 0) return;
+    setIsBatchGenerating(true);
+    setRenderError(null);
+    setBatchStatus(fmt(t.carousel.genAllWorking, { count: pendingScenes.length }));
+    const results = await Promise.allSettled(
+      pendingScenes.map(async ({ id, scene }) => ({ id, asset: (await generateWorldScene(brand.id, scene)).asset })),
+    );
+    const byId = new Map(
+      results.flatMap((r) => (r.status === 'fulfilled' ? [[r.value.id, r.value.asset] as const] : [])),
+    );
+    applySceneAssets(byId);
+    const failed = results.length - byId.size;
+    setBatchStatus(
+      failed > 0 ? fmt(t.carousel.genAllFailed, { count: failed }) : fmt(t.carousel.genAllDone, { count: byId.size }),
+    );
+    setIsBatchGenerating(false);
+  };
 
   const handleRenderJpegs = async () => {
     if (!pack) return;
@@ -257,6 +308,22 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
             </button>
           )}
 
+          {pack && usesWorld && pendingScenes.length > 0 && (
+            <button
+              type="button"
+              onClick={() => void handleGenerateAllVisuals()}
+              disabled={isBatchGenerating}
+              className="inline-flex items-center gap-1.5 rounded-md bg-[#3B82F6] px-2.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#2563EB] disabled:opacity-50 whitespace-nowrap"
+            >
+              {isBatchGenerating ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5" />
+              )}
+              <span>{t.carousel.genAllVisuals}</span>
+            </button>
+          )}
+
           {pack && (
             <button
               type="button"
@@ -308,6 +375,12 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
           </button>
         </div>
       </div>
+
+      {batchStatus && (
+        <div className="rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-3.5 py-2.5 text-xs text-[#111111]">
+          {batchStatus}
+        </div>
+      )}
 
       {/* Render Error / Artifact Strip */}
       {renderError && (
@@ -623,6 +696,11 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
 
               {/* Per-Slide Visual Controls (Gemini AI Image or Upload) */}
               <div className="rounded-lg border border-dashed border-[#EAEAEA] bg-[#FAFAFA] p-3 space-y-2.5">
+                {isSlideImageStale(currentSlide) && (
+                  <div className="rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-1.5 text-[11px] text-[#92400E]">
+                    {t.carousel.sceneStale}
+                  </div>
+                )}
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-medium text-[#666666]">
                     {t.carousel.slideVisualLabel}

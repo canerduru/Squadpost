@@ -233,6 +233,11 @@ export const translations = {
       formalAddressWarning: 'Formal address ("siz") found: {items}',
     },
     carousel: {
+      genAllVisuals: 'Generate visuals',
+      genAllWorking: 'Generating {count} visuals…',
+      genAllDone: '{count} visuals ready',
+      genAllFailed: '{count} visuals failed; those slides keep their library image.',
+      sceneStale: 'This visual was made for the old text. Regenerate it if the slide topic changed.',
       playwrightBadge: 'Playwright-ready HTML template',
       previewFrameTitle: 'Slide preview',
       prevSlideAria: 'Previous carousel slide',
@@ -815,6 +820,11 @@ export const translations = {
       formalAddressWarning: 'Resmî hitap ("siz") bulundu: {items}',
     },
     carousel: {
+      genAllVisuals: 'Görselleri üret',
+      genAllWorking: '{count} görsel üretiliyor…',
+      genAllDone: '{count} görsel hazır',
+      genAllFailed: '{count} görsel üretilemedi; o slaytlar kütüphane görselinde kaldı.',
+      sceneStale: 'Bu görsel eski metne göre üretildi. Slaytın konusu değiştiyse yeniden üret.',
       playwrightBadge: 'Playwright uyumlu HTML şablonu',
       previewFrameTitle: 'Slayt önizlemesi',
       prevSlideAria: 'Önceki karusel slaytı',
