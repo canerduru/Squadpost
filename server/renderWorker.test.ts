@@ -11,6 +11,7 @@ import {
   closeSharedBrowser,
   detectRenderCapabilities,
   parseFfmpegDurationSec,
+  pickXCardVisualPath,
   probeMediaDurationSec,
   renderCarouselToJpegs,
   renderReelsToMp4,
@@ -346,4 +347,29 @@ test('renderReelsToMp4 composites transparent overlay onto B-roll video and sync
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
+});
+
+test('pickXCardVisualPath falls back to the carousel cover image for approved image worlds', () => {
+  const world = {
+    family: 'cinematic-3d' as const,
+    motif: 'm',
+    materials: '',
+    lighting: '',
+    palette: '',
+    peopleRule: 'none' as const,
+    allowScreens: false,
+    status: 'approved' as const,
+    library: [],
+  };
+  const pack = {
+    ...SEED_PACKS[0],
+    xPost: { mainPost: 'x', thread: [], bioOrReplyNote: '' },
+    carousel: { caption: '', slides: [{ id: 'c', slideNumber: 1, headline: 'h', body: '', footerNote: '', mediaPath: 'renders/cover.png' }] },
+  };
+  assert.equal(pickXCardVisualPath(pack, { ...SEED_BRANDS[0], visualWorld: world }), 'renders/cover.png');
+  assert.equal(pickXCardVisualPath(pack, SEED_BRANDS[0]), undefined);
+  assert.equal(
+    pickXCardVisualPath({ ...pack, xPost: { ...pack.xPost, rawMediaPath: 'renders/own.png' } }, { ...SEED_BRANDS[0], visualWorld: world }),
+    'renders/own.png',
+  );
 });

@@ -21,6 +21,7 @@ import {
   safeColorInputValue,
   type DistilledPosterCopy,
 } from '../src/utils/studioHelpers.ts';
+import { worldUsesImages } from '../src/utils/visualWorld.ts';
 import { buildCarouselSlideHtml } from '../src/utils/worldSlides.ts';
 
 const execFileAsync = promisify(execFile);
@@ -992,6 +993,14 @@ export interface XCardRenderResult {
   durationMs: number;
 }
 
+export function pickXCardVisualPath(pack: ContentPack, brand: BrandProfile): string | undefined {
+  const own =
+    pack.xPost?.rawMediaPath ||
+    (pack.xPost?.mediaPath && !pack.xPost.mediaPath.includes('x-card-') ? pack.xPost.mediaPath : undefined);
+  if (own) return own;
+  return worldUsesImages(brand.visualWorld) ? pack.carousel?.slides[0]?.mediaPath : undefined;
+}
+
 export async function renderXCardToJpeg(
   pack: ContentPack,
   brand: BrandProfile,
@@ -1018,19 +1027,14 @@ export async function renderXCardToJpeg(
   const logoDataUri = resolveXCardShowLogo(pack.xPost, brand)
     ? loadLocalImageAsDataUri(rootDir, brand.visualKit.logoPath)
     : undefined;
-  // Prefer preserved rawMediaPath (AI/uploaded artwork), else non-x-card mediaPath
-  const existingVisualPath =
-    pack.xPost.rawMediaPath ||
-    (pack.xPost.mediaPath && !pack.xPost.mediaPath.includes('x-card-')
-      ? pack.xPost.mediaPath
-      : undefined);
+  const existingVisualPath = pickXCardVisualPath(pack, brand);
   const visualImageDataUri = loadLocalImageAsDataUri(rootDir, existingVisualPath);
 
   const html = buildXCardPlaywrightHtml({
     xPost: pack.xPost,
     brand,
     aspectRatio,
-    style: options?.style ?? pack.xPost.mediaStyle,
+    style: options?.style ?? (worldUsesImages(brand.visualWorld) && visualImageDataUri ? 'poster' : pack.xPost.mediaStyle),
     logoDataUri,
     visualImageDataUri,
     distilledCopy: options?.distilledCopy,
