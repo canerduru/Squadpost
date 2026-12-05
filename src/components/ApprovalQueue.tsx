@@ -586,7 +586,7 @@ export function ApprovalQueue({
     setXVisualError(null);
     try {
       const aspectRatio = selectedPack.xPost.mediaAspectRatio ?? '16:9';
-      const style = selectedPack.xPost.mediaStyle ?? 'bold-type';
+      const style = selectedPack.xPost.mediaStyle ?? 'poster';
       const result = await renderAdapter.renderXCard(selectedPack, selectedBrand, {
         aspectRatio,
         style,
