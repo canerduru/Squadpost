@@ -15,6 +15,7 @@ import type {
   OutputLanguage,
   QueueStatus,
   ReelsBlueprint,
+  VisualWorld,
   XPost,
 } from '../src/types/content.ts';
 
@@ -67,6 +68,7 @@ interface BrandExtPayload {
   defaultFormats?: FormatSelection;
   storyPersona?: BrandStoryPersona;
   customMetadata?: Record<string, string>;
+  visualWorld?: VisualWorld;
 }
 
 function serializeBrandExt(brand: BrandProfile): string {
@@ -77,6 +79,7 @@ function serializeBrandExt(brand: BrandProfile): string {
   if (brand.customMetadata && Object.keys(brand.customMetadata).length > 0) {
     ext.customMetadata = brand.customMetadata;
   }
+  if (brand.visualWorld) ext.visualWorld = brand.visualWorld;
   return JSON.stringify(ext);
 }
 
@@ -100,6 +103,7 @@ function rowToBrand(row: BrandRow): BrandProfile {
     ...(ext.defaultFormats ? { defaultFormats: ext.defaultFormats } : {}),
     ...(ext.storyPersona ? { storyPersona: ext.storyPersona } : {}),
     ...(ext.customMetadata ? { customMetadata: ext.customMetadata } : {}),
+    ...(ext.visualWorld ? { visualWorld: ext.visualWorld } : {}),
     voiceMarkdown: row.voice_markdown,
     forbiddenWords: JSON.parse(row.forbidden_words_json) as string[],
     examplePosts: JSON.parse(row.example_posts_json) as string[],

@@ -218,3 +218,38 @@ test('opening a pre-angle database migrates packs table and keeps old rows', () 
     fs.rmSync(path.dirname(dbPath), { recursive: true, force: true });
   }
 });
+
+test('brand visualWorld persists in profile_ext_json', () => {
+  const db = createBrandDb(':memory:');
+  try {
+    const brand = {
+      ...SEED_BRANDS[0],
+      id: 'brand-world-test',
+      visualWorld: {
+        family: 'tactile-craft' as const,
+        motif: 'paper speech bubbles',
+        materials: 'matte paper cut-outs',
+        lighting: 'single warm spotlight',
+        palette: 'plum and cream',
+        peopleRule: 'none' as const,
+        allowScreens: false,
+        status: 'approved' as const,
+        library: [
+          {
+            id: 'plate-1',
+            kind: 'plate' as const,
+            mediaPath: 'renders/brand-world-test/world/plate-1.png',
+            mediaPublicUrl: '/renders/brand-world-test/world/plate-1.png',
+            description: 'empty paper texture',
+          },
+        ],
+      },
+    };
+    db.saveBrand(brand);
+    const loaded = db.getBrand('brand-world-test');
+    assert.equal(loaded?.visualWorld?.family, 'tactile-craft');
+    assert.equal(loaded?.visualWorld?.library[0].id, 'plate-1');
+  } finally {
+    db.close();
+  }
+});

@@ -61,6 +61,33 @@ export interface BrandSocialAccounts {
   zernioIgAccountId: string;
 }
 
+export type VisualFamily = 'cinematic-3d' | 'tactile-craft' | 'editorial-photo' | 'typographic';
+
+export type WorldPeopleRule = 'none' | 'no-faces' | 'allowed';
+
+export type WorldAssetKind = 'sample' | 'plate' | 'scene';
+
+export interface WorldAsset {
+  id: string;
+  kind: WorldAssetKind;
+  mediaPath: string;
+  mediaPublicUrl: string;
+  description: string;
+  lastUsedAt?: string;
+}
+
+export interface VisualWorld {
+  family: VisualFamily;
+  motif: string;
+  materials: string;
+  lighting: string;
+  palette: string;
+  peopleRule: WorldPeopleRule;
+  allowScreens: boolean;
+  status: 'draft' | 'approved';
+  library: WorldAsset[];
+}
+
 export interface BrandProfile {
   id: string;
   name: string;
@@ -72,6 +99,7 @@ export interface BrandProfile {
   defaultFormats?: FormatSelection;
   storyPersona?: BrandStoryPersona;
   customMetadata?: Record<string, string>;
+  visualWorld?: VisualWorld;
   voiceMarkdown: string;
   forbiddenWords: string[];
   examplePosts: string[];
@@ -155,6 +183,10 @@ export interface CarouselSlide {
   mediaPath?: string;
   mediaPublicUrl?: string;
   visualPrompt?: string;
+  eyebrow?: string;
+  emphasis?: string;
+  plateId?: string;
+  mediaSourceText?: string;
 }
 
 export interface CarouselContent {
