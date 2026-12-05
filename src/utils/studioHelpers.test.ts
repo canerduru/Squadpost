@@ -561,6 +561,28 @@ test('metric example marker renders as a small tag, not inside the big number', 
   assert.ok(html.includes('<span class="example-tag">ÖRNEK</span>'));
 });
 
+test('steps slide gets the dense layout only when the step text is long', () => {
+  const render = (title: string, detail: string, count: number) =>
+    buildSlidePlaywrightHtml({
+      slide: {
+        id: 's3',
+        slideNumber: 3,
+        role: 'body',
+        archetype: 'steps',
+        proofData: { steps: Array.from({ length: count }, () => ({ title, detail })) },
+        headline: 'Başlık',
+        body: '',
+        footerNote: '',
+      },
+      index: 2,
+      totalSlides: 5,
+      brand: trCardBrand,
+      stepPrefix: 'ADIM',
+    });
+  assert.ok(!render('Kısa başlık', 'Kısa bir açıklama cümlesi.', 4).includes('body-stage steps-dense'));
+  assert.ok(render('x'.repeat(40), 'y'.repeat(70), 4).includes('body-stage steps-dense'));
+});
+
 test('slide and X card builders no longer contain ui-proof markup', () => {
   const slide = buildSlidePlaywrightHtml({
     slide: { id: 's2', slideNumber: 2, role: 'body', headline: 'H', body: 'B', footerNote: 'F' },

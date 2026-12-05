@@ -406,6 +406,12 @@ function escapeHtml(text: string): string {
     .replace(/'/g, '&#39;');
 }
 
+const STEPS_DENSE_CHARS = 260;
+
+function stepsTextLength(steps: NonNullable<VisualProofFields['steps']>): number {
+  return steps.reduce((sum, step) => sum + step.title.length + (step.detail?.length ?? 0), 0);
+}
+
 export function buildSlidePlaywrightHtml(params: {
   slide: CarouselSlide;
   index: number;
@@ -540,7 +546,7 @@ export function buildSlidePlaywrightHtml(params: {
       )
       .join('');
     centerMarkup = `
-      <div class="body-stage${proof.steps.length >= 4 ? ' steps-dense' : ''}">
+      <div class="body-stage${stepsTextLength(proof.steps) > STEPS_DENSE_CHARS ? ' steps-dense' : ''}">
         <h1 class="chat-title">${headline}</h1>
         <div class="steps-list">${rows}</div>
       </div>
