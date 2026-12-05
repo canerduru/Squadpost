@@ -81,6 +81,10 @@ function buildWorldSlideHtml(params: SlideHtmlParams, family: VisualFamily): str
   const fullScrim = hasComponent || isCta;
   const scrim = !image
     ? 'none'
+    : isCta
+      ? forcedDark
+        ? 'rgba(5,7,12,0.8)'
+        : `${bg}E0`
     : forcedDark
       ? fullScrim
         ? 'linear-gradient(180deg, rgba(5,7,12,0.92) 0%, rgba(5,7,12,0.66) 40%, rgba(5,7,12,0.78) 100%)'
@@ -162,7 +166,8 @@ function buildWorldSlideHtml(params: SlideHtmlParams, family: VisualFamily): str
   }
 
   const counter = `${String(slide.slideNumber).padStart(2, '0')} / ${String(totalSlides).padStart(2, '0')}`;
-  const chip = family === 'tactile-craft' || family === 'editorial-photo';
+  const chip =
+    family === 'tactile-craft' || family === 'editorial-photo' || (family === 'typographic' && darkStage);
   const logoInHeader = isCta && Boolean(logoDataUri);
   const logo = logoInHeader
     ? '<span></span>'
