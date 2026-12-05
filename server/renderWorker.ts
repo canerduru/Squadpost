@@ -473,7 +473,7 @@ export async function renderCarouselToJpegs(
           slideImageDataUri,
         });
 
-        await page.setContent(html, { waitUntil: 'domcontentloaded' });
+        await page.setContent(html, { waitUntil: 'load' });
         await waitForPageFonts(page);
 
         const fileName = `slide-${String(idx + 1).padStart(2, '0')}.jpg`;
@@ -826,7 +826,7 @@ export async function renderReelsToMp4(
             transparentOverlay: true,
             logoDataUri,
           });
-          await page.setContent(overlayHtml, { waitUntil: 'domcontentloaded' });
+          await page.setContent(overlayHtml, { waitUntil: 'load' });
           await waitForPageFonts(page);
 
           const overlayPngPath = path.join(
@@ -885,7 +885,7 @@ export async function renderReelsToMp4(
             logoDataUri,
           });
 
-          await page.setContent(html, { waitUntil: 'domcontentloaded' });
+          await page.setContent(html, { waitUntil: 'load' });
           await waitForPageFonts(page);
 
           const pngPath = path.join(framesDir, `scene-${String(idx + 1).padStart(2, '0')}.png`);
@@ -1046,7 +1046,7 @@ export async function renderXCardToJpeg(
       deviceScaleFactor: 1,
     });
     try {
-      await page.setContent(html, { waitUntil: 'domcontentloaded' });
+      await page.setContent(html, { waitUntil: 'load' });
       await waitForPageFonts(page);
       await page.screenshot({
         path: absFilePath,
