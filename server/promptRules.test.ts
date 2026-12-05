@@ -168,3 +168,29 @@ test('system instruction enforces brand first-person plural in both languages', 
   assert.match(buildBrandSystemInstruction(brand()), /"duydum" → "duyduk"/);
   assert.match(buildBrandSystemInstruction(brand({ outputLanguage: 'EN' })), /"I heard" → "we heard"/);
 });
+
+test('rule 10 asks for eyebrow and emphasis always and scenes only for approved image worlds', () => {
+  const plain = buildBrandSystemInstruction(brand());
+  assert.match(plain, /"eyebrow"/);
+  assert.match(plain, /"emphasis"/);
+  assert.doesNotMatch(plain, /visualPrompt/);
+
+  const world = {
+    family: 'cinematic-3d' as const,
+    motif: 'orange rocket',
+    materials: 'glossy plastic',
+    lighting: 'rim light',
+    palette: 'navy',
+    peopleRule: 'none' as const,
+    allowScreens: false,
+    status: 'approved' as const,
+    library: [],
+  };
+  const withWorld = buildBrandSystemInstruction(brand({ visualWorld: world }));
+  assert.match(withWorld, /visualPrompt/);
+  assert.match(withWorld, /orange rocket/);
+  assert.doesNotMatch(
+    buildBrandSystemInstruction(brand({ visualWorld: { ...world, family: 'typographic' } })),
+    /visualPrompt/,
+  );
+});

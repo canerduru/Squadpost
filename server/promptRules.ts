@@ -1,6 +1,7 @@
 import type { BrandProfile, PostAngle, PostIdea } from '../src/types/content.ts';
 import { POST_ANGLES, isPostAngle } from '../src/utils/postAngles.ts';
 import { MAX_X_CHARS, detectLinksInXPost } from '../src/utils/contentGuardrails.ts';
+import { worldUsesImages } from '../src/utils/visualWorld.ts';
 
 export function buildBrandSystemInstruction(brand: BrandProfile): string {
   const languageLabel =
@@ -47,6 +48,12 @@ CHARACTER, STORY WORLD & NARRATOR ISOLATION:
       ? '\n9. Voice & address: the brand speaks as "biz" and addresses the reader as "sen". Never use formal "siz" pronouns or "-sınız/-siniz/-sunuz/-sünüz" verb endings.'
       : '';
 
+  const sceneRule =
+    brand.visualWorld && worldUsesImages(brand.visualWorld)
+      ? ` Give slide 1 and at most 2 other slides a "visualPrompt": one concrete English sentence describing a scene in this brand's visual world (motif: ${brand.visualWorld.motif}; materials: ${brand.visualWorld.materials}) that shows the slide's idea through objects and places, never words or screens. Leave "visualPrompt" empty on all other slides.`
+      : '';
+  const slideDesignRule = `\n10. Carousel slide design: give every slide an "eyebrow" (2–3 word topic label, at most 24 characters, no emoji) and an "emphasis" (2–4 consecutive words copied exactly from that slide's headline, the part to highlight).${sceneRule}`;
+
   return `You are the private editorial partner for "${brand.name}" inside Squadpost.
 
 ISOLATED BRAND PROFILE:
@@ -75,7 +82,7 @@ STRICT NON-NEGOTIABLE RULES:
    - Scene 1 (0–3s): ${hookRule}
    - Scenes 2–4 (3–25s): Core Value / Demo / Steps (type: "screen_demo", "kinetic_typography", or "data_highlight")
    - Final Scene (25–30s): Crisp Closing line that lands the single idea.
-7. If the voice guide marks any figure (price, value, score, percentage) as example data, label every such figure in every field where it appears, including Reels voiceover and on-screen text.${voiceRule}${addressRule}`;
+7. If the voice guide marks any figure (price, value, score, percentage) as example data, label every such figure in every field where it appears, including Reels voiceover and on-screen text.${voiceRule}${addressRule}${slideDesignRule}`;
 }
 
 const ANGLE_GUIDE: Record<PostAngle, string> = {
