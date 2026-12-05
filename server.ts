@@ -21,6 +21,12 @@ import {
 } from './server/zernioService.ts';
 import { createTelegramBridge } from './server/telegramBridge.ts';
 import {
+  draftVisualWorld,
+  generateSceneAsset,
+  generateWorldPlates,
+  generateWorldSamples,
+} from './server/visualWorldService.ts';
+import {
   buildAngleDirective,
   buildBrandSystemInstruction,
   buildIdeasPrompt,
@@ -39,6 +45,7 @@ import {
   extractAndMoveXLinks,
 } from './src/utils/contentGuardrails.ts';
 import { resolveBrandVisualDna } from './src/utils/studioHelpers.ts';
+import { assignPlates, limitScenes, mergeClientWorld, worldUsesImages } from './src/utils/visualWorld.ts';
 import type { CarouselRenderResult, ReelsRenderResult } from './src/services/renderAdapter.ts';
 import type {
   BrandProfile,
@@ -48,6 +55,7 @@ import type {
   PlatformTab,
   PostAngle,
   QueueStatus,
+  VisualWorld,
   XCardStyle,
 } from './src/types/content.ts';
 
@@ -163,6 +171,15 @@ function buildPackResponseSchema(formats: FormatSelection, options: { includeAng
               footerNote: {
                 type: Type.STRING,
                 description: 'Short 2–4 word pill or cue (<= 28 chars).',
+              },
+              eyebrow: { type: Type.STRING, description: '2–3 word topic label, <= 24 chars.' },
+              emphasis: {
+                type: Type.STRING,
+                description: '2–4 consecutive words copied exactly from the headline to highlight.',
+              },
+              visualPrompt: {
+                type: Type.STRING,
+                description: 'English scene description for the brand visual world, or empty string.',
               },
               archetype: {
                 type: Type.STRING,
@@ -366,6 +383,15 @@ Return valid JSON matching the exact schema.`,
         headline: String(slide.headline ?? ''),
         body: String(slide.body ?? ''),
         footerNote: String(slide.footerNote ?? ''),
+        ...(typeof slide.eyebrow === 'string' && slide.eyebrow.trim()
+          ? { eyebrow: slide.eyebrow.trim().slice(0, 24) }
+          : {}),
+        ...(typeof slide.emphasis === 'string' && slide.emphasis.trim()
+          ? { emphasis: slide.emphasis.trim() }
+          : {}),
+        ...(typeof slide.visualPrompt === 'string' && slide.visualPrompt.trim()
+          ? { visualPrompt: slide.visualPrompt.trim().slice(0, 400) }
+          : {}),
         ...(typeof slide.archetype === 'string' ? { archetype: slide.archetype } : {}),
         ...(slide.proofData && typeof slide.proofData === 'object' ? { proofData: slide.proofData } : {}),
       }),
@@ -415,9 +441,21 @@ Return valid JSON matching the exact schema.`,
 async function startServer() {
   const app = express();
   const db = createBrandDb();
+  const generatePackWithPlates: typeof generatePackFromInput = async (params) => {
+    const parsed = await generatePackFromInput(params);
+    const stored = db.getBrand(params.brand.id);
+    const world = stored?.visualWorld;
+    if (stored && world && worldUsesImages(world) && Array.isArray(parsed.carousel?.slides)) {
+      const scened = limitScenes(parsed.carousel.slides, `Signature hero shot of ${world.motif}.`);
+      const { slides, world: nextWorld } = assignPlates(scened, world, new Date().toISOString());
+      parsed.carousel.slides = slides;
+      db.saveBrand({ ...stored, visualWorld: nextWorld });
+    }
+    return parsed;
+  };
   const telegramBridge = createTelegramBridge({
     db,
-    generatePack: generatePackFromInput,
+    generatePack: generatePackWithPlates,
   });
   telegramBridge.start();
 
@@ -956,6 +994,91 @@ async function startServer() {
     }
   });
 
+  const worldBrandOr400 = (req: Request, res: Response): BrandProfile | null => {
+    const brandId = typeof req.body?.brandId === 'string' ? req.body.brandId : '';
+    const brand = brandId ? db.getBrand(brandId) : null;
+    if (!brand) res.status(400).json({ error: 'Unknown brand.' });
+    return brand;
+  };
+
+  const saveLatestWorld = (brand: BrandProfile, visualWorld: VisualWorld) =>
+    db.saveBrand({ ...(db.getBrand(brand.id) ?? brand), visualWorld });
+
+  app.post('/api/visual-world/draft', async (req: Request, res: Response) => {
+    const brand = worldBrandOr400(req, res);
+    if (!brand) return;
+    try {
+      const ai = getAiClient();
+      const draft = await draftVisualWorld(ai, GEMINI_MODEL, brand);
+      const samples =
+        draft.family === 'typographic'
+          ? []
+          : await generateWorldSamples(ai, GEMINI_IMAGE_MODEL, brand, draft, process.cwd());
+      const saved = saveLatestWorld(brand, { ...draft, library: samples });
+      res.json({ brand: saved });
+    } catch (err) {
+      res.status(502).json({ error: err instanceof Error ? err.message : 'Visual world draft failed.' });
+    }
+  });
+
+  app.post('/api/visual-world/samples', async (req: Request, res: Response) => {
+    const brand = worldBrandOr400(req, res);
+    if (!brand) return;
+    const world = brand.visualWorld;
+    if (!world || world.family === 'typographic') {
+      res.status(400).json({ error: 'This brand has no image-based visual world.' });
+      return;
+    }
+    try {
+      const samples = await generateWorldSamples(getAiClient(), GEMINI_IMAGE_MODEL, brand, world, process.cwd());
+      const library = [...world.library.filter((a) => a.kind !== 'sample'), ...samples];
+      const saved = saveLatestWorld(brand, { ...world, status: 'draft', library });
+      res.json({ brand: saved });
+    } catch (err) {
+      res.status(502).json({ error: err instanceof Error ? err.message : 'Sample generation failed.' });
+    }
+  });
+
+  app.post('/api/visual-world/approve', async (req: Request, res: Response) => {
+    const brand = worldBrandOr400(req, res);
+    if (!brand) return;
+    const world = brand.visualWorld;
+    if (!world) {
+      res.status(400).json({ error: 'Create a visual world first.' });
+      return;
+    }
+    try {
+      const plates =
+        world.family === 'typographic'
+          ? []
+          : await generateWorldPlates(getAiClient(), GEMINI_MODEL, GEMINI_IMAGE_MODEL, brand, world, process.cwd());
+      const library = [...world.library.filter((a) => a.kind !== 'plate'), ...plates];
+      const saved = saveLatestWorld(brand, { ...world, status: 'approved', library });
+      res.json({ brand: saved });
+    } catch (err) {
+      res.status(502).json({ error: err instanceof Error ? err.message : 'Plate generation failed.' });
+    }
+  });
+
+  app.post('/api/visual-world/scene', async (req: Request, res: Response) => {
+    const brand = worldBrandOr400(req, res);
+    if (!brand) return;
+    const world = brand.visualWorld;
+    const scene = typeof req.body?.scene === 'string' ? req.body.scene.trim().slice(0, 400) : '';
+    if (!world || !worldUsesImages(world) || !scene) {
+      res.status(400).json({ error: 'An approved image world and a scene are required.' });
+      return;
+    }
+    try {
+      const asset = await generateSceneAsset(getAiClient(), GEMINI_IMAGE_MODEL, brand, world, scene, process.cwd());
+      const latestWorld = db.getBrand(brand.id)?.visualWorld ?? world;
+      saveLatestWorld(brand, { ...latestWorld, library: [...latestWorld.library, asset] });
+      res.json({ asset });
+    } catch (err) {
+      res.status(502).json({ error: err instanceof Error ? err.message : 'Scene generation failed.' });
+    }
+  });
+
   // =========================================================================
   // Local SQLite Persistence REST API (Brands, Packs, Workspace Meta)
   // =========================================================================
@@ -970,7 +1093,9 @@ async function startServer() {
       res.status(400).json({ error: 'Brand id and name are required.' });
       return;
     }
-    res.json(db.saveBrand(brand as BrandProfile));
+    const existing = db.getBrand(brand.id);
+    const visualWorld = mergeClientWorld(existing?.visualWorld, (brand as BrandProfile).visualWorld);
+    res.json(db.saveBrand({ ...(brand as BrandProfile), ...(visualWorld ? { visualWorld } : {}) }));
   });
 
   app.put('/api/brands/:id', (req: Request, res: Response) => {
@@ -980,7 +1105,9 @@ async function startServer() {
       res.status(400).json({ error: 'Brand id and name are required.' });
       return;
     }
-    res.json(db.saveBrand({ ...(brand as BrandProfile), id }));
+    const existing = db.getBrand(id);
+    const visualWorld = mergeClientWorld(existing?.visualWorld, (brand as BrandProfile).visualWorld);
+    res.json(db.saveBrand({ ...(brand as BrandProfile), id, ...(visualWorld ? { visualWorld } : {}) }));
   });
 
   app.delete('/api/brands/:id', (req: Request, res: Response) => {
@@ -1108,7 +1235,7 @@ async function startServer() {
         return;
       }
 
-      const parsed = await generatePackFromInput({
+      const parsed = await generatePackWithPlates({
         brand,
         formats,
         textInput: trimmedText,
