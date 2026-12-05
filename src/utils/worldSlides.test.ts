@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildCarouselSlideHtml } from './worldSlides';
+import { hexLuminance } from './studioHelpers';
 import { SEED_BRANDS } from '../data/seedData';
 import type { BrandProfile, CarouselSlide, VisualFamily } from '../types/content';
 
@@ -68,6 +69,24 @@ test('world cover shows image, eyebrow, emphasis and counter', () => {
   assert.match(html, /FIRLAT V2/);
   assert.match(html, /Kalkıştan önce <span class="em">tam kontrol<\/span>\./);
   assert.match(html, /01 \/ 04/);
+});
+
+test('image worlds keep white text on a dark stage when a light-bg brand slide has no image', () => {
+  for (const family of ['cinematic-3d', 'editorial-photo'] as const) {
+    const brand = brandWith(family);
+    const html = buildCarouselSlideHtml({
+      slide: slide(),
+      index: 0,
+      totalSlides: 4,
+      brand: { ...brand, visualKit: { ...brand.visualKit, bgColor: '#F8FAFC' } },
+      stepPrefix: 'ADIM',
+    });
+    const stage = html.match(/html, body \{[^}]*background: (#[0-9A-Fa-f]{6})/)?.[1];
+    assert.ok(stage, 'stage background color');
+    assert.notEqual(stage.toUpperCase(), '#F8FAFC');
+    assert.ok(hexLuminance(stage) < 0.35, `${stage} should be dark`);
+    assert.match(html, /\.world \{[^}]*color: #FFFFFF;/);
+  }
 });
 
 test('typographic family never renders an image', () => {

@@ -61,6 +61,7 @@ function buildWorldSlideHtml(params: SlideHtmlParams, family: VisualFamily): str
 
   const image = family === 'typographic' ? undefined : params.slideImageDataUri;
   const forcedDark = family === 'cinematic-3d' || family === 'editorial-photo';
+  const stage = forcedDark && hexLuminance(bg) >= 0.35 ? towardBlack(bg, 0.88) : bg;
   const ink = forcedDark ? '#FFFFFF' : readableOn(bg, text);
   const muted = forcedDark ? 'rgba(255,255,255,0.8)' : `${ink}B8`;
   const darkStage = forcedDark || hexLuminance(bg) < 0.35;
@@ -186,7 +187,7 @@ function buildWorldSlideHtml(params: SlideHtmlParams, family: VisualFamily): str
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&family=Fraunces:opsz,wght@9..144,600;9..144,700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body { width: 1080px; height: 1350px; overflow: hidden; background: ${bg}; }
+    html, body { width: 1080px; height: 1350px; overflow: hidden; background: ${stage}; }
     .world { position: relative; width: 1080px; height: 1350px; overflow: hidden; color: ${ink}; font-family: 'DM Sans', sans-serif; -webkit-font-smoothing: antialiased; display: flex; flex-direction: column; padding: 84px; overflow-wrap: anywhere; }
     .bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
     .scrim { position: absolute; inset: 0; background: ${scrim}; }

@@ -126,6 +126,19 @@ test('scanForbiddenWords checks carousel template data', () => {
   assert.deepEqual(matches, [{ word: 'unlock', platform: 'carousel', location: 'Slide 3' }]);
 });
 
+test('scanForbiddenWords checks the slide eyebrow printed on the image', () => {
+  const matches = scanForbiddenWords(
+    {
+      carousel: {
+        caption: '',
+        slides: [{ id: 's1', slideNumber: 2, headline: 'Temiz', body: '', footerNote: '', eyebrow: 'Game changer' }],
+      },
+    },
+    ['game changer'],
+  );
+  assert.deepEqual(matches, [{ word: 'game changer', platform: 'carousel', location: 'Slide 2' }]);
+});
+
 test('evaluatePackGuardrails flags over-limit tweets (270+), thread replies, and links together', () => {
   assert.equal(MAX_X_CHARS, 270);
   const longText = `${'a'.repeat(260)} https://acme.com`;

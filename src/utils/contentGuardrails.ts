@@ -74,6 +74,7 @@ export function extractAndMoveXLinks(xPost: XPost): { xPost: XPost; movedLinks: 
 function slideText(slide: CarouselSlide): string {
   const proof = slide.proofData;
   return [
+    slide.eyebrow,
     slide.headline,
     slide.body,
     slide.footerNote,
