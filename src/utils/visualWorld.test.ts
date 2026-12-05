@@ -217,3 +217,16 @@ test('buildWorldImagePrompt uses references for style only and keeps the motif s
   assert.match(background, /at most a small, off-center detail/);
   assert.match(background, /empty navy floor/);
 });
+
+test('splitEmphasis ignores an emphasis that covers the whole headline', () => {
+  assert.deepEqual(splitEmphasis('Eksiklerini Hangar’da Tamamla', 'Eksiklerini Hangar’da Tamamla'), {
+    before: 'Eksiklerini Hangar’da Tamamla',
+    em: '',
+    after: '',
+  });
+  assert.deepEqual(splitEmphasis('Kalkış Öncesi Son Kontrol.', 'Kalkış Öncesi Son Kontrol'), {
+    before: 'Kalkış Öncesi Son Kontrol.',
+    em: '',
+    after: '',
+  });
+});

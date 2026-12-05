@@ -192,6 +192,7 @@ export function splitEmphasis(
 ): { before: string; em: string; after: string } {
   const phrase = emphasis?.trim();
   const at = phrase ? headline.indexOf(phrase) : -1;
-  if (!phrase || at < 0) return { before: headline, em: '', after: '' };
+  const coversAll = phrase === headline.trim().replace(/[.!?…]+$/u, '');
+  if (!phrase || at < 0 || coversAll) return { before: headline, em: '', after: '' };
   return { before: headline.slice(0, at), em: phrase, after: headline.slice(at + phrase.length) };
 }
