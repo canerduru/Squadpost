@@ -1152,6 +1152,7 @@ export function ApprovalQueue({
                     onClick={handleSharpen}
                     disabled={
                       isSharpening ||
+                      showOverview ||
                       (activeTab === 'x' && !selectedPack.xPost) ||
                       (activeTab === 'carousel' && !selectedPack.carousel) ||
                       (activeTab === 'reels' && !selectedPack.reels)

@@ -96,7 +96,7 @@ test('render edilmiş pakette url’ler gelir ve önizleme gerekmez', () => {
   assert.equal(model.x?.square, true);
   assert.equal(model.carousel?.imageUrls.length, 2);
   assert.match(model.carousel!.imageUrls[0], /^\/renders\/1\.jpg\?t=/);
-  assert.match(model.reels!.videoUrl!, /^\/renders\/r\.mp4\?t=/);
+  assert.match(model.reels!.videoUrl!, /^\/renders\/r\.mp4\?t=.+#t=1$/);
   assert.equal(model.reels?.durationSec, 26);
   assert.equal(model.needsPreviews, false);
 });

@@ -67,7 +67,7 @@ export function PackOverview({ pack, brand, onEdit, onRenderXCard, xCardError }:
   const card = (tab: PlatformTab, meta: string, children: ReactNode) => (
     <div
       data-testid={`overview-card-${tab}`}
-      className="flex min-w-0 flex-col gap-2.5 rounded-xl border border-[#EAEAEA] bg-white p-3"
+      className="flex min-w-0 max-w-[360px] flex-col gap-2.5 rounded-xl border border-[#EAEAEA] bg-white p-3"
     >
       <div className="font-mono text-[11px] text-[#666666]">{meta}</div>
       <div className="flex-1 space-y-2">{children}</div>
@@ -97,7 +97,7 @@ export function PackOverview({ pack, brand, onEdit, onRenderXCard, xCardError }:
         </button>
       )}
 
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3">
         {model.x &&
           card(
             'x',

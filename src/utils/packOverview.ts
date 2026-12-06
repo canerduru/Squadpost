@@ -43,7 +43,7 @@ export function buildOverviewModel(pack: ContentPack, artifacts: PackRenderArtif
         firstLine: pack.reels.scenes[0]?.voiceover ?? '',
         sceneCount: pack.reels.scenes.length,
         durationSec: video ? video.durationSec : pack.reels.targetDurationSec,
-        videoUrl: video ? bust(video.publicUrl, video.renderedAt) : null,
+        videoUrl: video ? `${bust(video.publicUrl, video.renderedAt)}#t=1` : null,
       }
     : null;
 
