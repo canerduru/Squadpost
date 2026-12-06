@@ -230,3 +230,10 @@ test('splitEmphasis ignores an emphasis that covers the whole headline', () => {
     after: '',
   });
 });
+
+test('buildWorldImagePrompt demands one continuous image without bands or hard edges', () => {
+  const prompt = buildWorldImagePrompt({ world: world(), scene: 's', brandName: 'b', niche: 'n', hasReferences: false });
+  assert.match(prompt, /single continuous (photograph|image)/i);
+  assert.match(prompt, /no (flat )?bands/i);
+  assert.match(prompt, /hard horizontal edges/i);
+});

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { chromium, type Browser } from 'playwright-core';
+import { chromium, type Browser, type Page } from 'playwright-core';
 import type { BrandProfile, ContentPack, ReelsScene, XCardStyle } from '../src/types/content.ts';
 import {
   buildWorkerRenderPayload,
@@ -102,6 +102,32 @@ function escapeHtml(text: string): string {
 function toPosixPublicUrl(relativePath: string): string {
   const normalized = relativePath.split(path.sep).join('/').replace(/^\/+/, '');
   return `/${normalized}`;
+}
+
+async function detectLogoTone(page: Page, dataUri: string | undefined): Promise<'light' | 'dark' | undefined> {
+  if (!dataUri) return undefined;
+  const luminance = await page.evaluate(async (src) => {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.min(img.naturalWidth, 256);
+    canvas.height = Math.max(1, Math.round((canvas.width / img.naturalWidth) * img.naturalHeight));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    let sum = 0;
+    let count = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] < 128) continue;
+      sum += (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]) / 255;
+      count += 1;
+    }
+    return count ? sum / count : null;
+  }, dataUri);
+  if (luminance === null) return undefined;
+  return luminance > 0.7 ? 'light' : 'dark';
 }
 
 function loadLocalImageAsDataUri(rootDir: string, relativePath?: string): string | undefined {
@@ -467,6 +493,7 @@ export async function renderCarouselToJpegs(
     try {
       const files: string[] = [];
       const publicUrls: string[] = [];
+      const logoTone = await detectLogoTone(page, logoDataUri);
 
       for (let idx = 0; idx < job.slides.length; idx++) {
         const slide = job.slides[idx];
@@ -478,6 +505,7 @@ export async function renderCarouselToJpegs(
           brand,
           stepPrefix,
           logoDataUri,
+          logoTone,
           slideImageDataUri,
         });
 

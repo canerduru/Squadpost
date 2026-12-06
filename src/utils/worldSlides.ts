@@ -17,6 +17,7 @@ export interface SlideHtmlParams {
   brand: BrandProfile;
   stepPrefix: string;
   logoDataUri?: string;
+  logoTone?: 'light' | 'dark';
   slideImageDataUri?: string;
 }
 
@@ -48,7 +49,7 @@ export function readableOn(surface: string, preferred: string): string {
 }
 
 function buildWorldSlideHtml(params: SlideHtmlParams, family: VisualFamily): string {
-  const { brand, index, totalSlides, logoDataUri } = params;
+  const { brand, index, totalSlides, logoDataUri, logoTone } = params;
   const slide = resolveSlideVisual(params.slide);
   const role = resolveSlideRole(slide, index, totalSlides);
   const kit = brand.visualKit;
@@ -80,16 +81,24 @@ function buildWorldSlideHtml(params: SlideHtmlParams, family: VisualFamily): str
   const isCta = role === 'cta' && !hasComponent;
 
   const fullScrim = hasComponent || isCta;
+  const darkTop =
+    family === 'editorial-photo'
+      ? 'rgba(5,7,12,1) 0%, rgba(5,7,12,1) 40%, rgba(5,7,12,0.55) 50%, rgba(5,7,12,0) 68%'
+      : 'rgba(5,7,12,0.92) 0%, rgba(5,7,12,0.8) 30%, rgba(5,7,12,0.45) 46%, rgba(5,7,12,0) 66%';
   const scrim = !image
     ? 'none'
     : isCta
       ? forcedDark
-        ? 'rgba(5,7,12,0.8)'
+        ? family === 'editorial-photo'
+          ? 'linear-gradient(180deg, rgba(5,7,12,1) 0%, rgba(5,7,12,1) 38%, rgba(5,7,12,0.8) 52%, rgba(5,7,12,0.8) 100%)'
+          : 'rgba(5,7,12,0.8)'
         : `${bg}E0`
     : forcedDark
       ? fullScrim
-        ? 'linear-gradient(180deg, rgba(5,7,12,0.92) 0%, rgba(5,7,12,0.66) 40%, rgba(5,7,12,0.78) 100%)'
-        : 'linear-gradient(180deg, rgba(5,7,12,0.92) 0%, rgba(5,7,12,0.8) 30%, rgba(5,7,12,0.45) 46%, rgba(5,7,12,0) 66%), linear-gradient(0deg, rgba(5,7,12,0.8) 0%, rgba(5,7,12,0) 24%)'
+        ? family === 'editorial-photo'
+          ? 'linear-gradient(180deg, rgba(5,7,12,1) 0%, rgba(5,7,12,1) 36%, rgba(5,7,12,0.7) 48%, rgba(5,7,12,0.78) 100%)'
+          : 'linear-gradient(180deg, rgba(5,7,12,0.92) 0%, rgba(5,7,12,0.66) 40%, rgba(5,7,12,0.78) 100%)'
+        : `linear-gradient(180deg, ${darkTop}), linear-gradient(0deg, rgba(5,7,12,0.8) 0%, rgba(5,7,12,0) 24%)`
       : fullScrim
         ? `linear-gradient(180deg, ${bg}F5 0%, ${bg}BF 40%, ${bg}99 100%)`
         : `linear-gradient(180deg, ${bg}F5 0%, ${bg}E6 32%, ${bg}A6 48%, ${bg}00 70%), linear-gradient(0deg, ${bg}D9 0%, ${bg}00 22%)`;
@@ -168,15 +177,16 @@ function buildWorldSlideHtml(params: SlideHtmlParams, family: VisualFamily): str
   }
 
   const counter = `${String(slide.slideNumber).padStart(2, '0')} / ${String(totalSlides).padStart(2, '0')}`;
+  const chipClass = logoTone === 'light' ? 'chip chip-dark' : 'chip';
   const chip =
     family === 'tactile-craft' || family === 'editorial-photo' || (family === 'typographic' && darkStage);
   const logoInHeader = isCta && Boolean(logoDataUri);
   const logo = logoInHeader
     ? '<span></span>'
     : logoDataUri
-      ? `<span class="logo${chip ? ' chip' : ''}"><img src="${logoDataUri}" alt="" /></span>`
+      ? `<span class="logo${chip ? ` ${chipClass}` : ''}"><img src="${logoDataUri}" alt="" /></span>`
       : `<span class="brand-name">${escapeHtml(brand.name.split('—')[0].trim())}</span>`;
-  const ctaLogo = logoInHeader ? `<span class="cta-logo${chip ? ' chip' : ''}"><img src="${logoDataUri}" alt="" /></span>` : '';
+  const ctaLogo = logoInHeader ? `<span class="cta-logo${chip ? ` ${chipClass}` : ''}"><img src="${logoDataUri}" alt="" /></span>` : '';
 
   return `<!doctype html>
 <html lang="${brand.outputLanguage === 'TR' ? 'tr' : 'en'}">
@@ -251,6 +261,7 @@ function buildWorldSlideHtml(params: SlideHtmlParams, family: VisualFamily): str
     .family-cinematic-3d .counter { position: absolute; right: 0; }
     .logo img { height: 56px; width: auto; max-width: 360px; object-fit: contain; display: block; }
     .chip { background: #FFFFFF; border-radius: 999px; padding: 12px 26px; box-shadow: 0 8px 24px rgba(0,0,0,0.16); }
+    .chip-dark { background: #14161C; box-shadow: 0 8px 24px rgba(0,0,0,0.3); }
     .logo.chip img { height: 40px; }
     .cta-logo { display: inline-flex; margin-bottom: 12px; }
     .cta-logo img { height: 120px; width: auto; max-width: 560px; object-fit: contain; display: block; }

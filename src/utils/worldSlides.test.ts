@@ -125,3 +125,19 @@ test('world metric without a label shows the slide body inside the panel', () =>
   });
   assert.match(html, /class="metric-label">Herkesin günde bir yakıt hakkı var\.</);
 });
+
+test('a light logo gets a dark chip so it stays visible', () => {
+  const html = (logoTone?: 'light' | 'dark') =>
+    buildCarouselSlideHtml({
+      slide: slide({ slideNumber: 2, role: 'body' }),
+      index: 1,
+      totalSlides: 4,
+      brand: brandWith('editorial-photo'),
+      stepPrefix: 'ADIM',
+      logoDataUri: 'data:image/png;base64,AAAA',
+      logoTone,
+    });
+  assert.match(html('light'), /class="logo chip chip-dark"/);
+  assert.match(html('dark'), /class="logo chip"/);
+  assert.match(html(), /class="logo chip"/);
+});

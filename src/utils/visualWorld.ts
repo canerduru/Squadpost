@@ -84,6 +84,9 @@ export function worldUsesImages(world: VisualWorld | undefined): boolean {
   return Boolean(world && world.status === 'approved' && world.family !== 'typographic');
 }
 
+const CONTINUITY_RULE =
+  'This must be a single continuous photograph or render: no flat bands, bars, panels, borders, collage or hard horizontal edges. Empty space at the top must come from the scene itself and fade smoothly (soft shadow, wall, ceiling, sky or haze).';
+
 const PEOPLE_RULE_TEXT: Record<WorldPeopleRule, string> = {
   none: 'No people, no human faces, no hands or body parts.',
   'no-faces': 'People only from behind or cropped; no human faces.',
@@ -109,6 +112,7 @@ export function buildWorldImagePrompt(params: {
     `Materials: ${world.materials}. Lighting: ${world.lighting}. Palette: ${world.palette}.`,
     `Scene: ${params.scene}`,
     `Composition: ${FAMILY_COMPOSITION[world.family]}`,
+    CONTINUITY_RULE,
     PEOPLE_RULE_TEXT[world.peopleRule],
     world.allowScreens ? 'Screens may appear but must show no readable UI.' : 'No screens, monitors, phones or tablets.',
     'No text, letters, numbers, logos or watermarks anywhere in the image.',
