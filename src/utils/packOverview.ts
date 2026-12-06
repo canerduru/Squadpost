@@ -1,9 +1,16 @@
-import type { PackRenderArtifacts } from '../services/renderAdapter';
-import type { ContentPack, GuardrailReport } from '../types/content';
+import type { PackRenderArtifacts, XCardRenderResult } from '../services/renderAdapter';
+import type { CarouselContent, ContentPack, GuardrailReport, XPost } from '../types/content';
 
 export interface OverviewModel {
-  x: { text: string; charCount: number; replyCount: number; imageUrl: string | null; square: boolean } | null;
-  carousel: { slideCount: number; imageUrls: string[]; headlines: string[] } | null;
+  x: {
+    text: string;
+    charCount: number;
+    replyCount: number;
+    imageUrl: string | null;
+    square: boolean;
+    stale: boolean;
+  } | null;
+  carousel: { slideCount: number; imageUrls: string[]; headlines: string[]; stale: boolean } | null;
   reels: {
     hookTitle: string;
     firstLine: string;
@@ -16,6 +23,40 @@ export interface OverviewModel {
 
 const bust = (url: string, stamp: string) => `${url}?t=${encodeURIComponent(stamp)}`;
 
+function hash(value: unknown): string {
+  const text = JSON.stringify(value);
+  let h = 5381;
+  for (let i = 0; i < text.length; i += 1) h = ((h << 5) + h + text.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+}
+
+export function xCardFingerprint(xPost: XPost): string {
+  return hash([
+    xPost.mainPost,
+    xPost.posterCopy ?? null,
+    xPost.mediaStyle ?? null,
+    xPost.mediaAspectRatio ?? null,
+    xPost.showLogo ?? null,
+    xPost.rawMediaPath ?? null,
+  ]);
+}
+
+export function carouselFingerprint(carousel: CarouselContent): string {
+  return hash([carousel.slides, carousel.showLogo ?? null]);
+}
+
+export function applyXCardResult(xPost: XPost, result: XCardRenderResult): XPost {
+  const next: XPost = {
+    ...xPost,
+    mediaPath: result.mediaPath,
+    mediaPublicUrl: result.mediaPublicUrl,
+    mediaAspectRatio: result.aspectRatio,
+    mediaStyle: xPost.mediaStyle ?? 'poster',
+    posterCopy: result.posterCopy ?? xPost.posterCopy,
+  };
+  return { ...next, renderFingerprint: xCardFingerprint(next) };
+}
+
 export function buildOverviewModel(pack: ContentPack, artifacts: PackRenderArtifacts): OverviewModel {
   const x = pack.xPost
     ? {
@@ -24,6 +65,11 @@ export function buildOverviewModel(pack: ContentPack, artifacts: PackRenderArtif
         replyCount: pack.xPost.thread.length,
         imageUrl: pack.xPost.mediaPublicUrl ?? null,
         square: pack.xPost.mediaAspectRatio === '1:1',
+        stale: Boolean(
+          pack.xPost.mediaPublicUrl &&
+            pack.xPost.renderFingerprint &&
+            pack.xPost.renderFingerprint !== xCardFingerprint(pack.xPost),
+        ),
       }
     : null;
 
@@ -33,6 +79,11 @@ export function buildOverviewModel(pack: ContentPack, artifacts: PackRenderArtif
         slideCount: pack.carousel.slides.length,
         imageUrls: rendered ? rendered.publicUrls.map((url) => bust(url, rendered.renderedAt)) : [],
         headlines: pack.carousel.slides.map((slide) => slide.headline),
+        stale: Boolean(
+          rendered &&
+            pack.carousel.renderFingerprint &&
+            pack.carousel.renderFingerprint !== carouselFingerprint(pack.carousel),
+        ),
       }
     : null;
 
@@ -51,7 +102,9 @@ export function buildOverviewModel(pack: ContentPack, artifacts: PackRenderArtif
     x,
     carousel,
     reels,
-    needsPreviews: Boolean((x && !x.imageUrl) || (carousel && carousel.imageUrls.length === 0)),
+    needsPreviews: Boolean(
+      (x && (!x.imageUrl || x.stale)) || (carousel && (carousel.imageUrls.length === 0 || carousel.stale)),
+    ),
   };
 }
 

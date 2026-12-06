@@ -167,6 +167,7 @@ export interface XPost {
   posterCopy?: VisualProofFields;
   visualPrompt?: string;
   showLogo?: boolean;
+  renderFingerprint?: string;
 }
 
 export type CarouselSlideRole = 'cover' | 'body' | 'cta';
@@ -193,6 +194,7 @@ export interface CarouselContent {
   slides: CarouselSlide[];
   caption: string;
   showLogo?: boolean;
+  renderFingerprint?: string;
 }
 
 export interface ReelsScene {

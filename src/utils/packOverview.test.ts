@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildOverviewModel, countGuardrailWarnings } from './packOverview';
+import {
+  applyXCardResult,
+  buildOverviewModel,
+  carouselFingerprint,
+  countGuardrailWarnings,
+  xCardFingerprint,
+} from './packOverview';
 import type { ContentPack, GuardrailReport } from '../types/content';
 import type { PackRenderArtifacts } from '../services/renderAdapter';
 
@@ -135,4 +141,79 @@ test('countGuardrailWarnings her uyarı türünü bir kez sayar', () => {
     ),
     6,
   );
+});
+
+const renderedCarousel = {
+  status: 'completed' as const,
+  packId: 'p1',
+  outputDir: 'd',
+  files: [],
+  publicUrls: ['/a.jpg'],
+  slideCount: 1,
+  renderedAt: 'r',
+  durationMs: 1,
+};
+
+test('parmak izi render’ı etkilemeyen alanlarda değişmez, etkileyenlerde değişir', () => {
+  const c = pack().carousel!;
+  assert.equal(carouselFingerprint(c), carouselFingerprint({ ...c, caption: 'başka', renderFingerprint: 'x' }));
+  assert.notEqual(
+    carouselFingerprint(c),
+    carouselFingerprint({ ...c, slides: [{ ...c.slides[0], headline: 'Yeni' }, c.slides[1]] }),
+  );
+  const x = pack().xPost!;
+  assert.equal(xCardFingerprint(x), xCardFingerprint({ ...x, thread: ['farklı'], renderFingerprint: 'x' }));
+  assert.notEqual(xCardFingerprint(x), xCardFingerprint({ ...x, mainPost: 'Yeni post' }));
+  assert.notEqual(xCardFingerprint(x), xCardFingerprint({ ...x, mediaStyle: 'bold-type' as never }));
+});
+
+test('render sonrası düzenlenen içerik eskimiş sayılır ve önizleme yeniden gerekir', () => {
+  const p = pack();
+  p.xPost = { ...p.xPost!, mediaPublicUrl: '/x.jpg' };
+  p.xPost.renderFingerprint = xCardFingerprint(p.xPost);
+  p.carousel = { ...p.carousel!, renderFingerprint: carouselFingerprint(p.carousel!) };
+  const fresh = buildOverviewModel(p, { carousel: renderedCarousel, reels: null });
+  assert.equal(fresh.x?.stale, false);
+  assert.equal(fresh.carousel?.stale, false);
+  assert.equal(fresh.needsPreviews, false);
+
+  const edited = {
+    ...p,
+    xPost: { ...p.xPost, mainPost: 'Düzenlendi' },
+    carousel: { ...p.carousel, slides: [{ ...p.carousel.slides[0], headline: 'Düzenlendi' }] },
+  };
+  const stale = buildOverviewModel(edited, { carousel: renderedCarousel, reels: null });
+  assert.equal(stale.x?.stale, true);
+  assert.equal(stale.carousel?.stale, true);
+  assert.equal(stale.needsPreviews, true);
+});
+
+test('parmak izi olmayan eski render eskimiş sayılmaz', () => {
+  const p = pack();
+  p.xPost = { ...p.xPost!, mediaPublicUrl: '/x.jpg' };
+  const model = buildOverviewModel(p, { carousel: renderedCarousel, reels: null });
+  assert.equal(model.x?.stale, false);
+  assert.equal(model.carousel?.stale, false);
+  assert.equal(model.needsPreviews, false);
+});
+
+test('applyXCardResult render sonucunu ve güncel parmak izini yazar', () => {
+  const x = pack().xPost!;
+  const next = applyXCardResult(x, {
+    status: 'completed',
+    packId: 'p1',
+    outputDir: 'd',
+    mediaPath: 'm.jpg',
+    mediaPublicUrl: '/m.jpg',
+    width: 1600,
+    height: 900,
+    aspectRatio: '16:9',
+    posterCopy: { headlineLead: 'Başlık' },
+    renderedAt: 'r',
+    durationMs: 1,
+  });
+  assert.equal(next.mediaPublicUrl, '/m.jpg');
+  assert.equal(next.mediaAspectRatio, '16:9');
+  assert.equal(next.posterCopy?.headlineLead, 'Başlık');
+  assert.equal(next.renderFingerprint, xCardFingerprint(next));
 });

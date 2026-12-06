@@ -4,23 +4,23 @@ import { useLanguage } from '../i18n/LanguageContext';
 import { renderAdapter, type PackRenderArtifacts } from '../services/renderAdapter';
 import type { BrandProfile, ContentPack, PlatformTab } from '../types/content';
 import { MAX_X_CHARS } from '../utils/contentGuardrails';
-import { buildOverviewModel } from '../utils/packOverview';
+import { applyXCardResult, buildOverviewModel, carouselFingerprint } from '../utils/packOverview';
 
 interface PackOverviewProps {
   pack: ContentPack;
   brand: BrandProfile;
   onEdit: (tab: PlatformTab) => void;
-  onRenderXCard: () => Promise<void>;
-  xCardError: string | null;
+  onPackChange: (next: ContentPack) => void;
 }
 
 const EMPTY: PackRenderArtifacts = { carousel: null, reels: null };
 
-export function PackOverview({ pack, brand, onEdit, onRenderXCard, xCardError }: PackOverviewProps) {
+export function PackOverview({ pack, brand, onEdit, onPackChange }: PackOverviewProps) {
   const { t, fmt } = useLanguage();
   const [artifacts, setArtifacts] = useState<PackRenderArtifacts>(EMPTY);
   const [busy, setBusy] = useState(false);
   const [carouselError, setCarouselError] = useState<string | null>(null);
+  const [xCardError, setXCardError] = useState<string | null>(null);
   const model = useMemo(() => buildOverviewModel(pack, artifacts), [pack, artifacts]);
 
   useEffect(() => {
@@ -40,19 +40,31 @@ export function PackOverview({ pack, brand, onEdit, onRenderXCard, xCardError }:
   const buildPreviews = async () => {
     setBusy(true);
     setCarouselError(null);
-    try {
-      if (model.x && !model.x.imageUrl) await onRenderXCard();
-      if (model.carousel && model.carousel.imageUrls.length === 0) {
-        try {
-          const carousel = await renderAdapter.renderCarousel(pack, brand);
-          setArtifacts((prev) => ({ ...prev, carousel }));
-        } catch (err) {
-          setCarouselError(err instanceof Error ? err.message : String(err));
-        }
+    setXCardError(null);
+    // Both results land in one update: two updates from this closure would overwrite each other.
+    let next = pack;
+    if (pack.xPost && model.x && (!model.x.imageUrl || model.x.stale)) {
+      try {
+        const card = await renderAdapter.renderXCard(pack, brand, {
+          aspectRatio: pack.xPost.mediaAspectRatio ?? '16:9',
+          style: pack.xPost.mediaStyle ?? 'poster',
+        });
+        next = { ...next, xPost: applyXCardResult(pack.xPost, card) };
+      } catch (err) {
+        setXCardError(err instanceof Error ? err.message : String(err));
       }
-    } finally {
-      setBusy(false);
     }
+    if (pack.carousel && model.carousel && (model.carousel.imageUrls.length === 0 || model.carousel.stale)) {
+      try {
+        const carousel = await renderAdapter.renderCarousel(pack, brand);
+        setArtifacts((prev) => ({ ...prev, carousel }));
+        next = { ...next, carousel: { ...pack.carousel, renderFingerprint: carouselFingerprint(pack.carousel) } };
+      } catch (err) {
+        setCarouselError(err instanceof Error ? err.message : String(err));
+      }
+    }
+    if (next !== pack) onPackChange(next);
+    setBusy(false);
   };
 
   const emptyFrame = (aspect: string) => (
@@ -64,12 +76,22 @@ export function PackOverview({ pack, brand, onEdit, onRenderXCard, xCardError }:
     </div>
   );
 
-  const card = (tab: PlatformTab, meta: string, children: ReactNode) => (
+  const card = (tab: PlatformTab, meta: string, stale: boolean, children: ReactNode) => (
     <div
       data-testid={`overview-card-${tab}`}
       className="flex min-w-0 max-w-[360px] flex-col gap-2.5 rounded-xl border border-[#EAEAEA] bg-white p-3"
     >
-      <div className="font-mono text-[11px] text-[#666666]">{meta}</div>
+      <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-[#666666]">
+        <span>{meta}</span>
+        {stale && (
+          <span
+            data-testid={`overview-stale-${tab}`}
+            className="rounded border border-[#FDE68A] bg-[#FFFBEB] px-1.5 py-0.5 text-[10.5px] text-[#B45309]"
+          >
+            {t.queue.overviewStale}
+          </span>
+        )}
+      </div>
       <div className="flex-1 space-y-2">{children}</div>
       <button
         type="button"
@@ -102,6 +124,7 @@ export function PackOverview({ pack, brand, onEdit, onRenderXCard, xCardError }:
           card(
             'x',
             `X · ${model.x.charCount}/${MAX_X_CHARS}`,
+            model.x.stale,
             <>
               {model.x.imageUrl ? (
                 <img
@@ -126,6 +149,7 @@ export function PackOverview({ pack, brand, onEdit, onRenderXCard, xCardError }:
           card(
             'carousel',
             `Carousel · ${fmt(t.queue.overviewSlides, { count: model.carousel.slideCount })}`,
+            model.carousel.stale,
             <>
               {model.carousel.imageUrls.length > 0 ? (
                 <>
@@ -166,6 +190,7 @@ export function PackOverview({ pack, brand, onEdit, onRenderXCard, xCardError }:
               scenes: model.reels.sceneCount,
               seconds: Math.round(model.reels.durationSec),
             })}`,
+            false,
             <>
               {model.reels.videoUrl ? (
                 <video

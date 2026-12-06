@@ -56,7 +56,7 @@ import {
   isoToDatetimeLocal,
   resolveXCardShowLogo,
 } from '../utils/studioHelpers';
-import { countGuardrailWarnings } from '../utils/packOverview';
+import { applyXCardResult, countGuardrailWarnings } from '../utils/packOverview';
 import { postAngleLabel } from '../utils/postAngles';
 import { CarouselRenderer } from './CarouselRenderer';
 import { PackOverview } from './PackOverview';
@@ -571,14 +571,7 @@ export function ApprovalQueue({
         aspectRatio,
         style: selectedPack.xPost.mediaStyle ?? 'poster',
       });
-      updateXPost({
-        mediaPath: card.mediaPath,
-        mediaPublicUrl: card.mediaPublicUrl,
-        rawMediaPath: aiImage.mediaPath,
-        mediaAspectRatio: card.aspectRatio,
-        mediaStyle: selectedPack.xPost.mediaStyle ?? 'poster',
-        posterCopy: card.posterCopy ?? selectedPack.xPost.posterCopy,
-      });
+      updateXPost(applyXCardResult({ ...selectedPack.xPost, rawMediaPath: aiImage.mediaPath }, card));
     } catch (err) {
       setXVisualError(err instanceof Error ? err.message : 'Failed to generate X visual.');
     } finally {
@@ -597,13 +590,7 @@ export function ApprovalQueue({
         aspectRatio,
         style,
       });
-      updateXPost({
-        mediaPath: result.mediaPath,
-        mediaPublicUrl: result.mediaPublicUrl,
-        mediaAspectRatio: result.aspectRatio,
-        mediaStyle: style,
-        posterCopy: result.posterCopy ?? selectedPack.xPost.posterCopy,
-      });
+      updateXPost(applyXCardResult({ ...selectedPack.xPost, mediaStyle: style }, result));
     } catch (err) {
       setXVisualError(err instanceof Error ? err.message : 'Failed to render X card.');
     } finally {
@@ -620,6 +607,7 @@ export function ApprovalQueue({
         mediaPath: uploaded.mediaPath,
         mediaPublicUrl: uploaded.mediaPublicUrl,
         rawMediaPath: uploaded.mediaPath,
+        renderFingerprint: undefined,
       });
     } catch (err) {
       setXVisualError(err instanceof Error ? err.message : 'Failed to upload X visual.');
@@ -1287,8 +1275,7 @@ export function ApprovalQueue({
                       setActiveTab(tab);
                       setShowOverview(false);
                     }}
-                    onRenderXCard={handleRenderXCard}
-                    xCardError={xVisualError}
+                    onPackChange={onUpdatePack}
                   />
                 )}
 

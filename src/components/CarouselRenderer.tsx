@@ -20,6 +20,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { generateBrandImage, generateWorldScene } from '../services/geminiService';
 import { renderAdapter, type CarouselRenderResult } from '../services/renderAdapter';
+import { carouselFingerprint } from '../utils/packOverview';
 import type {
   BrandProfile,
   CarouselContent,
@@ -175,6 +176,7 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
     try {
       const result = await renderAdapter.renderCarousel({ ...pack, carousel }, brand);
       setRenderResult(result);
+      onChange({ ...carousel, renderFingerprint: carouselFingerprint(carousel) });
     } catch (err) {
       setRenderError(err instanceof Error ? err.message : t.carousel.renderJpegsError);
     } finally {
