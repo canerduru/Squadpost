@@ -56,6 +56,7 @@ import {
   isoToDatetimeLocal,
   resolveXCardShowLogo,
 } from '../utils/studioHelpers';
+import { countGuardrailWarnings } from '../utils/packOverview';
 import { postAngleLabel } from '../utils/postAngles';
 import { CarouselRenderer } from './CarouselRenderer';
 import { PackOverview } from './PackOverview';
@@ -237,6 +238,7 @@ export function ApprovalQueue({
       outputLanguage: selectedBrand.outputLanguage,
     });
   }, [selectedPack, selectedBrand]);
+  const guardrailWarningCount = guardrails ? countGuardrailWarnings(guardrails) : 0;
 
   const costEstimate = useMemo(() => {
     if (!selectedPack || !guardrails) return null;
@@ -1041,6 +1043,27 @@ export function ApprovalQueue({
                 </div>
 
                 {/* Built-in Anti-AI-Slop Guardrail Bar */}
+                <details data-testid="guardrail-details" className="group">
+                  <summary
+                    className={`inline-flex cursor-pointer list-none items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium ${
+                      guardrailWarningCount === 0
+                        ? 'border-[#BBF7D0] bg-[#F0FDF4] text-[#15803D]'
+                        : 'border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]'
+                    }`}
+                  >
+                    {guardrailWarningCount === 0 ? (
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                    ) : (
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                    )}
+                    <span>
+                      {guardrailWarningCount === 0
+                        ? t.queue.checksClean
+                        : fmt(t.queue.checksWarnings, { count: guardrailWarningCount })}
+                    </span>
+                    <ChevronDown className="h-3 w-3 transition-transform group-open:rotate-180" />
+                  </summary>
+                  <div className="mt-2">
                 <div
                   data-testid="guardrail-bar"
                   className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-3.5 py-2.5"
@@ -1148,6 +1171,8 @@ export function ApprovalQueue({
                     )}
                   </button>
                 </div>
+                  </div>
+                </details>
 
                 {sharpenError && (
                   <p className="text-xs text-[#DC2626]">{sharpenError}</p>
