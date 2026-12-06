@@ -24,7 +24,12 @@ import {
 import { assignReelBackgrounds, frameAlignDurations } from '../src/utils/reelsWorld.ts';
 import { worldUsesImages } from '../src/utils/visualWorld.ts';
 import { buildCarouselSlideHtml } from '../src/utils/worldSlides.ts';
-import { joinWithCrossfade, renderWorldReelSegment, resolveWorldAssetPath } from './worldReels.ts';
+import {
+  joinWithCrossfade,
+  renderWorldReelSegment,
+  resolveWorldAssetPath,
+  worldCaptionPosition,
+} from './worldReels.ts';
 
 const execFileAsync = promisify(execFile);
 const require = createRequire(import.meta.url);
@@ -843,7 +848,7 @@ export async function renderReelsToMp4(
             backgroundVideo: videoSourcePath ?? undefined,
             backgroundImage,
             fitBackground: hasUploadedImage && scene.type === 'screen_demo',
-            captionPosition: job.captionPosition,
+            captionPosition: worldCaptionPosition(pack.reels?.captionPosition),
             framesDir,
             outputPath: segmentPath,
           });

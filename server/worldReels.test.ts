@@ -9,6 +9,7 @@ import {
   buildBackgroundFilter,
   buildWorldReelCaptionHtml,
   captionBoxY,
+  worldCaptionPosition,
   buildWorldReelHeadlineHtml,
   worldReelPalette,
 } from './worldReels.ts';
@@ -121,4 +122,10 @@ test('buildBackgroundFilter fits screen demos inside the frame on the stage colo
   assert.match(cover, /zoompan=.*d=90/);
   assert.match(buildBackgroundFilter({ kind: 'video', sceneIndex: 0, frames: 90, stage: '#000000' }), /crop=1080:1920/);
   assert.equal(buildBackgroundFilter({ kind: 'color', sceneIndex: 0, frames: 90, stage: '#000000' }), 'setsar=1');
+});
+
+test('world reels keep captions in the lower third unless the pack explicitly asks for the centre', () => {
+  assert.equal(worldCaptionPosition(undefined), 'bottom');
+  assert.equal(worldCaptionPosition('bottom'), 'bottom');
+  assert.equal(worldCaptionPosition('center'), 'center');
 });

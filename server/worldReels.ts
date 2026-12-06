@@ -27,6 +27,10 @@ const HEADLINE_RISE_PX = 50;
 const CAPTION_CHUNK = 4;
 const SCREEN_FIT_MARGIN = 48;
 
+export function worldCaptionPosition(explicit: 'bottom' | 'center' | undefined): 'bottom' | 'center' {
+  return explicit ?? 'bottom';
+}
+
 export function captionBoxY(position: 'bottom' | 'center'): number {
   return position === 'center' ? (1920 - CAPTION_BOX.height) / 2 : CAPTION_BOX.y;
 }
