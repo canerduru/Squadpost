@@ -151,7 +151,7 @@ test('X shorten prompt carries the post and the limit', () => {
 test('acceptShortenedXPost keeps only a non-empty, link-free post under the limit', () => {
   assert.equal(acceptShortenedXPost('  kısa post  '), 'kısa post');
   assert.equal(acceptShortenedXPost('x'.repeat(271)), null);
-  assert.equal(acceptShortenedXPost('bak evliyo.com'), null);
+  assert.equal(acceptShortenedXPost('bak example.com'), null);
   assert.equal(acceptShortenedXPost('   '), null);
 });
 

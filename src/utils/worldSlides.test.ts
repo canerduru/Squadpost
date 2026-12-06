@@ -29,10 +29,10 @@ const slide = (patch: Partial<CarouselSlide> = {}): CarouselSlide => ({
   id: 's1',
   slideNumber: 1,
   role: 'cover',
-  headline: 'Kalkıştan önce tam kontrol.',
+  headline: 'Yola çıkmadan önce tam kontrol.',
   body: 'AI ajanları yakında iş başında.',
   footerNote: '',
-  eyebrow: 'fırlat v2',
+  eyebrow: 'acme v2',
   emphasis: 'tam kontrol',
   ...patch,
 });
@@ -66,8 +66,8 @@ test('a draft world keeps the existing layout', () => {
 test('world cover shows image, eyebrow, emphasis and counter', () => {
   const html = render('tactile-craft', {}, 'data:image/png;base64,AAA');
   assert.match(html, /<img class="bg" src="data:image\/png;base64,AAA"/);
-  assert.match(html, /FIRLAT V2/);
-  assert.match(html, /Kalkıştan önce <span class="em">tam kontrol<\/span>\./);
+  assert.match(html, /ACME V2/);
+  assert.match(html, /Yola çıkmadan önce <span class="em">tam kontrol<\/span>\./);
   assert.match(html, /01 \/ 04/);
 });
 

@@ -101,7 +101,7 @@ test('buildWorldImagePrompt carries the world, scene, composition and hard rules
   const prompt = buildWorldImagePrompt({
     world: world(),
     scene: 'the rocket on a launch pad at dusk',
-    brandName: 'Fırlat',
+    brandName: 'Acme',
     niche: 'Startup launch arena',
     hasReferences: true,
   });
@@ -197,8 +197,8 @@ test('isSlideImageStale flags images whose source text mostly changed', () => {
 });
 
 test('splitEmphasis splits on the first exact match and ignores missing phrases', () => {
-  assert.deepEqual(splitEmphasis('Kalkıştan önce tam kontrol.', 'tam kontrol'), {
-    before: 'Kalkıştan önce ',
+  assert.deepEqual(splitEmphasis('Yola çıkmadan önce tam kontrol.', 'tam kontrol'), {
+    before: 'Yola çıkmadan önce ',
     em: 'tam kontrol',
     after: '.',
   });
@@ -219,8 +219,8 @@ test('buildWorldImagePrompt uses references for style only and keeps the motif s
 });
 
 test('splitEmphasis ignores an emphasis that covers the whole headline', () => {
-  assert.deepEqual(splitEmphasis('Eksiklerini Hangar’da Tamamla', 'Eksiklerini Hangar’da Tamamla'), {
-    before: 'Eksiklerini Hangar’da Tamamla',
+  assert.deepEqual(splitEmphasis('Eksiklerini baştan tamamla', 'Eksiklerini baştan tamamla'), {
+    before: 'Eksiklerini baştan tamamla',
     em: '',
     after: '',
   });
