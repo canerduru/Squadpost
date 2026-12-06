@@ -152,3 +152,27 @@ test('generateWorldImage only sends reference files that live inside renders/', 
     fs.rmSync(rootDir, { recursive: true, force: true });
   }
 });
+
+test('generateWorldPlates tops up only the requested count and avoids existing plate descriptions', async () => {
+  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vw-'));
+  const calls: Array<{ contents?: unknown }> = [];
+  try {
+    const world = approvedWorld(rootDir);
+    const plates = await generateWorldPlates(
+      fakeAi({ plates: ['first new plate', 'second new plate', 'third new plate'] }, calls),
+      'text',
+      'img',
+      SEED_BRANDS[0],
+      world,
+      rootDir,
+      { count: 2, avoid: ['empty launch pad at night'] },
+    );
+    assert.equal(plates.length, 2);
+    const textPrompt = String(calls[0].contents);
+    assert.match(textPrompt, /Write 2 distinct/);
+    assert.match(textPrompt, /empty launch pad at night/);
+    assert.equal(calls.length, 3);
+  } finally {
+    fs.rmSync(rootDir, { recursive: true, force: true });
+  }
+});

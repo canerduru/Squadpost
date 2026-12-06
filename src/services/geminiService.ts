@@ -213,6 +213,11 @@ export const draftVisualWorld = (brandId: string) =>
 export const regenerateWorldSamples = (brandId: string) =>
   postWorld<{ brand: BrandProfile }>('/api/visual-world/samples', { brandId });
 
+export const completeWorldPlates = (brandId: string) =>
+  postWorld<{ brand: BrandProfile; requested: number; generated: number }>('/api/visual-world/plates/complete', {
+    brandId,
+  });
+
 export const approveVisualWorld = (brandId: string) =>
   postWorld<{ brand: BrandProfile }>('/api/visual-world/approve', { brandId });
 

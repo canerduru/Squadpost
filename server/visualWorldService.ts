@@ -6,7 +6,7 @@ import { buildWorldImagePrompt, parseVisualWorldDraft, VISUAL_FAMILIES } from '.
 
 export type GenAiLike = Pick<GoogleGenAI, 'models'>;
 
-const PLATE_COUNT = 8;
+export const PLATE_COUNT = 8;
 
 export async function draftVisualWorld(ai: GenAiLike, model: string, brand: BrandProfile): Promise<VisualWorld> {
   const response = await ai.models.generateContent({
@@ -177,14 +177,22 @@ export async function generateWorldPlates(
   brand: BrandProfile,
   world: VisualWorld,
   rootDir: string,
+  options: { count?: number; avoid?: string[] } = {},
 ): Promise<WorldAsset[]> {
+  const count = options.count ?? PLATE_COUNT;
+  const avoid = (options.avoid ?? []).filter(Boolean);
   const response = await ai.models.generateContent({
     model: textModel,
     contents: [
       `Brand "${brand.name}" (${brand.niche}). Visual world motif: ${world.motif}; materials: ${world.materials}; lighting: ${world.lighting}; palette: ${world.palette}.`,
-      `Write ${PLATE_COUNT} distinct background plate descriptions (1 sentence each, English) for social post slides.`,
+      `Write ${count} distinct background plate descriptions (1 sentence each, English) for social post slides.`,
       `Each plate is mostly calm, empty surface or backdrop with a small variation of the motif or its world, leaving large empty areas for text. Vary angle, scale and setting.`,
-    ].join('\n'),
+      avoid.length > 0
+        ? `These plates already exist; every new plate must differ clearly in subject, angle and setting:\n${avoid.map((d) => `- ${d}`).join('\n')}`
+        : '',
+    ]
+      .filter(Boolean)
+      .join('\n'),
     config: {
       responseMimeType: 'application/json',
       responseSchema: {
@@ -198,7 +206,7 @@ export async function generateWorldPlates(
   try {
     const parsed = JSON.parse((response.text ?? '').trim()) as { plates?: unknown };
     plates = Array.isArray(parsed.plates)
-      ? parsed.plates.filter((p): p is string => typeof p === 'string' && p.trim().length > 0).slice(0, PLATE_COUNT)
+      ? parsed.plates.filter((p): p is string => typeof p === 'string' && p.trim().length > 0).slice(0, count)
       : [];
   } catch {
     plates = [];

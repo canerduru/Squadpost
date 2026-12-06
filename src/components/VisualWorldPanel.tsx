@@ -1,7 +1,12 @@
 import { AlertCircle, Check, Loader2, RefreshCw, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
-import { approveVisualWorld, draftVisualWorld, regenerateWorldSamples } from '../services/geminiService';
+import {
+  approveVisualWorld,
+  completeWorldPlates,
+  draftVisualWorld,
+  regenerateWorldSamples,
+} from '../services/geminiService';
 import type { BrandProfile, VisualFamily, VisualWorld, WorldPeopleRule } from '../types/content';
 
 interface VisualWorldPanelProps {
@@ -9,7 +14,9 @@ interface VisualWorldPanelProps {
   onCommit: (brand: BrandProfile) => void;
 }
 
-type WorldAction = 'draft' | 'samples' | 'approve';
+type WorldAction = 'draft' | 'samples' | 'approve' | 'complete';
+
+const PLATE_TARGET = 8;
 
 const TEXT_FIELDS = ['motif', 'materials', 'lighting', 'palette'] as const;
 
@@ -18,6 +25,7 @@ export default function VisualWorldPanel({ brand, onCommit }: VisualWorldPanelPr
   const [busy, setBusy] = useState<WorldAction | null>(null);
   const [error, setError] = useState<string | null>(null);
   const world = brand.visualWorld;
+  const missingPlates = Math.max(0, PLATE_TARGET - (world?.library.filter((a) => a.kind === 'plate').length ?? 0));
 
   const run = async (action: WorldAction, request: (brandId: string) => Promise<{ brand: BrandProfile }>) => {
     setBusy(action);
@@ -203,9 +211,26 @@ export default function VisualWorldPanel({ brand, onCommit }: VisualWorldPanelPr
           )}
 
           {world.status === 'approved' ? (
-            <div className="flex items-center gap-1.5 text-xs font-medium text-[#16A34A]">
-              <Check className="h-3.5 w-3.5" />
-              <span>{fmt(t.brands.worldApproved, { count: world.library.length })}</span>
+            <div className="space-y-2">
+              <div className="flex items-center gap-1.5 text-xs font-medium text-[#16A34A]">
+                <Check className="h-3.5 w-3.5" />
+                <span>{fmt(t.brands.worldApproved, { count: world.library.length })}</span>
+              </div>
+              {world.family !== 'typographic' && missingPlates > 0 && (
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => run('complete', completeWorldPlates)}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[#EAEAEA] bg-white px-3 py-1.5 text-xs font-medium text-[#111111] hover:border-[#111111] disabled:opacity-50"
+                >
+                  {busy === 'complete' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+                  <span>
+                    {busy === 'complete'
+                      ? t.brands.worldCompleting
+                      : fmt(t.brands.worldCompletePlates, { count: missingPlates })}
+                  </span>
+                </button>
+              )}
             </div>
           ) : (
             <div className="space-y-2">

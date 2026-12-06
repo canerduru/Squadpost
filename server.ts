@@ -24,6 +24,7 @@ import {
   draftVisualWorld,
   generateSceneAsset,
   generateWorldPlates,
+  PLATE_COUNT,
   generateWorldSamples,
   worldAssetDir,
 } from './server/visualWorldService.ts';
@@ -1079,6 +1080,38 @@ async function startServer() {
       const library = [...latestWorld.library.filter((a) => a.kind !== 'plate'), ...plates];
       const saved = saveLatestWorld(brand, { ...latestWorld, status: 'approved', library });
       res.json({ brand: saved });
+    } catch (err) {
+      sendWorldError(res, err);
+    }
+  });
+
+  app.post('/api/visual-world/plates/complete', async (req: Request, res: Response) => {
+    const brand = worldBrandOr400(req, res);
+    if (!brand) return;
+    const world = brand.visualWorld;
+    if (!world || !worldUsesImages(world)) {
+      res.status(400).json({ error: 'An approved image world is required.' });
+      return;
+    }
+    const existing = world.library.filter((a) => a.kind === 'plate');
+    const missing = PLATE_COUNT - existing.length;
+    if (missing <= 0) {
+      res.json({ brand, requested: 0, generated: 0 });
+      return;
+    }
+    try {
+      const plates = await generateWorldPlates(
+        getAiClient(),
+        GEMINI_MODEL,
+        GEMINI_IMAGE_MODEL,
+        brand,
+        world,
+        process.cwd(),
+        { count: missing, avoid: existing.map((a) => a.description) },
+      );
+      const latestWorld = db.getBrand(brand.id)?.visualWorld ?? world;
+      const saved = saveLatestWorld(brand, { ...latestWorld, library: [...latestWorld.library, ...plates] });
+      res.json({ brand: saved, requested: missing, generated: plates.length });
     } catch (err) {
       sendWorldError(res, err);
     }
