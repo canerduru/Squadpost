@@ -1326,127 +1326,216 @@ export function ApprovalQueue({
                 {/* TAB 1: X (Twitter) */}
                 {activeTab === 'x' && selectedPack.xPost && (
                   <div className="space-y-6">
-                    {/* Realistic X Preview Card */}
-                    <div className="rounded-xl border border-[#EAEAEA] bg-[#FAFAFA]/60 p-5 space-y-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2.5">
-                          <div
-                            className="flex h-9 w-9 items-center justify-center rounded-full text-xs font-semibold text-white shrink-0"
-                            style={{ backgroundColor: selectedBrand.accentColor }}
-                          >
-                            {selectedBrand.name.slice(0, 2).toUpperCase()}
-                          </div>
-                          <div>
-                            <div className="text-sm font-semibold text-[#111111]">
-                              {selectedBrand.name}
-                            </div>
-                            <div className="font-mono text-xs text-[#666666]">
-                              {selectedBrand.socialAccounts.xHandle
-                                ? `@${selectedBrand.socialAccounts.xHandle.replace(/^@/, '')}`
-                                : '@connect_after_export'}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2 font-mono text-xs tabular-nums">
-                          <span
-                            className={
-                              guardrails.isXOverLimit
-                                ? 'text-[#DC2626] font-semibold'
-                                : 'text-[#666666]'
-                            }
-                          >
-                            {guardrails.xCharCount}/{MAX_X_CHARS}
-                          </span>
-                          {!guardrails.hasLinkInMainXPost && (
-                            <span className="rounded bg-[#F0FDF4] border border-[#BBF7D0] px-2 py-0.5 text-[11px] text-[#15803D]">
-                              {t.queue.xLinkSafe}
-                            </span>
-                          )}
-                          {onSaveBrand && (
-                            <button
-                              type="button"
-                              onClick={handleSaveToBrandExamples}
-                              className="inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2 py-1 font-sans text-[11px] font-medium text-[#111111] transition-colors hover:border-[#111111] whitespace-nowrap"
-                            >
-                              <BookmarkPlus className="h-3 w-3 text-[#666666]" />
-                              <span>{t.queue.saveToExamplesButton}</span>
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={handleCopyXPost}
-                            title={t.queue.copyPostTooltip}
-                            className="inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2 py-1 font-sans text-[11px] font-medium text-[#111111] transition-colors hover:border-[#111111] whitespace-nowrap"
-                          >
-                            {copiedXPost ? (
-                              <>
-                                <Check className="h-3 w-3 text-[#15803D]" />
-                                <span>{t.common.copied}</span>
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="h-3 w-3 text-[#666666]" />
-                                <span>{t.queue.copyPostButton}</span>
-                              </>
-                            )}
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleGenerateHooks('x')}
-                            disabled={isGeneratingHooks}
-                            className="inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2 py-1 font-sans text-[11px] font-medium text-[#111111] transition-colors hover:border-[#111111] disabled:opacity-50 whitespace-nowrap"
-                          >
-                            {isGeneratingHooks && activeTab === 'x' ? (
-                              <>
-                                <Loader2 className="h-3 w-3 animate-spin" />
-                                <span>{t.queue.generatingHooksButton}</span>
-                              </>
-                            ) : (
-                              <>
-                                <Layers className="h-3 w-3 text-[#666666]" />
-                                <span>{t.queue.generateHooksButton}</span>
-                              </>
-                            )}
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="whitespace-pre-wrap text-[15px] leading-[1.55] text-[#111111]">
-                        {selectedPack.xPost.mainPost}
-                      </div>
-
-                      {selectedPack.xPost.mediaPublicUrl && (
-                        <div className="overflow-hidden rounded-xl border border-[#EAEAEA] bg-black/5">
-                          <img
-                            src={selectedPack.xPost.mediaPublicUrl}
-                            alt={selectedPack.title}
-                            className={`w-full object-cover block ${
-                              selectedPack.xPost.mediaAspectRatio === '1:1'
-                                ? 'max-h-[420px] aspect-square mx-auto'
-                                : 'max-h-[360px] aspect-video'
-                            }`}
-                          />
-                        </div>
+                    <div className="flex flex-wrap items-center gap-2" data-testid="x-actions">
+                      {onSaveBrand && (
+                        <button
+                          type="button"
+                          onClick={handleSaveToBrandExamples}
+                          className="inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2 py-1 font-sans text-[11px] font-medium text-[#111111] transition-colors hover:border-[#111111] whitespace-nowrap"
+                        >
+                          <BookmarkPlus className="h-3 w-3 text-[#666666]" />
+                          <span>{t.queue.saveToExamplesButton}</span>
+                        </button>
                       )}
+                      <button
+                        type="button"
+                        onClick={handleCopyXPost}
+                        title={t.queue.copyPostTooltip}
+                        className="inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2 py-1 font-sans text-[11px] font-medium text-[#111111] transition-colors hover:border-[#111111] whitespace-nowrap"
+                      >
+                        {copiedXPost ? (
+                          <>
+                            <Check className="h-3 w-3 text-[#15803D]" />
+                            <span>{t.common.copied}</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3 w-3 text-[#666666]" />
+                            <span>{t.queue.copyPostButton}</span>
+                          </>
+                        )}
+                      </button>
 
-                      {selectedPack.xPost.thread.length > 0 && (
-                        <div className="space-y-2.5 border-t border-[#EAEAEA] pt-3">
-                          {selectedPack.xPost.thread.map((reply, idx) => (
-                            <div key={idx} className="flex gap-3 text-sm text-[#333333]">
-                              <span className="font-mono text-[11px] text-[#999999] pt-0.5 shrink-0">
-                                {idx + 2}/{selectedPack.xPost!.thread.length + 1}
-                              </span>
-                              <p className="whitespace-pre-wrap leading-relaxed">{reply}</p>
+                      <button
+                        type="button"
+                        onClick={() => handleGenerateHooks('x')}
+                        disabled={isGeneratingHooks}
+                        className="inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2 py-1 font-sans text-[11px] font-medium text-[#111111] transition-colors hover:border-[#111111] disabled:opacity-50 whitespace-nowrap"
+                      >
+                        {isGeneratingHooks && activeTab === 'x' ? (
+                          <>
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                            <span>{t.queue.generatingHooksButton}</span>
+                          </>
+                        ) : (
+                          <>
+                            <Layers className="h-3 w-3 text-[#666666]" />
+                            <span>{t.queue.generateHooksButton}</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    {/* Inline 3 Hook Variations Strip (X) */}
+                    {hooksError && activeTab === 'x' && (
+                      <p role="alert" className="text-xs text-[#DC2626]">
+                        {hooksError}
+                      </p>
+                    )}
+
+                    {activeHookPanel && activeTab === 'x' && (
+                      <div
+                        data-testid="hooks-strip-x"
+                        className="rounded-xl border border-[#EAEAEA] bg-[#FAFAFA] p-4 space-y-3"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-[#111111]">
+                            {t.queue.hooksHeading}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setHookVariations(null)}
+                            aria-label={t.queue.hooksCloseAria}
+                            className="rounded p-1 text-[#999999] hover:text-[#111111]"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                          {activeHookPanel.map((hook, idx) => (
+                            <div
+                              key={`${hook.angle}-${idx}`}
+                              className="flex flex-col justify-between gap-3 rounded-lg border border-[#EAEAEA] bg-white p-3.5"
+                            >
+                              <div className="space-y-2">
+                                <span className="inline-block rounded bg-[#F4F4F5] px-2 py-0.5 font-mono text-[10.5px] font-medium text-[#111111]">
+                                  {hookAngleLabels[hook.angle]}
+                                </span>
+                                <p className="whitespace-pre-wrap text-xs leading-relaxed text-[#111111]">
+                                  {hook.text}
+                                </p>
+                                {hook.rationale && (
+                                  <p className="text-[11px] leading-snug text-[#666666]">
+                                    {hook.rationale}
+                                  </p>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleApplyHook('x', hook)}
+                                className="w-full rounded-md border border-[#EAEAEA] bg-[#FAFAFA] px-2.5 py-1.5 text-[11.5px] font-medium text-[#111111] transition-colors hover:border-[#111111] hover:bg-white"
+                              >
+                                {t.queue.useHookButton}
+                              </button>
                             </div>
                           ))}
                         </div>
-                      )}
+                      </div>
+                    )}
+
+                    {/* Inline X Editors */}
+                    <div className="space-y-4">
+                      <div>
+                        <div className="flex items-center justify-between mb-1.5">
+                          <label
+                            htmlFor="x-main-post-editor"
+                            className="text-xs font-medium text-[#666666]"
+                          >
+                            {t.queue.xMainLabel}
+                          </label>
+                          <span
+                            className={`font-mono text-xs tabular-nums ${
+                              guardrails.isXOverLimit ? 'text-[#DC2626] font-medium' : 'text-[#999999]'
+                            }`}
+                          >
+                            {guardrails.xCharCount}/{MAX_X_CHARS}
+                          </span>
+                        </div>
+                        <textarea
+                          id="x-main-post-editor"
+                          rows={4}
+                          value={selectedPack.xPost.mainPost}
+                          onChange={(e) => updateXPost({ mainPost: e.target.value })}
+                          className="w-full rounded-lg border border-[#EAEAEA] bg-white px-3.5 py-2.5 text-sm leading-relaxed text-[#111111] focus:border-[#111111] focus:outline-none"
+                        />
+                      </div>
+
+                      {/* Thread Replies Editor */}
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-medium text-[#666666]">
+                            {fmt(t.queue.xThreadHeading, { count: selectedPack.xPost.thread.length })}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={addThreadReply}
+                            className="inline-flex items-center gap-1 text-xs font-medium text-[#111111] hover:underline"
+                          >
+                            <Plus className="h-3 w-3" />
+                            <span>{t.queue.xAddReply}</span>
+                          </button>
+                        </div>
+
+                        {selectedPack.xPost.thread.map((reply, idx) => (
+                          <div key={idx} className="flex items-start gap-2">
+                            <span className="font-mono text-xs text-[#999999] pt-2.5 w-6 shrink-0">
+                              #{idx + 2}
+                            </span>
+                            <textarea
+                              aria-label={fmt(t.queue.xThreadReplyAria, { num: idx + 2 })}
+                              rows={2}
+                              value={reply}
+                              onChange={(e) => updateThreadReply(idx, e.target.value)}
+                              className="flex-1 rounded-lg border border-[#EAEAEA] bg-white px-3 py-2 text-sm leading-relaxed text-[#111111] focus:border-[#111111] focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => removeThreadReply(idx)}
+                              aria-label={fmt(t.queue.xRemoveReplyAria, { num: idx + 2 })}
+                              className="mt-1.5 rounded p-1.5 text-[#999999] hover:text-[#DC2626]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Bio or Reply Link Note */}
+                      <div>
+                        <label
+                          htmlFor="x-bio-reply-note"
+                          className="block text-xs font-medium text-[#666666] mb-1.5"
+                        >
+                          {t.queue.xBioNoteLabel}
+                        </label>
+                        <input
+                          id="x-bio-reply-note"
+                          type="text"
+                          value={selectedPack.xPost.bioOrReplyNote}
+                          onChange={(e) => updateXPost({ bioOrReplyNote: e.target.value })}
+                          className="w-full rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-3.5 py-2 text-sm text-[#111111] focus:border-[#111111] focus:bg-white focus:outline-none"
+                        />
+                      </div>
                     </div>
 
-                    {/* X Visual Generator / Branded Card / Upload Panel */}
-                    <div className="rounded-xl border border-dashed border-[#EAEAEA] bg-[#FAFAFA]/60 p-4 space-y-3">
+                    <details data-testid="x-visual-settings" className="group rounded-xl border border-[#EAEAEA]">
+                      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-xs font-semibold text-[#111111]">
+                        <span className="inline-flex items-center gap-2">
+                          <ImageIcon className="h-3.5 w-3.5 text-[#666666]" />
+                          {t.queue.visualSettings}
+                        </span>
+                        <span className="inline-flex items-center gap-2">
+                          {selectedPack.xPost.mediaPublicUrl && (
+                            <img
+                              src={selectedPack.xPost.mediaPublicUrl}
+                              alt=""
+                              className="h-8 rounded border border-[#EAEAEA] object-cover"
+                            />
+                          )}
+                          <ChevronDown className="h-3.5 w-3.5 text-[#666666] transition-transform group-open:rotate-180" />
+                        </span>
+                      </summary>
+                      <div className="space-y-3 border-t border-[#EAEAEA] p-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
                           <div className="text-xs font-semibold text-[#111111]">
@@ -1823,149 +1912,8 @@ export function ApprovalQueue({
                           </div>
                         )}
                       </div>
-                    </div>
-
-                    {/* Inline 3 Hook Variations Strip (X) */}
-                    {hooksError && activeTab === 'x' && (
-                      <p role="alert" className="text-xs text-[#DC2626]">
-                        {hooksError}
-                      </p>
-                    )}
-
-                    {activeHookPanel && activeTab === 'x' && (
-                      <div
-                        data-testid="hooks-strip-x"
-                        className="rounded-xl border border-[#EAEAEA] bg-[#FAFAFA] p-4 space-y-3"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-[#111111]">
-                            {t.queue.hooksHeading}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setHookVariations(null)}
-                            aria-label={t.queue.hooksCloseAria}
-                            className="rounded p-1 text-[#999999] hover:text-[#111111]"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                          {activeHookPanel.map((hook, idx) => (
-                            <div
-                              key={`${hook.angle}-${idx}`}
-                              className="flex flex-col justify-between gap-3 rounded-lg border border-[#EAEAEA] bg-white p-3.5"
-                            >
-                              <div className="space-y-2">
-                                <span className="inline-block rounded bg-[#F4F4F5] px-2 py-0.5 font-mono text-[10.5px] font-medium text-[#111111]">
-                                  {hookAngleLabels[hook.angle]}
-                                </span>
-                                <p className="whitespace-pre-wrap text-xs leading-relaxed text-[#111111]">
-                                  {hook.text}
-                                </p>
-                                {hook.rationale && (
-                                  <p className="text-[11px] leading-snug text-[#666666]">
-                                    {hook.rationale}
-                                  </p>
-                                )}
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => handleApplyHook('x', hook)}
-                                className="w-full rounded-md border border-[#EAEAEA] bg-[#FAFAFA] px-2.5 py-1.5 text-[11.5px] font-medium text-[#111111] transition-colors hover:border-[#111111] hover:bg-white"
-                              >
-                                {t.queue.useHookButton}
-                              </button>
-                            </div>
-                          ))}
-                        </div>
                       </div>
-                    )}
-
-                    {/* Inline X Editors */}
-                    <div className="space-y-4">
-                      <div>
-                        <div className="flex items-center justify-between mb-1.5">
-                          <label
-                            htmlFor="x-main-post-editor"
-                            className="text-xs font-medium text-[#666666]"
-                          >
-                            {t.queue.xMainLabel}
-                          </label>
-                          <span
-                            className={`font-mono text-xs tabular-nums ${
-                              guardrails.isXOverLimit ? 'text-[#DC2626] font-medium' : 'text-[#999999]'
-                            }`}
-                          >
-                            {guardrails.xCharCount}/{MAX_X_CHARS}
-                          </span>
-                        </div>
-                        <textarea
-                          id="x-main-post-editor"
-                          rows={4}
-                          value={selectedPack.xPost.mainPost}
-                          onChange={(e) => updateXPost({ mainPost: e.target.value })}
-                          className="w-full rounded-lg border border-[#EAEAEA] bg-white px-3.5 py-2.5 text-sm leading-relaxed text-[#111111] focus:border-[#111111] focus:outline-none"
-                        />
-                      </div>
-
-                      {/* Thread Replies Editor */}
-                      <div className="space-y-2.5">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-medium text-[#666666]">
-                            {fmt(t.queue.xThreadHeading, { count: selectedPack.xPost.thread.length })}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={addThreadReply}
-                            className="inline-flex items-center gap-1 text-xs font-medium text-[#111111] hover:underline"
-                          >
-                            <Plus className="h-3 w-3" />
-                            <span>{t.queue.xAddReply}</span>
-                          </button>
-                        </div>
-
-                        {selectedPack.xPost.thread.map((reply, idx) => (
-                          <div key={idx} className="flex items-start gap-2">
-                            <span className="font-mono text-xs text-[#999999] pt-2.5 w-6 shrink-0">
-                              #{idx + 2}
-                            </span>
-                            <textarea
-                              aria-label={fmt(t.queue.xThreadReplyAria, { num: idx + 2 })}
-                              rows={2}
-                              value={reply}
-                              onChange={(e) => updateThreadReply(idx, e.target.value)}
-                              className="flex-1 rounded-lg border border-[#EAEAEA] bg-white px-3 py-2 text-sm leading-relaxed text-[#111111] focus:border-[#111111] focus:outline-none"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => removeThreadReply(idx)}
-                              aria-label={fmt(t.queue.xRemoveReplyAria, { num: idx + 2 })}
-                              className="mt-1.5 rounded p-1.5 text-[#999999] hover:text-[#DC2626]"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-
-                      {/* Bio or Reply Link Note */}
-                      <div>
-                        <label
-                          htmlFor="x-bio-reply-note"
-                          className="block text-xs font-medium text-[#666666] mb-1.5"
-                        >
-                          {t.queue.xBioNoteLabel}
-                        </label>
-                        <input
-                          id="x-bio-reply-note"
-                          type="text"
-                          value={selectedPack.xPost.bioOrReplyNote}
-                          onChange={(e) => updateXPost({ bioOrReplyNote: e.target.value })}
-                          className="w-full rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-3.5 py-2 text-sm text-[#111111] focus:border-[#111111] focus:bg-white focus:outline-none"
-                        />
-                      </div>
-                    </div>
+                    </details>
                   </div>
                 )}
 
