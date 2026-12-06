@@ -909,6 +909,28 @@ export function BrandManager({
               </div>
             </section>
 
+            <section className="p-6 space-y-2">
+              <label
+                htmlFor="brand-current-focus"
+                className="font-display text-sm font-semibold text-[#111111]"
+              >
+                {t.brands.currentFocusLabel}
+              </label>
+              <p className="text-xs text-[#666666]">{t.brands.currentFocusHint}</p>
+              <input
+                id="brand-current-focus"
+                type="text"
+                maxLength={300}
+                value={draft.customMetadata?.currentFocus ?? ''}
+                placeholder={t.brands.currentFocusPlaceholder}
+                onChange={(e) =>
+                  setDraft({ ...draft, customMetadata: { ...draft.customMetadata, currentFocus: e.target.value } })
+                }
+                onBlur={() => commitDraft(draft)}
+                className="w-full rounded-lg border border-[#EAEAEA] bg-white px-3 py-2 text-sm text-[#111111] focus:border-[#111111] focus:outline-none"
+              />
+            </section>
+
             {/* voice.md Editor */}
             <section className="p-6 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">

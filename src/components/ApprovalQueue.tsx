@@ -58,6 +58,7 @@ import {
 } from '../utils/studioHelpers';
 import { postAngleLabel } from '../utils/postAngles';
 import { CarouselRenderer } from './CarouselRenderer';
+import { PublishReview } from './PublishReview';
 import { ReelsStoryboard } from './ReelsStoryboard';
 import { ScheduleCalendar } from './ScheduleCalendar';
 
@@ -1148,6 +1149,8 @@ export function ApprovalQueue({
                 {sharpenError && (
                   <p className="text-xs text-[#DC2626]">{sharpenError}</p>
                 )}
+
+                {selectedBrand && <PublishReview key={selectedPack.id} pack={selectedPack} brand={selectedBrand} />}
               </div>
 
               {/* 3 Interactive Platform Tabs + Single-Format Regenerate */}

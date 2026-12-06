@@ -11,6 +11,7 @@ import type {
   WorldAsset,
   XPost,
 } from '../types/content';
+import type { ReviewIssue } from '../utils/publishReview';
 
 /**
  * GeminiService — Client Bridge to Server-Side `@google/genai` Routes
@@ -133,6 +134,19 @@ export async function generateHookVariations(
   }
 
   return Array.isArray(data?.hooks) ? (data.hooks as HookVariation[]) : [];
+}
+
+export async function reviewPack(brand: BrandProfile, pack: ContentPack): Promise<ReviewIssue[]> {
+  const response = await fetch('/api/gemini/review', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ brand, pack }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(typeof data?.error === 'string' ? data.error : 'Failed to review the content pack.');
+  }
+  return Array.isArray(data?.issues) ? (data.issues as ReviewIssue[]) : [];
 }
 
 export interface GenerateBrandImageParams {

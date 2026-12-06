@@ -202,3 +202,11 @@ test('rule 10 asks for eyebrow and emphasis only for approved worlds and scenes 
     /eyebrow/,
   );
 });
+
+test('ideas prompt adds the brand focus only when one is set', () => {
+  assert.doesNotMatch(buildIdeasPrompt(), /current focus/i);
+  assert.doesNotMatch(buildIdeasPrompt('   '), /current focus/i);
+  const prompt = buildIdeasPrompt('  AI agent review before launch  ');
+  assert.match(prompt, /Current focus: "AI agent review before launch"/);
+  assert.match(prompt, /At least 3 of the 5 ideas/);
+});

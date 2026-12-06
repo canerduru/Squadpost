@@ -40,6 +40,7 @@ import {
   buildXShortenPrompt,
 } from './server/promptRules.ts';
 import { POST_ANGLES } from './src/utils/postAngles.ts';
+import { buildPackReviewText, buildReviewPrompt, parseReviewResponse } from './src/utils/publishReview.ts';
 import { ensureCoverTemplate, mergeSharpenedSlides, resolveSlideVisual } from './src/utils/slideVisuals.ts';
 import {
   MAX_X_CHARS,
@@ -1319,7 +1320,7 @@ async function startServer() {
       const ai = getAiClient();
       const response = await ai.models.generateContent({
         model: GEMINI_LITE_MODEL,
-        contents: buildIdeasPrompt(),
+        contents: buildIdeasPrompt(brand.customMetadata?.currentFocus),
         config: {
           systemInstruction: buildBrandSystemInstruction(brand),
           responseMimeType: 'application/json',
@@ -1469,6 +1470,64 @@ ${buildPromoRestriction(pack.angle)}`;
       }
 
       res.json(result);
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.post('/api/gemini/review', async (req: Request, res: Response) => {
+    try {
+      const { brand, pack } = req.body as { brand?: BrandProfile; pack?: ContentPack };
+      if (!brand || !pack) {
+        res.status(400).json({ error: 'Brand profile and content pack are required for review.' });
+        return;
+      }
+      const packText = buildPackReviewText(pack);
+      if (!packText) {
+        res.json({ issues: [] });
+        return;
+      }
+      const response = await getAiClient().models.generateContent({
+        model: GEMINI_LITE_MODEL,
+        contents: buildReviewPrompt({
+          voiceMarkdown: brand.voiceMarkdown,
+          examplePosts: brand.examplePosts,
+          sourceInput: pack.sourceInput,
+          packText,
+          language: brand.outputLanguage,
+        }),
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              issues: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    kind: { type: Type.STRING, enum: ['typo', 'unsupported'] },
+                    location: { type: Type.STRING },
+                    quote: { type: Type.STRING },
+                    suggestion: { type: Type.STRING },
+                  },
+                  required: ['kind', 'location', 'quote', 'suggestion'],
+                },
+              },
+            },
+            required: ['issues'],
+          },
+        },
+      });
+      let raw: unknown = null;
+      try {
+        raw = JSON.parse((response.text ?? '').trim() || '{}');
+      } catch {
+        res.status(502).json({ error: 'Gemini returned an unreadable review. Please try again.' });
+        return;
+      }
+      res.json({ issues: parseReviewResponse(raw) });
     } catch (err) {
       const formatted = formatGeminiError(err);
       res.status(formatted.status).json({ error: formatted.message });

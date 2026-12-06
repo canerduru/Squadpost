@@ -134,8 +134,12 @@ export function resolveGeneratedAngle(requested: PostAngle | 'auto', returned: u
   return isPostAngle(returned) ? returned : 'observation';
 }
 
-export function buildIdeasPrompt(): string {
-  return `TASK: Propose exactly 5 distinct post ideas for this brand's own account.
+export function buildIdeasPrompt(focus?: string): string {
+  const cleanFocus = focus?.replace(/\s+/g, ' ').trim().slice(0, 300);
+  const focusLine = cleanFocus
+    ? `\n- Current focus: "${cleanFocus}". At least 3 of the 5 ideas must be about this focus (each from a different angle); the rest stay varied.`
+    : '';
+  return `TASK: Propose exactly 5 distinct post ideas for this brand's own account.${focusLine}
 - Each idea has an "angle" (one of: ${POST_ANGLES.join(', ')}) and a "core": one concrete sentence in the brand output language stating the single idea (a field scene, a belief to challenge, a guide topic, a feature moment, or an offer).
 - Spread the 5 ideas across at least 3 different angles; use "offer" for at most 1 idea.
 - A how-to idea must be a method the reader can apply without the product (never a walkthrough of the product's own screens or flow).
