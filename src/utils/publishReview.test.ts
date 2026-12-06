@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPackReviewText, buildReviewPrompt, parseReviewResponse } from './publishReview';
+import { buildPackReviewText, buildReviewPrompt, mergeReviewIssues, parseReviewResponse } from './publishReview';
 import type { ContentPack } from '../types/content';
 
 const pack = (patch: Partial<ContentPack> = {}): ContentPack => ({
@@ -110,4 +110,35 @@ test('buildReviewPrompt names the sources of truth and the two issue kinds', () 
   assert.match(prompt, /"unsupported"/);
   assert.match(prompt, /at most 8/);
   assert.match(prompt, /example|örnek/i);
+});
+
+test('review prompt tells the model to ignore the location labels', () => {
+  const prompt = buildReviewPrompt({
+    voiceMarkdown: 'v',
+    examplePosts: [],
+    sourceInput: '',
+    packText: 'X ana post: Merhaba',
+    language: 'TR',
+  });
+  assert.match(prompt, /never report the location labels/i);
+});
+
+test('parseReviewResponse drops suggestions that only change letter case', () => {
+  const issues = parseReviewResponse({
+    issues: [
+      { kind: 'typo', location: 'Slayt 1 başlık', quote: 'Fotoğraf Mı Sunum', suggestion: 'Fotoğraf mı Sunum' },
+      { kind: 'typo', location: 'X ana post', quote: 'Topluluğın', suggestion: 'Topluluğun' },
+    ],
+  });
+  assert.deepEqual(issues.map((i) => i.quote), ['Topluluğın']);
+});
+
+test('mergeReviewIssues unions two passes without duplicates and caps at 8', () => {
+  const issue = (quote: string) => ({ kind: 'typo' as const, location: 'X ana post', quote, suggestion: 'x' });
+  const merged = mergeReviewIssues(
+    [issue('a'), issue('b')],
+    [issue('B'), ...Array.from({ length: 9 }, (_, i) => issue(`n${i}`))],
+  );
+  assert.equal(merged.length, 8);
+  assert.equal(merged.filter((i) => i.quote.toLowerCase() === 'b').length, 1);
 });

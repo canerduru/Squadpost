@@ -41,7 +41,13 @@ import {
 } from './server/promptRules.ts';
 import { POST_ANGLES } from './src/utils/postAngles.ts';
 import { markAssetsUsed } from './src/utils/reelsWorld.ts';
-import { buildPackReviewText, buildReviewPrompt, parseReviewResponse } from './src/utils/publishReview.ts';
+import {
+  buildPackReviewText,
+  buildReviewPrompt,
+  mergeReviewIssues,
+  parseReviewResponse,
+  type ReviewIssue,
+} from './src/utils/publishReview.ts';
 import { ensureCoverTemplate, mergeSharpenedSlides, resolveSlideVisual } from './src/utils/slideVisuals.ts';
 import {
   MAX_X_CHARS,
@@ -1496,46 +1502,54 @@ ${buildPromoRestriction(pack.angle)}`;
         res.json({ issues: [] });
         return;
       }
-      const response = await getAiClient().models.generateContent({
-        model: GEMINI_LITE_MODEL,
-        contents: buildReviewPrompt({
-          voiceMarkdown: brand.voiceMarkdown,
-          examplePosts: brand.examplePosts,
-          sourceInput: pack.sourceInput,
-          packText,
-          language: brand.outputLanguage,
-        }),
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              issues: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    kind: { type: Type.STRING, enum: ['typo', 'unsupported'] },
-                    location: { type: Type.STRING },
-                    quote: { type: Type.STRING },
-                    suggestion: { type: Type.STRING },
+      const reviewPrompt = buildReviewPrompt({
+        voiceMarkdown: brand.voiceMarkdown,
+        examplePosts: brand.examplePosts,
+        sourceInput: pack.sourceInput,
+        packText,
+        language: brand.outputLanguage,
+      });
+      const runReview = async () => {
+        const response = await getAiClient().models.generateContent({
+          model: GEMINI_MODEL,
+          contents: reviewPrompt,
+          config: {
+            temperature: 0,
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                issues: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      kind: { type: Type.STRING, enum: ['typo', 'unsupported'] },
+                      location: { type: Type.STRING },
+                      quote: { type: Type.STRING },
+                      suggestion: { type: Type.STRING },
+                    },
+                    required: ['kind', 'location', 'quote', 'suggestion'],
                   },
-                  required: ['kind', 'location', 'quote', 'suggestion'],
                 },
               },
+              required: ['issues'],
             },
-            required: ['issues'],
           },
-        },
-      });
-      let raw: unknown = null;
+        });
+        return parseReviewResponse(JSON.parse((response.text ?? '').trim() || '{}'));
+      };
+      let passes: ReviewIssue[][];
       try {
-        raw = JSON.parse((response.text ?? '').trim() || '{}');
-      } catch {
-        res.status(502).json({ error: 'Gemini returned an unreadable review. Please try again.' });
-        return;
+        passes = await Promise.all([runReview(), runReview()]);
+      } catch (err) {
+        if (err instanceof SyntaxError) {
+          res.status(502).json({ error: 'Gemini returned an unreadable review. Please try again.' });
+          return;
+        }
+        throw err;
       }
-      res.json({ issues: parseReviewResponse(raw) });
+      res.json({ issues: mergeReviewIssues(passes[0], passes[1]) });
     } catch (err) {
       const formatted = formatGeminiError(err);
       res.status(formatted.status).json({ error: formatted.message });

@@ -91,7 +91,7 @@ Report two kinds of issues:
 - "typo": a misspelled word, wrong suffix or clear grammar mistake. Quote the wrong text and give the corrected text as the suggestion.
 - "unsupported": a concrete claim that no source supports: a product feature, step, number, date, price, name, customer or result. Quote the claim; the suggestion may be empty or a safer rewording.
 
-Do not report: rhetorical questions, calls to action, general marketing phrasing, brand tone choices, figures labeled as example data (örnek/example), or anything the sources support. When unsure, do not report it. Report at most 8 issues, most serious first. If everything is fine, return an empty list. "location" must be copied from the line labels above.`;
+Do not report: rhetorical questions, calls to action, general marketing phrasing, brand tone choices, figures labeled as example data (örnek/example), or anything the sources support. When unsure, do not report it. Report at most 8 issues, most serious first. If everything is fine, return an empty list. "location" must be copied from the line labels above, but never report the location labels themselves; only check the text after the colon.`;
 }
 
 function cleanField(value: unknown, max: number): string {
@@ -109,8 +109,23 @@ export function parseReviewResponse(raw: unknown): ReviewIssue[] {
     const location = cleanField(data.location, 80);
     const quote = cleanField(data.quote, 240);
     if (!location || !quote) continue;
-    issues.push({ kind, location, quote, suggestion: cleanField(data.suggestion, 240) });
+    const suggestion = cleanField(data.suggestion, 240);
+    if (suggestion && suggestion.toLocaleLowerCase('tr-TR') === quote.toLocaleLowerCase('tr-TR')) continue;
+    issues.push({ kind, location, quote, suggestion });
     if (issues.length === MAX_ISSUES) break;
   }
   return issues;
+}
+
+export function mergeReviewIssues(first: ReviewIssue[], second: ReviewIssue[]): ReviewIssue[] {
+  const seen = new Set<string>();
+  const merged: ReviewIssue[] = [];
+  for (const issue of [...first, ...second]) {
+    const key = `${issue.location}|${issue.quote}`.toLocaleLowerCase('tr-TR');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(issue);
+    if (merged.length === MAX_ISSUES) break;
+  }
+  return merged;
 }
