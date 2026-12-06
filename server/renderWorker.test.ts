@@ -1,6 +1,6 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -157,12 +157,15 @@ test('renderReelsToMp4 renders an approved image world with library backgrounds 
         library,
       },
     };
-    const pack = {
-      ...SEED_PACKS[0],
-      reels: { ...SEED_PACKS[0].reels!, scenes: SEED_PACKS[0].reels!.scenes.slice(0, 3) },
-    };
+    fs.writeFileSync(path.join(tmpRoot, 'renders', 'broken.png'), 'not an image');
+    const scenes = SEED_PACKS[0].reels!.scenes.map((scene) => ({ ...scene, voiceover: scene.voiceover.split(' ').slice(0, 4).join(' ') }));
+    scenes[3] = { ...scenes[3], mediaPath: 'renders/broken.png' };
+    const pack = { ...SEED_PACKS[0], reels: { ...SEED_PACKS[0].reels!, scenes } };
 
     const result = await renderReelsToMp4(pack, brand, { rootDir: tmpRoot, includeFal: false });
+
+    assert.deepEqual([...(result.usedAssetIds ?? [])].sort(), ['asset-0', 'asset-1', 'asset-2']);
+    assert.equal(result.falWarnings.some((w) => /scene 4/i.test(w)), true, result.falWarnings.join(' | '));
 
     const absMp4 = path.join(tmpRoot, result.outputFile);
     assert.equal(fs.existsSync(absMp4), true);
@@ -173,8 +176,10 @@ test('renderReelsToMp4 renders an approved image world with library backgrounds 
       stderr = String((err as { stderr?: unknown }).stderr ?? '');
     }
     assert.match(stderr, /1080x1920/);
-    const probed = parseFfmpegDurationSec(stderr)!;
-    assert.equal(Math.abs(probed - result.durationSec) <= 0.3, true, `${probed} vs ${result.durationSec}`);
+    const frameLog = spawnSync(ffmpegBin, ['-hide_banner', '-i', absMp4, '-map', '0:v:0', '-f', 'null', '-'], { encoding: 'utf8' }).stderr;
+    const counted = Number([...frameLog.matchAll(/frame=\s*(\d+)/g)].at(-1)![1]);
+    const expected = Math.round(result.durationSec * 30);
+    assert.equal(Math.abs(counted - expected) <= 1, true, `${counted} frames vs ${expected}`);
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }

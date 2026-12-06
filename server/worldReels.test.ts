@@ -5,7 +5,10 @@ import type { BrandProfile, ReelsScene, VisualFamily } from '../src/types/conten
 import {
   CAPTION_BOX,
   REEL_SAFE_AREA,
+  WORLD_XFADE_SEC,
+  buildBackgroundFilter,
   buildWorldReelCaptionHtml,
+  captionBoxY,
   buildWorldReelHeadlineHtml,
   worldReelPalette,
 } from './worldReels.ts';
@@ -97,4 +100,25 @@ test('buildWorldReelCaptionHtml highlights only the active word and escapes text
   const size = Number(html.match(/\.w \{[^}]*font-size: (\d+)px/)![1]);
   assert.equal(size >= 64, true);
   assert.equal(html.includes(`height: ${CAPTION_BOX.height}px`), true);
+});
+
+test('captionBoxY keeps bottom captions in place and centres them vertically on request', () => {
+  assert.equal(captionBoxY('bottom'), CAPTION_BOX.y);
+  assert.equal(captionBoxY('center'), (1920 - CAPTION_BOX.height) / 2);
+});
+
+test('WORLD_XFADE_SEC is a whole number of frames', () => {
+  assert.equal(WORLD_XFADE_SEC * 30, 8);
+});
+
+test('buildBackgroundFilter fits screen demos inside the frame on the stage colour and covers other images', () => {
+  const fit = buildBackgroundFilter({ kind: 'fit', sceneIndex: 0, frames: 90, stage: '#0A0B0C' });
+  assert.match(fit, /force_original_aspect_ratio=decrease/);
+  assert.match(fit, /pad=1080:1920:\(ow-iw\)\/2:\(oh-ih\)\/2:color=0x0A0B0C/);
+  assert.doesNotMatch(fit, /crop=/);
+  const cover = buildBackgroundFilter({ kind: 'image', sceneIndex: 0, frames: 90, stage: '#0A0B0C' });
+  assert.match(cover, /force_original_aspect_ratio=increase,crop=/);
+  assert.match(cover, /zoompan=.*d=90/);
+  assert.match(buildBackgroundFilter({ kind: 'video', sceneIndex: 0, frames: 90, stage: '#000000' }), /crop=1080:1920/);
+  assert.equal(buildBackgroundFilter({ kind: 'color', sceneIndex: 0, frames: 90, stage: '#000000' }), 'setsar=1');
 });

@@ -7,6 +7,8 @@ import {
   buildXfadeOffsets,
   chunkWords,
   deriveReelEmphasis,
+  frameAlignDurations,
+  markAssetsUsed,
   splitCaptionWords,
 } from './reelsWorld';
 
@@ -114,4 +116,28 @@ test('deriveReelEmphasis leaves a single word or empty text uncoloured', () => {
 test('buildXfadeOffsets chains crossfades so each starts where the next segment begins', () => {
   assert.deepEqual(buildXfadeOffsets([3.25, 4.25, 2.25, 5], 0.25), [3, 7, 9]);
   assert.deepEqual(buildXfadeOffsets([5], 0.25), []);
+});
+
+test('buildXfadeOffsets stays frame exact with an 8-frame crossfade', () => {
+  const fade = 8 / 30;
+  const offsets = buildXfadeOffsets([100 / 30, 130 / 30, 60 / 30], fade);
+  assert.deepEqual(offsets.map((o) => Math.round(o * 30 * 1000) / 1000), [92, 214]);
+});
+
+test('frameAlignDurations snaps scene durations to whole frames that add up to the rounded total', () => {
+  const durations = [2.05, 2.05, 2.05, 3.17];
+  const aligned = frameAlignDurations(durations, 30);
+  for (const sec of aligned) assert.equal(Math.abs(sec * 30 - Math.round(sec * 30)) < 1e-9, true);
+  const frames = aligned.reduce((sum, sec) => sum + Math.round(sec * 30), 0);
+  assert.equal(frames, Math.round(Number(durations.reduce((a, b) => a + b, 0).toFixed(2)) * 30));
+});
+
+test('markAssetsUsed stamps lastUsedAt only on the listed assets', () => {
+  const lib = [asset('p1', 'plate', '2026-01-01'), asset('p2', 'plate'), asset('s1', 'sample', '2026-02-01')];
+  const before = world(lib);
+  const after = markAssetsUsed(before, ['p2', 's1'], '2026-12-06T10:00:00.000Z');
+  assert.deepEqual(after.library.map((a) => a.lastUsedAt), ['2026-01-01', '2026-12-06T10:00:00.000Z', '2026-12-06T10:00:00.000Z']);
+  assert.deepEqual({ ...after.library[1], lastUsedAt: undefined }, { ...lib[1], lastUsedAt: undefined });
+  assert.equal(after.motif, before.motif);
+  assert.equal(before.library[1].lastUsedAt, undefined);
 });

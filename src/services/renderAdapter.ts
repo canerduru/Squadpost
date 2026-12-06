@@ -87,6 +87,7 @@ export interface ReelsRenderResult {
   durationSec: number;
   falUsed: boolean;
   falWarnings: string[];
+  usedAssetIds?: string[];
   renderedAt: string;
   durationMs: number;
 }

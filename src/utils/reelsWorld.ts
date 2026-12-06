@@ -76,7 +76,27 @@ export function buildXfadeOffsets(durations: number[], fadeSec: number): number[
   let sum = 0;
   for (let i = 0; i < durations.length - 1; i++) {
     sum += durations[i];
-    offsets.push(Number((sum - (i + 1) * fadeSec).toFixed(3)));
+    offsets.push(Number((sum - (i + 1) * fadeSec).toFixed(6)));
   }
   return offsets;
+}
+
+export function frameAlignDurations(durations: number[], fps: number): number[] {
+  let cum = 0;
+  let prevFrame = 0;
+  return durations.map((sec) => {
+    cum += sec;
+    const endFrame = Math.round(Number(cum.toFixed(2)) * fps);
+    const frames = endFrame - prevFrame;
+    prevFrame = endFrame;
+    return frames / fps;
+  });
+}
+
+export function markAssetsUsed(world: VisualWorld, ids: string[], nowIso: string): VisualWorld {
+  const used = new Set(ids);
+  return {
+    ...world,
+    library: world.library.map((asset) => (used.has(asset.id) ? { ...asset, lastUsedAt: nowIso } : asset)),
+  };
 }

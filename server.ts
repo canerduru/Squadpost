@@ -40,6 +40,7 @@ import {
   buildXShortenPrompt,
 } from './server/promptRules.ts';
 import { POST_ANGLES } from './src/utils/postAngles.ts';
+import { markAssetsUsed } from './src/utils/reelsWorld.ts';
 import { buildPackReviewText, buildReviewPrompt, parseReviewResponse } from './src/utils/publishReview.ts';
 import { ensureCoverTemplate, mergeSharpenedSlides, resolveSlideVisual } from './src/utils/slideVisuals.ts';
 import {
@@ -760,6 +761,13 @@ async function startServer() {
       const result = await renderReelsToMp4(pack, brand, {
         includeFal: body.includeFal,
       });
+      const latest = result.usedAssetIds?.length ? db.getBrand(brand.id) : null;
+      if (latest?.visualWorld) {
+        db.saveBrand({
+          ...latest,
+          visualWorld: markAssetsUsed(latest.visualWorld, result.usedAssetIds!, new Date().toISOString()),
+        });
+      }
       db.saveRenderArtifact(pack.id, 'reels', result);
       res.json(result);
     } catch (err) {

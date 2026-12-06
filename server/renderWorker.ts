@@ -21,7 +21,7 @@ import {
   safeColorInputValue,
   type DistilledPosterCopy,
 } from '../src/utils/studioHelpers.ts';
-import { assignReelBackgrounds } from '../src/utils/reelsWorld.ts';
+import { assignReelBackgrounds, frameAlignDurations } from '../src/utils/reelsWorld.ts';
 import { worldUsesImages } from '../src/utils/visualWorld.ts';
 import { buildCarouselSlideHtml } from '../src/utils/worldSlides.ts';
 import { joinWithCrossfade, renderWorldReelSegment, resolveWorldAssetPath } from './worldReels.ts';
@@ -785,8 +785,12 @@ export async function renderReelsToMp4(
     ? loadLocalImageAsDataUri(rootDir, brand.visualKit.logoPath)
     : undefined;
   const world = brand.visualWorld?.status === 'approved' ? brand.visualWorld : undefined;
-  const worldBackgrounds = world ? assignReelBackgrounds(job.scenes, world) : [];
+  const worldBackgrounds = world
+    ? assignReelBackgrounds(job.scenes, { ...world, library: world.library.filter((asset) => resolveWorldAssetPath(rootDir, asset)) })
+    : [];
+  const worldSceneSecs = frameAlignDurations(sceneDurations, 30);
   const worldSegmentSecs: number[] = [];
+  const usedAssetIds = new Set<string>();
 
   await withSharedBrowser(async (browser) => {
     const page = await browser.newPage({
@@ -820,25 +824,32 @@ export async function renderReelsToMp4(
               : null;
 
         if (world) {
-          worldSegmentSecs.push(
-            await renderWorldReelSegment({
-              page,
-              ffmpegBin,
-              scene,
-              sceneIndex: idx,
-              isLast: idx === job.scenes.length - 1,
-              sceneSec: dur,
-              brand,
-              family: world.family,
-              logoDataUri,
-              backgroundVideo: videoSourcePath ?? undefined,
-              backgroundImage: hasUploadedImage
-                ? uploadedMediaAbs!
-                : resolveWorldAssetPath(rootDir, worldBackgrounds[idx]),
-              framesDir,
-              outputPath: segmentPath,
-            }),
-          );
+          const asset = worldBackgrounds[idx];
+          const assetPath = resolveWorldAssetPath(rootDir, asset);
+          const backgroundImage = hasUploadedImage ? uploadedMediaAbs! : assetPath;
+          if (!videoSourcePath && !backgroundImage && world.family !== 'typographic') {
+            falWarnings.push(`Scene ${scene.sceneNumber}: no world background image available, used a solid colour.`);
+          }
+          const segment = await renderWorldReelSegment({
+            page,
+            ffmpegBin,
+            scene,
+            sceneIndex: idx,
+            isLast: idx === job.scenes.length - 1,
+            sceneSec: worldSceneSecs[idx],
+            brand,
+            family: world.family,
+            logoDataUri,
+            backgroundVideo: videoSourcePath ?? undefined,
+            backgroundImage,
+            fitBackground: hasUploadedImage && scene.type === 'screen_demo',
+            captionPosition: job.captionPosition,
+            framesDir,
+            outputPath: segmentPath,
+          });
+          if (segment.warning) falWarnings.push(segment.warning);
+          else if (asset && !videoSourcePath && !hasUploadedImage) usedAssetIds.add(asset.id);
+          worldSegmentSecs.push(segment.segmentSec);
           segmentFiles.push(segmentPath);
           continue;
         }
@@ -1009,6 +1020,7 @@ export async function renderReelsToMp4(
     durationSec: totalDurationSec,
     falUsed,
     falWarnings,
+    ...(world ? { usedAssetIds: [...usedAssetIds] } : {}),
     renderedAt: new Date().toISOString(),
     durationMs: Date.now() - startedAt,
   };

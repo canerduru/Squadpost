@@ -19,12 +19,17 @@ const execFileAsync = promisify(execFile);
 
 export const REEL_SAFE_AREA = { top: 150, bottom: 250 } as const;
 export const CAPTION_BOX = { y: 1170, height: 340 } as const;
-export const WORLD_XFADE_SEC = 0.25;
+const FPS = 30;
+export const WORLD_XFADE_SEC = 8 / FPS;
 const HEADLINE_IN_SEC = 0.35;
 const HEADLINE_OUT_SEC = 0.25;
 const HEADLINE_RISE_PX = 50;
 const CAPTION_CHUNK = 4;
-const FPS = 30;
+const SCREEN_FIT_MARGIN = 48;
+
+export function captionBoxY(position: 'bottom' | 'center'): number {
+  return position === 'center' ? (1920 - CAPTION_BOX.height) / 2 : CAPTION_BOX.y;
+}
 
 const SERIF = "'Fraunces', Georgia, serif";
 const SANS = "'Plus Jakarta Sans', 'DM Sans', sans-serif";
@@ -181,6 +186,24 @@ function motionFilter(motionIndex: number, frames: number): string {
   return `scale=2160:3840:force_original_aspect_ratio=increase,crop=2160:3840,setsar=1,zoompan=${moves[motionIndex % 4]}:d=${frames}:s=1080x1920:fps=${FPS}`;
 }
 
+export type WorldBackgroundKind = 'image' | 'fit' | 'video' | 'color';
+
+export function buildBackgroundFilter(params: {
+  kind: WorldBackgroundKind;
+  sceneIndex: number;
+  frames: number;
+  stage: string;
+}): string {
+  const { kind, sceneIndex, frames, stage } = params;
+  if (kind === 'image') return motionFilter(sceneIndex, frames);
+  if (kind === 'fit') {
+    const m = SCREEN_FIT_MARGIN * 2;
+    return `scale=${1080 - m}:${1920 - m}:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=${stage.replace('#', '0x')},fps=${FPS},setsar=1`;
+  }
+  if (kind === 'video') return `scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=${FPS},setsar=1`;
+  return 'setsar=1';
+}
+
 async function screenshotCaptions(params: {
   page: Page;
   scene: ReelsScene;
@@ -192,17 +215,18 @@ async function screenshotCaptions(params: {
   const { page, scene, sceneSec, brand, family, prefix } = params;
   const words = splitCaptionWords(scene.voiceover || '');
   if (words.length === 0) return undefined;
-  const chunks = chunkWords(words, CAPTION_CHUNK);
   const files: string[] = [];
-  for (let i = 0; i < words.length; i++) {
-    const file = `${prefix}-cap-${String(i).padStart(3, '0')}.png`;
-    await page.setContent(
-      buildWorldReelCaptionHtml({ words: chunks[Math.floor(i / CAPTION_CHUNK)], activeIndex: i % CAPTION_CHUNK, brand, family }),
-      { waitUntil: 'load' },
-    );
+  for (const chunk of chunkWords(words, CAPTION_CHUNK)) {
+    await page.setContent(buildWorldReelCaptionHtml({ words: chunk, activeIndex: 0, brand, family }), { waitUntil: 'load' });
     await waitForPageFonts(page);
-    await page.screenshot({ path: file, type: 'png', omitBackground: true, clip: { x: 0, y: 0, width: 1080, height: CAPTION_BOX.height } });
-    files.push(file);
+    for (let active = 0; active < chunk.length; active++) {
+      await page.evaluate((idx) => {
+        document.querySelectorAll('.w').forEach((el, j) => el.classList.toggle('active', j === idx));
+      }, active);
+      const file = `${prefix}-cap-${String(files.length).padStart(3, '0')}.png`;
+      await page.screenshot({ path: file, type: 'png', omitBackground: true, clip: { x: 0, y: 0, width: 1080, height: CAPTION_BOX.height } });
+      files.push(file);
+    }
   }
   const quote = (file: string) => `file '${file.replace(/'/g, "'\\''")}'`;
   const lines = buildCaptionTimeline(words, sceneSec).flatMap((slice) => [
@@ -227,9 +251,11 @@ export async function renderWorldReelSegment(params: {
   logoDataUri?: string;
   backgroundImage?: string;
   backgroundVideo?: string;
+  fitBackground?: boolean;
+  captionPosition: 'bottom' | 'center';
   framesDir: string;
   outputPath: string;
-}): Promise<number> {
+}): Promise<{ segmentSec: number; warning?: string }> {
   const { page, ffmpegBin, scene, sceneIndex, isLast, sceneSec, brand, family, framesDir, outputPath } = params;
   const segmentSec = frameAligned(sceneSec + (isLast ? 0 : WORLD_XFADE_SEC));
   const prefix = path.join(framesDir, `world-${String(sceneIndex + 1).padStart(2, '0')}`);
@@ -247,26 +273,23 @@ export async function renderWorldReelSegment(params: {
   ].join(',');
   const rise = `y='${HEADLINE_RISE_PX}*pow(1-min(t/${HEADLINE_IN_SEC},1),3)'`;
 
-  const encode = async (background: 'image' | 'video' | 'color') => {
-    const stage = worldReelPalette(brand, family).stage.replace('#', '0x');
+  const stage = worldReelPalette(brand, family).stage;
+  const encode = async (background: WorldBackgroundKind) => {
     const bgInput =
       background === 'image'
         ? ['-i', params.backgroundImage!]
-        : background === 'video'
-          ? ['-stream_loop', '-1', '-i', params.backgroundVideo!]
-          : ['-f', 'lavfi', '-i', `color=c=${stage}:s=1080x1920:r=${FPS}`];
-    const bgFilter =
-      background === 'image'
-        ? motionFilter(sceneIndex, Math.round(segmentSec * FPS))
-        : background === 'video'
-          ? `scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=${FPS},setsar=1`
-          : 'setsar=1';
+        : background === 'fit'
+          ? ['-loop', '1', '-framerate', String(FPS), '-i', params.backgroundImage!]
+          : background === 'video'
+            ? ['-stream_loop', '-1', '-i', params.backgroundVideo!]
+            : ['-f', 'lavfi', '-i', `color=c=${stage.replace('#', '0x')}:s=1080x1920:r=${FPS}`];
+    const bgFilter = buildBackgroundFilter({ kind: background, sceneIndex, frames: Math.round(segmentSec * FPS), stage });
     const graph = [
       `[0:v]${bgFilter}[bg]`,
       `[1:v]${headlineFade}[h]`,
       `[bg][h]overlay=x=0:${rise}:eof_action=repeat${captionList ? '[v1]' : ',format=yuv420p[out]'}`,
       ...(captionList
-        ? [`[2:v]format=rgba[c]`, `[v1][c]overlay=x=0:y=${CAPTION_BOX.y}:eof_action=repeat,format=yuv420p[out]`]
+        ? [`[2:v]format=rgba[c]`, `[v1][c]overlay=x=0:y=${captionBoxY(params.captionPosition)}:eof_action=repeat,format=yuv420p[out]`]
         : []),
     ].join(';');
     await execFileAsync(ffmpegBin, [
@@ -282,14 +305,19 @@ export async function renderWorldReelSegment(params: {
     ]);
   };
 
-  const background = params.backgroundVideo ? 'video' : params.backgroundImage ? 'image' : 'color';
+  const background: WorldBackgroundKind = params.backgroundVideo
+    ? 'video'
+    : params.backgroundImage
+      ? params.fitBackground ? 'fit' : 'image'
+      : 'color';
   try {
     await encode(background);
   } catch (err) {
     if (background === 'color') throw err;
     await encode('color');
+    return { segmentSec, warning: `Scene ${scene.sceneNumber}: background ${background === 'video' ? 'video' : 'image'} could not be decoded, used a solid colour.` };
   }
-  return segmentSec;
+  return { segmentSec };
 }
 
 export async function joinWithCrossfade(
