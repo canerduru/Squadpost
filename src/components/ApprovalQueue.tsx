@@ -58,6 +58,7 @@ import {
 } from '../utils/studioHelpers';
 import { postAngleLabel } from '../utils/postAngles';
 import { CarouselRenderer } from './CarouselRenderer';
+import { PackOverview } from './PackOverview';
 import { PublishReview } from './PublishReview';
 import { ReelsStoryboard } from './ReelsStoryboard';
 import { ScheduleCalendar } from './ScheduleCalendar';
@@ -95,6 +96,7 @@ export function ApprovalQueue({
   const [brandFilter, setBrandFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | QueueStatus>('all');
   const [activeTab, setActiveTab] = useState<PlatformTab>('x');
+  const [showOverview, setShowOverview] = useState(true);
   const [isSharpening, setIsSharpening] = useState(false);
   const [isGeneratingSingleFormat, setIsGeneratingSingleFormat] = useState(false);
   const [singleFormatError, setSingleFormatError] = useState<string | null>(null);
@@ -174,6 +176,7 @@ export function ApprovalQueue({
 
   useEffect(() => {
     if (!selectedPack) return;
+    setShowOverview(true);
     if (selectedPack.xPost) setActiveTab('x');
     else if (selectedPack.carousel) setActiveTab('carousel');
     else if (selectedPack.reels) setActiveTab('reels');
@@ -1160,6 +1163,20 @@ export function ApprovalQueue({
                   aria-label={t.queue.platformTabsAria}
                   className="flex items-center gap-1 overflow-x-auto"
                 >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={showOverview}
+                    data-testid="tab-overview"
+                    onClick={() => setShowOverview(true)}
+                    className={`inline-flex items-center gap-1.5 border-b-2 px-3.5 pb-3 pt-1 text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                      showOverview
+                        ? 'border-[#111111] text-[#111111]'
+                        : 'border-transparent text-[#666666] hover:text-[#111111]'
+                    }`}
+                  >
+                    <span>{t.queue.tabOverview}</span>
+                  </button>
                   {(
                     [
                       { id: 'x' as const, label: t.queue.tabX, available: Boolean(selectedPack.xPost) },
@@ -1177,14 +1194,17 @@ export function ApprovalQueue({
                       },
                     ] as const
                   ).map((tab) => {
-                    const active = activeTab === tab.id;
+                    const active = !showOverview && activeTab === tab.id;
                     return (
                       <button
                         key={tab.id}
                         type="button"
                         role="tab"
                         aria-selected={active}
-                        onClick={() => setActiveTab(tab.id)}
+                        onClick={() => {
+                          setActiveTab(tab.id);
+                          setShowOverview(false);
+                        }}
                         className={`inline-flex items-center gap-1.5 border-b-2 px-3.5 pb-3 pt-1 text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 ${
                           active
                             ? 'border-[#111111] text-[#111111]'
@@ -1200,7 +1220,7 @@ export function ApprovalQueue({
                   })}
                 </div>
 
-                {((activeTab === 'x' && selectedPack.xPost) ||
+                {!showOverview && ((activeTab === 'x' && selectedPack.xPost) ||
                   (activeTab === 'carousel' && selectedPack.carousel) ||
                   (activeTab === 'reels' && selectedPack.reels)) && (
                   <button
@@ -1232,6 +1252,22 @@ export function ApprovalQueue({
                   </p>
                 )}
 
+                {showOverview && selectedBrand && (
+                  <PackOverview
+                    key={selectedPack.id}
+                    pack={selectedPack}
+                    brand={selectedBrand}
+                    onEdit={(tab) => {
+                      setActiveTab(tab);
+                      setShowOverview(false);
+                    }}
+                    onRenderXCard={handleRenderXCard}
+                    xCardError={xVisualError}
+                  />
+                )}
+
+                {!showOverview && (
+                  <>
                 {((activeTab === 'x' && !selectedPack.xPost) ||
                   (activeTab === 'carousel' && !selectedPack.carousel) ||
                   (activeTab === 'reels' && !selectedPack.reels)) && (
@@ -2019,6 +2055,8 @@ export function ApprovalQueue({
                       }
                     />
                   </div>
+                )}
+                  </>
                 )}
               </div>
 
