@@ -1216,7 +1216,7 @@ export function buildXCardPlaywrightHtml(params: {
   const safeAccent = safeColorInputValue(visualKit.accentColor || brand.accentColor, '#2B4BFF');
   const isLightAccent = hexLuminance(safeAccent) > 0.68;
   const onAccentText = isLightAccent ? '#0B0E14' : '#FFFFFF';
-  const onAccentContrast = isLightAccent ? '#FFFFFF' : '#0B0E14';
+  const onAccentMuted = isLightAccent ? 'rgba(11,14,20,0.58)' : 'rgba(255,255,255,0.62)';
   const isDarkBg = hexLuminance(safeBg) < 0.35;
   const textureBg = buildBrandTextureOverlay(brandDna.texture, safeAccent, isDarkBg);
 
@@ -1713,7 +1713,7 @@ export function buildXCardPlaywrightHtml(params: {
     .top { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
     .eyebrow {
       font-family: 'JetBrains Mono', monospace; font-size: 24px; font-weight: 700;
-      letter-spacing: 0.14em; color: ${onAccentContrast}; opacity: 0.9;
+      letter-spacing: 0.14em; color: ${onAccentMuted};
     }
     .logo-chip {
       display: inline-flex; align-items: center; padding: 8px 16px; border-radius: 12px;
@@ -1727,7 +1727,7 @@ export function buildXCardPlaywrightHtml(params: {
       line-height: 1.06; font-weight: 800; letter-spacing: -0.035em;
       color: ${onAccentText};
     }
-    .headline-contrast { color: ${onAccentContrast}; }
+    .headline-contrast { color: ${onAccentMuted}; }
     .bottom {
       display: flex; align-items: center; justify-content: space-between; gap: 24px;
       font-size: 30px; font-weight: 700; color: ${onAccentText};

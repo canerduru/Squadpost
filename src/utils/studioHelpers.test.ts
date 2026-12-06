@@ -717,3 +717,19 @@ test('chat with up to three messages uses roomier type', () => {
   assert.ok(roomy.includes('class="body-stage chat-roomy"'));
   assert.ok(!dense.includes('class="body-stage chat-roomy"'));
 });
+
+test('bold-type X card keeps the eyebrow and accent word readable on dark and light accents', () => {
+  for (const accentColor of ['#16150F', '#F4D35E']) {
+    const brand = {
+      ...trCardBrand,
+      visualKit: { ...trCardBrand.visualKit, accentColor },
+    };
+    const html = buildXCardPlaywrightHtml({ xPost: cardPost, brand, style: 'bold-type' });
+    const contrast = html.match(/\.headline-contrast \{ color: ([^;]+);/)?.[1] ?? '';
+    const eyebrow = html.match(/\.eyebrow \{[^}]*color: ([^;]+);/)?.[1] ?? '';
+    const stage = accentColor.toLowerCase();
+    assert.notEqual(contrast.toLowerCase(), stage, `accent word vanishes on ${accentColor}`);
+    assert.notEqual(eyebrow.toLowerCase(), stage, `eyebrow vanishes on ${accentColor}`);
+    assert.doesNotMatch(contrast, /#0B0E14/i);
+  }
+});
