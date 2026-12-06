@@ -31,18 +31,18 @@ const SERIF = "'Fraunces', Georgia, serif";
 const SANS = "'Plus Jakarta Sans', 'DM Sans', sans-serif";
 const MONO = "'JetBrains Mono', ui-monospace, monospace";
 
-function towardBlack(hex: string, amount: number): string {
+export function towardBlack(hex: string, amount: number): string {
   const channels = [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - amount)));
   return `#${channels.map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
 }
 
-function accentOn(surface: string, accent: string): string {
+export function accentOn(surface: string, accent: string): string {
   if (hexLuminance(surface) < 0.35) return ensureReadableAccentOnDark(accent);
   const lum = hexLuminance(accent);
   return lum > 0.5 ? towardBlack(accent, Math.min(0.6, lum - 0.2)) : accent;
 }
 
-function readableOn(surface: string, preferred: string): string {
+export function readableOn(surface: string, preferred: string): string {
   if (Math.abs(hexLuminance(surface) - hexLuminance(preferred)) >= 0.4) return preferred;
   return hexLuminance(surface) > 0.5 ? '#141414' : '#FFFFFF';
 }

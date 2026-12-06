@@ -21,8 +21,10 @@ import {
   safeColorInputValue,
   type DistilledPosterCopy,
 } from '../src/utils/studioHelpers.ts';
+import { assignReelBackgrounds } from '../src/utils/reelsWorld.ts';
 import { worldUsesImages } from '../src/utils/visualWorld.ts';
 import { buildCarouselSlideHtml } from '../src/utils/worldSlides.ts';
+import { joinWithCrossfade, renderWorldReelSegment, resolveWorldAssetPath } from './worldReels.ts';
 
 const execFileAsync = promisify(execFile);
 const require = createRequire(import.meta.url);
@@ -415,7 +417,7 @@ async function withSharedBrowser<T>(fn: (browser: Browser) => Promise<T>): Promi
   }
 }
 
-async function waitForPageFonts(page: { evaluate: (fn: () => Promise<void>) => Promise<void> }) {
+export async function waitForPageFonts(page: { evaluate: (fn: () => Promise<void>) => Promise<void> }) {
   try {
     await Promise.race([
       page.evaluate(async () => {
@@ -644,7 +646,7 @@ export function scaleSceneDurationsToAudio(
   return scaled;
 }
 
-const SEGMENT_H264_ARGS = [
+export const SEGMENT_H264_ARGS = [
   '-c:v',
   'libx264',
   '-preset',
@@ -782,6 +784,9 @@ export async function renderReelsToMp4(
   const logoDataUri = resolveReelsShowLogo(pack.reels, brand)
     ? loadLocalImageAsDataUri(rootDir, brand.visualKit.logoPath)
     : undefined;
+  const world = brand.visualWorld?.status === 'approved' ? brand.visualWorld : undefined;
+  const worldBackgrounds = world ? assignReelBackgrounds(job.scenes, world) : [];
+  const worldSegmentSecs: number[] = [];
 
   await withSharedBrowser(async (browser) => {
     const page = await browser.newPage({
@@ -813,6 +818,30 @@ export async function renderReelsToMp4(
             : hasUploadedVideo
               ? uploadedMediaAbs!
               : null;
+
+        if (world) {
+          worldSegmentSecs.push(
+            await renderWorldReelSegment({
+              page,
+              ffmpegBin,
+              scene,
+              sceneIndex: idx,
+              isLast: idx === job.scenes.length - 1,
+              sceneSec: dur,
+              brand,
+              family: world.family,
+              logoDataUri,
+              backgroundVideo: videoSourcePath ?? undefined,
+              backgroundImage: hasUploadedImage
+                ? uploadedMediaAbs!
+                : resolveWorldAssetPath(rootDir, worldBackgrounds[idx]),
+              framesDir,
+              outputPath: segmentPath,
+            }),
+          );
+          segmentFiles.push(segmentPath);
+          continue;
+        }
 
         if (videoSourcePath) {
           // Render transparent PNG overlay (progress bars, kinetic card, voiceover captions)
@@ -930,6 +959,12 @@ export async function renderReelsToMp4(
       await page.close();
     }
   });
+
+  if (world && segmentFiles.length > 1) {
+    const joinedPath = path.join(framesDir, 'world-joined.mp4');
+    await joinWithCrossfade(ffmpegBin, segmentFiles, worldSegmentSecs, joinedPath);
+    segmentFiles.splice(0, segmentFiles.length, joinedPath);
+  }
 
   // 3. Stream-copy concatenate identical H.264 scene segments (-c:v copy) + attach voiceover audio
   const concatListPath = path.join(framesDir, 'concat.txt');

@@ -125,6 +125,61 @@ test('renderReelsToMp4 produces a valid 1080x1920 MP4 via Playwright + FFmpeg', 
   }
 });
 
+test('renderReelsToMp4 renders an approved image world with library backgrounds and crossfades', async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'squadpost-world-reels-test-'));
+  try {
+    const ffmpegBin = resolveFfmpegBinary()!;
+    const worldDir = path.join(tmpRoot, 'renders', 'brand-test', 'world');
+    fs.mkdirSync(worldDir, { recursive: true });
+    const library = (['sample', 'plate', 'plate'] as const).map((kind, i) => {
+      const file = path.join(worldDir, `asset-${i}.png`);
+      execFileSync(ffmpegBin, ['-y', '-f', 'lavfi', '-i', `color=c=${['red', 'green', 'blue'][i]}:s=90x120`, '-frames:v', '1', '-update', '1', file], { stdio: 'pipe' });
+      return {
+        id: `asset-${i}`,
+        kind,
+        mediaPath: `renders/brand-test/world/asset-${i}.png`,
+        mediaPublicUrl: `/renders/brand-test/world/asset-${i}.png`,
+        description: kind,
+      };
+    });
+    library.push({ ...library[2], id: 'a-missing', mediaPath: 'renders/brand-test/world/missing.png' });
+    const brand = {
+      ...SEED_BRANDS[0],
+      visualWorld: {
+        family: 'cinematic-3d' as const,
+        motif: 'm',
+        materials: '',
+        lighting: '',
+        palette: '',
+        peopleRule: 'none' as const,
+        allowScreens: false,
+        status: 'approved' as const,
+        library,
+      },
+    };
+    const pack = {
+      ...SEED_PACKS[0],
+      reels: { ...SEED_PACKS[0].reels!, scenes: SEED_PACKS[0].reels!.scenes.slice(0, 3) },
+    };
+
+    const result = await renderReelsToMp4(pack, brand, { rootDir: tmpRoot, includeFal: false });
+
+    const absMp4 = path.join(tmpRoot, result.outputFile);
+    assert.equal(fs.existsSync(absMp4), true);
+    let stderr = '';
+    try {
+      execFileSync(ffmpegBin, ['-hide_banner', '-i', absMp4], { stdio: 'pipe' });
+    } catch (err) {
+      stderr = String((err as { stderr?: unknown }).stderr ?? '');
+    }
+    assert.match(stderr, /1080x1920/);
+    const probed = parseFfmpegDurationSec(stderr)!;
+    assert.equal(Math.abs(probed - result.durationSec) <= 0.3, true, `${probed} vs ${result.durationSec}`);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
 test('buildFalCacheKey is deterministic regardless of input key ordering', () => {
   const keyA = buildFalCacheKey('fal-ai/elevenlabs/tts/eleven-v3', {
     text: 'Hello world',
