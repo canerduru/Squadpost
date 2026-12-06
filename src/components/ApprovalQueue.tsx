@@ -56,7 +56,7 @@ import {
   isoToDatetimeLocal,
   resolveXCardShowLogo,
 } from '../utils/studioHelpers';
-import { applyXCardResult, countGuardrailWarnings } from '../utils/packOverview';
+import { applyXCardResult, countGuardrailWarnings, mergeRenderedXPost } from '../utils/packOverview';
 import { postAngleLabel } from '../utils/postAngles';
 import { CarouselRenderer } from './CarouselRenderer';
 import { PackOverview } from './PackOverview';
@@ -98,6 +98,21 @@ export function ApprovalQueue({
   const [statusFilter, setStatusFilter] = useState<'all' | QueueStatus>('all');
   const [activeTab, setActiveTab] = useState<PlatformTab>('x');
   const [showOverview, setShowOverview] = useState(true);
+  const packsRef = useRef(packs);
+  packsRef.current = packs;
+  // For results that arrive after an await: apply them to the pack as it is now, not as it was.
+  const patchPack = (packId: string, patch: (latest: ContentPack) => ContentPack) => {
+    const latest = packsRef.current.find((p) => p.id === packId);
+    if (latest) onUpdatePack(patch(latest));
+  };
+  const patchRenderedXPost = (
+    packId: string,
+    snapshot: NonNullable<ContentPack['xPost']>,
+    rendered: NonNullable<ContentPack['xPost']>,
+  ) =>
+    patchPack(packId, (latest) =>
+      latest.xPost ? { ...latest, xPost: mergeRenderedXPost(latest.xPost, snapshot, rendered) } : latest,
+    );
   const [isSharpening, setIsSharpening] = useState(false);
   const [isGeneratingSingleFormat, setIsGeneratingSingleFormat] = useState(false);
   const [singleFormatError, setSingleFormatError] = useState<string | null>(null);
@@ -571,7 +586,11 @@ export function ApprovalQueue({
         aspectRatio,
         style: selectedPack.xPost.mediaStyle ?? 'poster',
       });
-      updateXPost(applyXCardResult({ ...selectedPack.xPost, rawMediaPath: aiImage.mediaPath }, card));
+      patchRenderedXPost(
+        selectedPack.id,
+        selectedPack.xPost,
+        applyXCardResult({ ...selectedPack.xPost, rawMediaPath: aiImage.mediaPath }, card),
+      );
     } catch (err) {
       setXVisualError(err instanceof Error ? err.message : 'Failed to generate X visual.');
     } finally {
@@ -590,7 +609,11 @@ export function ApprovalQueue({
         aspectRatio,
         style,
       });
-      updateXPost(applyXCardResult({ ...selectedPack.xPost, mediaStyle: style }, result));
+      patchRenderedXPost(
+        selectedPack.id,
+        selectedPack.xPost,
+        applyXCardResult({ ...selectedPack.xPost, mediaStyle: style }, result),
+      );
     } catch (err) {
       setXVisualError(err instanceof Error ? err.message : 'Failed to render X card.');
     } finally {
@@ -603,12 +626,20 @@ export function ApprovalQueue({
     setXVisualError(null);
     try {
       const uploaded = await renderAdapter.uploadSceneMedia(file);
-      updateXPost({
-        mediaPath: uploaded.mediaPath,
-        mediaPublicUrl: uploaded.mediaPublicUrl,
-        rawMediaPath: uploaded.mediaPath,
-        renderFingerprint: undefined,
-      });
+      patchPack(selectedPack.id, (latest) =>
+        latest.xPost
+          ? {
+              ...latest,
+              xPost: {
+                ...latest.xPost,
+                mediaPath: uploaded.mediaPath,
+                mediaPublicUrl: uploaded.mediaPublicUrl,
+                rawMediaPath: uploaded.mediaPath,
+                renderFingerprint: undefined,
+              },
+            }
+          : latest,
+      );
     } catch (err) {
       setXVisualError(err instanceof Error ? err.message : 'Failed to upload X visual.');
     } finally {
@@ -1275,7 +1306,7 @@ export function ApprovalQueue({
                       setActiveTab(tab);
                       setShowOverview(false);
                     }}
-                    onPackChange={onUpdatePack}
+                    onPatchPack={(patch) => patchPack(selectedPack.id, patch)}
                   />
                 )}
 

@@ -51,6 +51,8 @@ interface CarouselRendererProps {
 export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRendererProps) {
   const { t, fmt } = useLanguage();
   const [activeIndex, setActiveIndex] = useState(0);
+  const carouselRef = useRef(carousel);
+  carouselRef.current = carousel;
   const [copiedCaption, setCopiedCaption] = useState(false);
   const [isRendering, setIsRendering] = useState(false);
   const [isGeneratingVisual, setIsGeneratingVisual] = useState(false);
@@ -176,7 +178,7 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
     try {
       const result = await renderAdapter.renderCarousel({ ...pack, carousel }, brand);
       setRenderResult(result);
-      onChange({ ...carousel, renderFingerprint: carouselFingerprint(carousel) });
+      onChange({ ...carouselRef.current, renderFingerprint: carouselFingerprint(carousel) });
     } catch (err) {
       setRenderError(err instanceof Error ? err.message : t.carousel.renderJpegsError);
     } finally {

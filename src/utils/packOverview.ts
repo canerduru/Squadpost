@@ -57,6 +57,22 @@ export function applyXCardResult(xPost: XPost, result: XCardRenderResult): XPost
   return { ...next, renderFingerprint: xCardFingerprint(next) };
 }
 
+// A render takes seconds; edits made meanwhile must survive it. Only what the render
+// produced is taken, plus inputs it normalised that the founder did not touch since.
+export function mergeRenderedXPost(latest: XPost, snapshot: XPost, rendered: XPost): XPost {
+  const next: XPost = {
+    ...latest,
+    mediaPath: rendered.mediaPath,
+    mediaPublicUrl: rendered.mediaPublicUrl,
+    ...(rendered.rawMediaPath ? { rawMediaPath: rendered.rawMediaPath } : {}),
+    renderFingerprint: rendered.renderFingerprint,
+  };
+  if (latest.mediaAspectRatio === snapshot.mediaAspectRatio) next.mediaAspectRatio = rendered.mediaAspectRatio;
+  if (latest.mediaStyle === snapshot.mediaStyle) next.mediaStyle = rendered.mediaStyle;
+  if (latest.posterCopy === snapshot.posterCopy) next.posterCopy = rendered.posterCopy;
+  return next;
+}
+
 export function buildOverviewModel(pack: ContentPack, artifacts: PackRenderArtifacts): OverviewModel {
   const x = pack.xPost
     ? {

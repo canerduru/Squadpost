@@ -4,18 +4,23 @@ import { useLanguage } from '../i18n/LanguageContext';
 import { renderAdapter, type PackRenderArtifacts } from '../services/renderAdapter';
 import type { BrandProfile, ContentPack, PlatformTab } from '../types/content';
 import { MAX_X_CHARS } from '../utils/contentGuardrails';
-import { applyXCardResult, buildOverviewModel, carouselFingerprint } from '../utils/packOverview';
+import {
+  applyXCardResult,
+  buildOverviewModel,
+  carouselFingerprint,
+  mergeRenderedXPost,
+} from '../utils/packOverview';
 
 interface PackOverviewProps {
   pack: ContentPack;
   brand: BrandProfile;
   onEdit: (tab: PlatformTab) => void;
-  onPackChange: (next: ContentPack) => void;
+  onPatchPack: (patch: (latest: ContentPack) => ContentPack) => void;
 }
 
 const EMPTY: PackRenderArtifacts = { carousel: null, reels: null };
 
-export function PackOverview({ pack, brand, onEdit, onPackChange }: PackOverviewProps) {
+export function PackOverview({ pack, brand, onEdit, onPatchPack }: PackOverviewProps) {
   const { t, fmt } = useLanguage();
   const [artifacts, setArtifacts] = useState<PackRenderArtifacts>(EMPTY);
   const [busy, setBusy] = useState(false);
@@ -41,15 +46,15 @@ export function PackOverview({ pack, brand, onEdit, onPackChange }: PackOverview
     setBusy(true);
     setCarouselError(null);
     setXCardError(null);
-    // Both results land in one update: two updates from this closure would overwrite each other.
-    let next = pack;
+    let renderedX: ContentPack['xPost'];
+    let carouselPrint: string | undefined;
     if (pack.xPost && model.x && (!model.x.imageUrl || model.x.stale)) {
       try {
         const card = await renderAdapter.renderXCard(pack, brand, {
           aspectRatio: pack.xPost.mediaAspectRatio ?? '16:9',
           style: pack.xPost.mediaStyle ?? 'poster',
         });
-        next = { ...next, xPost: applyXCardResult(pack.xPost, card) };
+        renderedX = applyXCardResult(pack.xPost, card);
       } catch (err) {
         setXCardError(err instanceof Error ? err.message : String(err));
       }
@@ -58,12 +63,25 @@ export function PackOverview({ pack, brand, onEdit, onPackChange }: PackOverview
       try {
         const carousel = await renderAdapter.renderCarousel(pack, brand);
         setArtifacts((prev) => ({ ...prev, carousel }));
-        next = { ...next, carousel: { ...pack.carousel, renderFingerprint: carouselFingerprint(pack.carousel) } };
+        carouselPrint = carouselFingerprint(pack.carousel);
       } catch (err) {
         setCarouselError(err instanceof Error ? err.message : String(err));
       }
     }
-    if (next !== pack) onPackChange(next);
+    // One update against the pack as it is now: edits made during the render survive.
+    if (renderedX || carouselPrint) {
+      onPatchPack((latest) => ({
+        ...latest,
+        xPost:
+          renderedX && latest.xPost && pack.xPost
+            ? mergeRenderedXPost(latest.xPost, pack.xPost, renderedX)
+            : latest.xPost,
+        carousel:
+          carouselPrint && latest.carousel
+            ? { ...latest.carousel, renderFingerprint: carouselPrint }
+            : latest.carousel,
+      }));
+    }
     setBusy(false);
   };
 

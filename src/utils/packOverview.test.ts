@@ -5,6 +5,7 @@ import {
   buildOverviewModel,
   carouselFingerprint,
   countGuardrailWarnings,
+  mergeRenderedXPost,
   xCardFingerprint,
 } from './packOverview';
 import type { ContentPack, GuardrailReport } from '../types/content';
@@ -216,4 +217,32 @@ test('applyXCardResult render sonucunu ve güncel parmak izini yazar', () => {
   assert.equal(next.mediaAspectRatio, '16:9');
   assert.equal(next.posterCopy?.headlineLead, 'Başlık');
   assert.equal(next.renderFingerprint, xCardFingerprint(next));
+});
+
+test('mergeRenderedXPost render sırasında yapılan düzenlemeyi korur ve eskimiş sayar', () => {
+  const snapshot = pack().xPost!;
+  const rendered = applyXCardResult(snapshot, {
+    status: 'completed',
+    packId: 'p1',
+    outputDir: 'd',
+    mediaPath: 'm.jpg',
+    mediaPublicUrl: '/m.jpg',
+    width: 1600,
+    height: 900,
+    aspectRatio: '16:9',
+    posterCopy: { headlineLead: 'Sunucu başlığı' },
+    renderedAt: 'r',
+    durationMs: 1,
+  });
+
+  const untouched = mergeRenderedXPost(snapshot, snapshot, rendered);
+  assert.deepEqual(untouched, rendered);
+
+  const editedDuringRender = { ...snapshot, mainPost: 'Render sürerken yazıldı', posterCopy: { headlineLead: 'Elle' } };
+  const merged = mergeRenderedXPost(editedDuringRender, snapshot, rendered);
+  assert.equal(merged.mainPost, 'Render sürerken yazıldı');
+  assert.equal(merged.posterCopy?.headlineLead, 'Elle');
+  assert.equal(merged.mediaPublicUrl, '/m.jpg');
+  assert.equal(merged.mediaAspectRatio, '16:9');
+  assert.notEqual(merged.renderFingerprint, xCardFingerprint(merged));
 });
