@@ -210,3 +210,7 @@ test('ideas prompt adds the brand focus only when one is set', () => {
   assert.match(prompt, /Current focus: "AI agent review before launch"/);
   assert.match(prompt, /At least 3 of the 5 ideas/);
 });
+
+test('ideas prompt keeps every idea on the brand audience instead of generic lifestyle tips', () => {
+  assert.match(buildIdeasPrompt(), /target audience.*never generic consumer or lifestyle tips/i);
+});
