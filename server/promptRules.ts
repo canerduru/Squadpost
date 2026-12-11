@@ -108,11 +108,22 @@ export function buildPromoRestriction(angle: PostAngle | 'auto' | undefined): st
   return 'PROMO DISCIPLINE: never mention prices, plans, free periods or sign-up calls anywhere.';
 }
 
-export function buildAngleDirective(angle: PostAngle | 'auto'): string {
+const PROMO_ANGLES: ReadonlySet<PostAngle> = new Set(['product-moment', 'offer']);
+const PROMO_LOOKBACK = 4;
+
+export function shouldAvoidPromo(recentPacks: Array<{ angle?: PostAngle }>): boolean {
+  return recentPacks.slice(0, PROMO_LOOKBACK).some((pack) => pack.angle !== undefined && PROMO_ANGLES.has(pack.angle));
+}
+
+export function buildAngleDirective(angle: PostAngle | 'auto', options: { avoidPromo?: boolean } = {}): string {
   const table = POST_ANGLES.map((a) => `- ${ANGLE_GUIDE[a]}`).join('\n');
+  const mix =
+    angle === 'auto' && options.avoidPromo
+      ? ' Do not choose "product-moment" or "offer": the brand posted about its product recently, so this pack must give the audience value on its own.'
+      : '';
   const choice =
     angle === 'auto'
-      ? 'Pick the single best-fitting angle for the input and return it in the root "angle" field.'
+      ? `Pick the single best-fitting angle for the input and return it in the root "angle" field.${mix}`
       : `Use angle "${angle}" and return it in the root "angle" field.`;
   const promo = buildPromoRestriction(angle);
   return `POST ANGLE (one idea per pack; every format shares it):

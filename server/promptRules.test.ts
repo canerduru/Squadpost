@@ -10,6 +10,7 @@ import {
   parseIdeasResponse,
   parseRequestedAngle,
   resolveGeneratedAngle,
+  shouldAvoidPromo,
 } from './promptRules.ts';
 import type { BrandProfile } from '../src/types/content.ts';
 
@@ -213,4 +214,21 @@ test('ideas prompt adds the brand focus only when one is set', () => {
 
 test('ideas prompt keeps every idea on the brand audience instead of generic lifestyle tips', () => {
   assert.match(buildIdeasPrompt(), /target audience.*never generic consumer or lifestyle tips/i);
+});
+
+test('otomatik açıda yakın zamanda ürün postu varsa ürün açıları yasaklanır', () => {
+  const avoid = buildAngleDirective('auto', { avoidPromo: true });
+  assert.match(avoid, /Do not choose "product-moment" or "offer"/);
+  assert.doesNotMatch(buildAngleDirective('auto'), /Do not choose "product-moment"/);
+  assert.doesNotMatch(buildAngleDirective('product-moment', { avoidPromo: true }), /Do not choose "product-moment"/);
+});
+
+test('shouldAvoidPromo son 4 paketten birinde ürün açısı varsa true döner', () => {
+  assert.equal(shouldAvoidPromo([{ angle: 'myth' }, { angle: 'observation' }]), false);
+  assert.equal(shouldAvoidPromo([{ angle: 'myth' }, { angle: 'offer' }]), true);
+  assert.equal(
+    shouldAvoidPromo([{ angle: 'myth' }, { angle: 'myth' }, { angle: 'myth' }, { angle: 'myth' }, { angle: 'product-moment' }]),
+    false,
+  );
+  assert.equal(shouldAvoidPromo([{}, { angle: 'product-moment' }]), true);
 });

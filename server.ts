@@ -38,7 +38,9 @@ import {
   resolveGeneratedAngle,
   acceptShortenedXPost,
   buildXShortenPrompt,
+  shouldAvoidPromo,
 } from './server/promptRules.ts';
+import { buildCriticPrompt, buildRevisionNotes, parseCriticResponse, runQualityGate, type CriticScores } from './server/packCritic.ts';
 import { POST_ANGLES } from './src/utils/postAngles.ts';
 import { markAssetsUsed } from './src/utils/reelsWorld.ts';
 import {
@@ -307,12 +309,46 @@ function formatGeminiError(err: unknown): { status: number; message: string } {
   return { status: 500, message };
 }
 
+async function critiquePack(brand: BrandProfile, draft: Partial<ContentPack>, sourceInput: string): Promise<CriticScores | null> {
+  const packText = buildPackReviewText(draft as ContentPack);
+  if (!packText) return null;
+  const response = await getAiClient().models.generateContent({
+    model: GEMINI_LITE_MODEL,
+    contents: buildCriticPrompt({
+      brandName: brand.name,
+      niche: brand.niche,
+      targetAudience: brand.targetAudience,
+      language: brand.outputLanguage,
+      sourceInput,
+      packText,
+    }),
+    config: {
+      temperature: 0,
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          hook: { type: Type.INTEGER },
+          specificity: { type: Type.INTEGER },
+          value: { type: Type.INTEGER },
+          shareability: { type: Type.INTEGER },
+          notes: { type: Type.ARRAY, items: { type: Type.STRING } },
+        },
+        required: ['hook', 'specificity', 'value', 'shareability', 'notes'],
+      },
+    },
+  });
+  return parseCriticResponse(JSON.parse((response.text ?? '').trim() || '{}'));
+}
+
 async function generatePackFromInput(params: {
   brand: BrandProfile;
   formats: FormatSelection;
   textInput?: string;
   audioInput?: { base64Data: string; mimeType: string; fileName?: string };
   angle?: PostAngle | 'auto';
+  avoidPromo?: boolean;
+  revisionNotes?: string[];
 }) {
   const { brand, formats, textInput, audioInput } = params;
   const requestedAngle = params.angle ?? 'auto';
@@ -353,8 +389,8 @@ async function generatePackFromInput(params: {
 ${trimmedText ? `FOUNDER RAW INPUT:\n${trimmedText}\n` : ''}
 REQUESTED FORMATS: ${requestedList}
 
-${buildAngleDirective(requestedAngle)}
-
+${buildAngleDirective(requestedAngle, { avoidPromo: params.avoidPromo })}
+${params.revisionNotes?.length ? `\n${buildRevisionNotes(params.revisionNotes)}\n` : ''}
 Return valid JSON matching the exact schema.`,
   });
 
@@ -454,7 +490,14 @@ async function startServer() {
   const generatePackWithPlates: typeof generatePackFromInput = async (params) => {
     const stored = db.getBrand(params.brand.id);
     const world = stored?.visualWorld;
-    const parsed = await generatePackFromInput({ ...params, brand: { ...params.brand, visualWorld: world } });
+    const brandWithWorld = { ...params.brand, visualWorld: world };
+    const avoidPromo = shouldAvoidPromo(db.listPacks({ brandId: params.brand.id }));
+    const { pack: parsed, quality } = await runQualityGate({
+      generate: (revisionNotes) =>
+        generatePackFromInput({ ...params, brand: brandWithWorld, avoidPromo, revisionNotes }),
+      critique: (draft) => critiquePack(brandWithWorld, draft, params.textInput ?? ''),
+    });
+    if (quality) parsed.quality = quality;
     if (!Array.isArray(parsed.carousel?.slides)) return parsed;
     if (stored && world && worldUsesImages(world)) {
       const scened = limitScenes(parsed.carousel.slides, `Signature hero shot of ${world.motif}.`);
