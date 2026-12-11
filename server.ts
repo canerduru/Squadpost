@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, Type } from '@google/genai';
 import type { Request, Response } from 'express';
 import { createBrandDb, VALID_QUEUE_STATUSES } from './server/db.ts';
+import { installModelFallback } from './server/modelFallback.ts';
 import {
   closeSharedBrowser,
   detectRenderCapabilities,
@@ -86,6 +87,8 @@ if (fs.existsSync(envPath)) {
 const GEMINI_MODEL = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash';
 const GEMINI_LITE_MODEL = process.env.GEMINI_LITE_MODEL?.trim() || 'gemini-3.5-flash-lite';
 const GEMINI_IMAGE_MODEL = process.env.GEMINI_IMAGE_MODEL?.trim() || 'gemini-3.1-flash-image';
+const GEMINI_FALLBACK_MODEL = process.env.GEMINI_FALLBACK_MODEL?.trim() || 'gemini-3.8-flash';
+const GEMINI_LITE_FALLBACK_MODEL = process.env.GEMINI_LITE_FALLBACK_MODEL?.trim() || 'gemini-3.1-flash-lite';
 
 function getAiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -94,13 +97,17 @@ function getAiClient(): GoogleGenAI {
       'GEMINI_API_KEY is not configured. Add GEMINI_API_KEY to your local .env.local file and restart the server.',
     );
   }
-  return new GoogleGenAI({
+  const client = new GoogleGenAI({
     apiKey,
     httpOptions: {
       headers: {
         'User-Agent': 'aistudio-build',
       },
     },
+  });
+  return installModelFallback(client, {
+    [GEMINI_MODEL]: GEMINI_FALLBACK_MODEL,
+    [GEMINI_LITE_MODEL]: GEMINI_LITE_FALLBACK_MODEL,
   });
 }
 
@@ -584,6 +591,8 @@ async function startServer() {
       status: 'ok',
       model: GEMINI_MODEL,
       liteModel: GEMINI_LITE_MODEL,
+      fallbackModel: GEMINI_FALLBACK_MODEL,
+      liteFallbackModel: GEMINI_LITE_FALLBACK_MODEL,
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
       database: {
         engine: 'sqlite',
