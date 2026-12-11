@@ -156,6 +156,15 @@ export interface VisualProofFields {
   steps?: StepItem[];
 }
 
+export interface RenderAuditFinding {
+  level: 'warning' | 'error';
+  type: 'low-contrast' | 'overflow' | 'unsafe-area';
+  target: string;
+  contrastRatio?: number;
+  overflowPx?: number;
+  edge?: 'top' | 'bottom';
+}
+
 export interface XPost {
   mainPost: string;
   thread: string[];
@@ -169,6 +178,7 @@ export interface XPost {
   visualPrompt?: string;
   showLogo?: boolean;
   renderFingerprint?: string;
+  renderAudit?: RenderAuditFinding[];
 }
 
 export type CarouselSlideRole = 'cover' | 'body' | 'cta';
@@ -196,6 +206,7 @@ export interface CarouselContent {
   caption: string;
   showLogo?: boolean;
   renderFingerprint?: string;
+  renderAudit?: RenderAuditFinding[];
 }
 
 export interface ReelsScene {
