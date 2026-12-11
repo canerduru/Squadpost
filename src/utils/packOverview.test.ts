@@ -296,3 +296,41 @@ test('mergeRenderedXPost carries the rendered audit even when the founder edited
   assert.deepEqual(merged.renderAudit, rendered.renderAudit);
   assert.equal(merged.mainPost, 'Render sürerken yazıldı');
 });
+
+test('buildOverviewModel summarizes render audit findings per card, hidden while stale', () => {
+  const basePack = pack();
+  const renderedXPost = {
+    ...basePack.xPost!,
+    mediaPublicUrl: '/renders/p1/x.jpg',
+  };
+  const target = pack({
+    xPost: {
+      ...renderedXPost,
+      renderFingerprint: xCardFingerprint(renderedXPost),
+      renderAudit: [
+        { level: 'warning', type: 'low-contrast', target: 'x.h1', contrastRatio: 3.8 },
+        { level: 'error', type: 'overflow', target: 'x.p', overflowPx: 12 },
+      ],
+    },
+  });
+
+  const model = buildOverviewModel(target, noArtifacts);
+  assert.equal(model.x?.audit?.warnings, 1);
+  assert.equal(model.x?.audit?.errors, 1);
+  assert.equal(model.x?.audit?.findings.length, 2);
+});
+
+test('buildOverviewModel hides the audit summary when the preview is stale', () => {
+  const target = pack({
+    xPost: {
+      ...pack().xPost!,
+      mediaPublicUrl: '/renders/p1/x.jpg',
+      renderFingerprint: 'stale-fingerprint',
+      renderAudit: [{ level: 'error', type: 'overflow', target: 'x.p', overflowPx: 12 }],
+    },
+  });
+
+  const model = buildOverviewModel(target, noArtifacts);
+  assert.equal(model.x?.stale, true);
+  assert.equal(model.x?.audit, null);
+});

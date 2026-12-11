@@ -1,5 +1,27 @@
 import type { PackRenderArtifacts, XCardRenderResult } from '../services/renderAdapter';
-import type { CarouselContent, ContentPack, GuardrailReport, PackQuality, XPost } from '../types/content';
+import type {
+  CarouselContent,
+  ContentPack,
+  GuardrailReport,
+  PackQuality,
+  RenderAuditFinding,
+  XPost,
+} from '../types/content';
+
+export interface AuditSummary {
+  warnings: number;
+  errors: number;
+  findings: RenderAuditFinding[];
+}
+
+function summarizeAudit(findings: RenderAuditFinding[] | undefined): AuditSummary | null {
+  if (!findings || findings.length === 0) return null;
+  return {
+    warnings: findings.filter((f) => f.level === 'warning').length,
+    errors: findings.filter((f) => f.level === 'error').length,
+    findings,
+  };
+}
 
 export interface OverviewModel {
   x: {
@@ -9,8 +31,15 @@ export interface OverviewModel {
     imageUrl: string | null;
     square: boolean;
     stale: boolean;
+    audit: AuditSummary | null;
   } | null;
-  carousel: { slideCount: number; imageUrls: string[]; headlines: string[]; stale: boolean } | null;
+  carousel: {
+    slideCount: number;
+    imageUrls: string[];
+    headlines: string[];
+    stale: boolean;
+    audit: AuditSummary | null;
+  } | null;
   reels: {
     hookTitle: string;
     firstLine: string;
@@ -76,6 +105,12 @@ export function mergeRenderedXPost(latest: XPost, snapshot: XPost, rendered: XPo
 }
 
 export function buildOverviewModel(pack: ContentPack, artifacts: PackRenderArtifacts): OverviewModel {
+  const xStale = Boolean(
+    pack.xPost &&
+      pack.xPost.mediaPublicUrl &&
+      pack.xPost.renderFingerprint &&
+      pack.xPost.renderFingerprint !== xCardFingerprint(pack.xPost),
+  );
   const x = pack.xPost
     ? {
         text: pack.xPost.mainPost,
@@ -83,25 +118,25 @@ export function buildOverviewModel(pack: ContentPack, artifacts: PackRenderArtif
         replyCount: pack.xPost.thread.length,
         imageUrl: pack.xPost.mediaPublicUrl ?? null,
         square: pack.xPost.mediaAspectRatio === '1:1',
-        stale: Boolean(
-          pack.xPost.mediaPublicUrl &&
-            pack.xPost.renderFingerprint &&
-            pack.xPost.renderFingerprint !== xCardFingerprint(pack.xPost),
-        ),
+        stale: xStale,
+        audit: xStale ? null : summarizeAudit(pack.xPost.renderAudit),
       }
     : null;
 
   const rendered = artifacts.carousel;
+  const carouselStale = Boolean(
+    rendered &&
+      pack.carousel &&
+      pack.carousel.renderFingerprint &&
+      pack.carousel.renderFingerprint !== carouselFingerprint(pack.carousel),
+  );
   const carousel = pack.carousel
     ? {
         slideCount: pack.carousel.slides.length,
         imageUrls: rendered ? rendered.publicUrls.map((url) => bust(url, rendered.renderedAt)) : [],
         headlines: pack.carousel.slides.map((slide) => slide.headline),
-        stale: Boolean(
-          rendered &&
-            pack.carousel.renderFingerprint &&
-            pack.carousel.renderFingerprint !== carouselFingerprint(pack.carousel),
-        ),
+        stale: carouselStale,
+        audit: carouselStale ? null : summarizeAudit(pack.carousel.renderAudit),
       }
     : null;
 
