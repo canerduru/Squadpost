@@ -314,6 +314,7 @@ export function ApprovalQueue({
         ...(platform === 'carousel' && generated.carousel ? { carousel: generated.carousel } : {}),
         ...(platform === 'reels' && generated.reels ? { reels: generated.reels } : {}),
         angle: generated.angle ?? selectedPack.angle,
+        quality: undefined,
         updatedAt: new Date().toISOString(),
       };
       onUpdatePack(patched);

@@ -5,6 +5,7 @@ import type {
   FormatSelection,
   HookVariation,
   PlatformTab,
+  PackQuality,
   PostAngle,
   PostIdea,
   ReelsBlueprint,
@@ -48,6 +49,7 @@ export interface GeneratedPackResponse {
   carousel?: CarouselContent;
   reels?: ReelsBlueprint;
   angle?: PostAngle;
+  quality?: PackQuality;
 }
 
 export async function generateContentPack(

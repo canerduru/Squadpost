@@ -322,6 +322,7 @@ export function CreateStudio({
         updatedAt: now,
         formats: { ...formats },
         angle: result.angle,
+        quality: result.quality,
         xPost: result.xPost,
         carousel: result.carousel
           ? {

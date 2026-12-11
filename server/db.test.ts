@@ -189,6 +189,24 @@ test('packs persist a valid angle and drop invalid or missing angles', () => {
   }
 });
 
+test('packs persist quality and drop malformed quality', () => {
+  const dbPath = createTempDbPath();
+  const db = createBrandDb(dbPath);
+  try {
+    const base = db.listPacks()[0];
+    const quality = { hook: 4, specificity: 3, value: 5, shareability: 4, notes: ['Kancayı kısalt'], revised: true };
+    db.savePack({ ...base, id: 'pack-q-1', quality });
+    db.savePack({ ...base, id: 'pack-q-2', quality: { hook: 'x' } as never });
+    db.savePack({ ...base, id: 'pack-q-3', quality: undefined });
+    assert.deepEqual(db.getPack('pack-q-1')?.quality, quality);
+    assert.equal(db.getPack('pack-q-2')?.quality, undefined);
+    assert.equal(db.getPack('pack-q-3')?.quality, undefined);
+  } finally {
+    db.close();
+    fs.rmSync(path.dirname(dbPath), { recursive: true, force: true });
+  }
+});
+
 test('opening a pre-angle database migrates packs table and keeps old rows', () => {
   const dbPath = createTempDbPath();
   const legacy = new DatabaseSync(dbPath);
@@ -213,6 +231,9 @@ test('opening a pre-angle database migrates packs table and keeps old rows', () 
     assert.equal(old.angle, undefined);
     db.savePack({ ...old, angle: 'offer' });
     assert.equal(db.getPack('legacy-1')?.angle, 'offer');
+    assert.equal(old.quality, undefined);
+    db.savePack({ ...old, quality: { hook: 3, specificity: 3, value: 3, shareability: 3, notes: [], revised: false } });
+    assert.equal(db.getPack('legacy-1')?.quality?.hook, 3);
   } finally {
     db.close();
     fs.rmSync(path.dirname(dbPath), { recursive: true, force: true });

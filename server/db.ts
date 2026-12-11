@@ -3,6 +3,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { SEED_BRANDS, SEED_PACKS } from '../src/data/seedData.ts';
 import { isPostAngle } from '../src/utils/postAngles.ts';
+import { parseStoredQuality } from './packCritic.ts';
 import type {
   BrandProfile,
   BrandProjectType,
@@ -61,6 +62,7 @@ interface PackRow {
   carousel_json: string | null;
   reels_json: string | null;
   angle: string | null;
+  quality_json: string | null;
 }
 
 interface BrandExtPayload {
@@ -142,6 +144,10 @@ function rowToPack(row: PackRow): ContentPack {
   }
   if (isPostAngle(row.angle)) {
     pack.angle = row.angle;
+  }
+  if (row.quality_json) {
+    const quality = parseStoredQuality(JSON.parse(row.quality_json));
+    if (quality) pack.quality = quality;
   }
   if (row.reels_json) {
     pack.reels = JSON.parse(row.reels_json) as ReelsBlueprint;
@@ -280,6 +286,9 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
   if (!packColumns.some((col) => col.name === 'angle')) {
     db.exec('ALTER TABLE packs ADD COLUMN angle TEXT;');
   }
+  if (!packColumns.some((col) => col.name === 'quality_json')) {
+    db.exec('ALTER TABLE packs ADD COLUMN quality_json TEXT;');
+  }
 
   const upsertBrandStmt = db.prepare(`
     INSERT INTO brands (
@@ -306,8 +315,8 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
     INSERT INTO packs (
       id, brand_id, title, source_type, source_input, source_audio_name,
       status, created_at, updated_at, scheduled_for,
-      formats_json, x_post_json, carousel_json, reels_json, angle
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      formats_json, x_post_json, carousel_json, reels_json, angle, quality_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       brand_id = excluded.brand_id,
       title = excluded.title,
@@ -321,7 +330,8 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
       x_post_json = excluded.x_post_json,
       carousel_json = excluded.carousel_json,
       reels_json = excluded.reels_json,
-      angle = excluded.angle
+      angle = excluded.angle,
+      quality_json = excluded.quality_json
   `);
 
   const getMetaStmt = db.prepare('SELECT value FROM workspace_meta WHERE key = ?');
@@ -379,6 +389,7 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
         pack.carousel ? JSON.stringify(pack.carousel) : null,
         pack.reels ? JSON.stringify(pack.reels) : null,
         isPostAngle(pack.angle) ? pack.angle : null,
+        null,
       );
     });
 
@@ -515,10 +526,12 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
 
     savePack(pack: ContentPack): ContentPack {
       const now = new Date().toISOString();
-      const { angle: rawAngle, ...rest } = pack;
+      const { angle: rawAngle, quality: rawQuality, ...rest } = pack;
+      const quality = parseStoredQuality(rawQuality);
       const updated: ContentPack = {
         ...rest,
         ...(isPostAngle(rawAngle) ? { angle: rawAngle } : {}),
+        ...(quality ? { quality } : {}),
         createdAt: pack.createdAt || now,
         updatedAt: now,
       };
@@ -539,6 +552,7 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
         updated.carousel ? JSON.stringify(updated.carousel) : null,
         updated.reels ? JSON.stringify(updated.reels) : null,
         updated.angle ?? null,
+        updated.quality ? JSON.stringify(updated.quality) : null,
       );
       return updated;
     },

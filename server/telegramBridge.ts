@@ -43,6 +43,7 @@ export type GeneratePackHandler = (params: {
   carousel?: ContentPack['carousel'];
   reels?: ContentPack['reels'];
   angle?: PostAngle;
+  quality?: ContentPack['quality'];
 }>;
 
 export interface TelegramBridge {
@@ -296,6 +297,7 @@ export function createTelegramBridge(options: {
         carousel: generated.carousel,
         reels: generated.reels,
         angle: generated.angle,
+        quality: generated.quality,
       };
 
       const saved = options.db.savePack(pack);

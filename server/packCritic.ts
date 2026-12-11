@@ -94,3 +94,8 @@ export async function runQualityGate<T>(deps: {
   const secondScores = await deps.critique(second).catch(() => null);
   return { pack: second, quality: secondScores ? { ...secondScores, revised: true } : undefined };
 }
+
+export function parseStoredQuality(raw: unknown): PackQuality | undefined {
+  const scores = parseCriticResponse(raw);
+  return scores ? { ...scores, revised: (raw as { revised?: unknown }).revised === true } : undefined;
+}
