@@ -33,7 +33,7 @@ Score the pack from 1 (poor) to 5 (excellent) on:
 - value: does a reader gain something useful even if they never use the product? A product announcement with nothing to learn scores low.
 - shareability: would someone from the audience send this to a colleague or save it?
 
-Then give at most ${MAX_NOTES} concrete fixes in ${language}, most important first, each one sentence that says exactly what to change. If the pack is strong, return an empty list.`;
+Then give at most ${MAX_NOTES} concrete fixes in ${language}, most important first, each one sentence that says exactly what to change. Never suggest adding product or brand mentions, features or calls to action: the post earns attention by being useful to the audience, not by promoting. If the pack is strong, return an empty list.`;
 }
 
 function clampScore(value: unknown): number | null {
@@ -60,8 +60,9 @@ export function parseCriticResponse(raw: unknown): CriticScores | null {
   return { ...(scores as Record<(typeof SCORE_KEYS)[number], number>), notes };
 }
 
+// 3 means "generic": live runs showed generic hooks scoring 3 with useful notes that were never applied.
 export function needsRevision(scores: CriticScores): boolean {
-  return SCORE_KEYS.some((key) => scores[key] < 3);
+  return SCORE_KEYS.some((key) => scores[key] <= 3);
 }
 
 export function buildRevisionNotes(notes: string[]): string {

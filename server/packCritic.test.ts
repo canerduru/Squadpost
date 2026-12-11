@@ -19,7 +19,7 @@ test('eleştirmen prompt’u puan tanımlarını, kitleyi ve ham notu içerir', 
     sourceInput: 'Aynı villa 6 grupta 4 fiyatla dolaştı.',
     packText: 'X ana post: Merhaba',
   });
-  for (const part of ['hook', 'specificity', 'value', 'shareability', 'Emlak danışmanları', '6 grupta', 'X ana post: Merhaba', 'Turkish']) {
+  for (const part of ['hook', 'specificity', 'value', 'shareability', 'Emlak danışmanları', '6 grupta', 'X ana post: Merhaba', 'Turkish', 'Never suggest adding product']) {
     assert.ok(prompt.includes(part), part);
   }
 });
@@ -37,9 +37,9 @@ test('parse geçersiz yanıtı reddeder, puanları 1–5’e sıkıştırır, no
   assert.deepEqual(parsed, { hook: 5, specificity: 1, value: 4, shareability: 2, notes: ['bir', 'iki', 'üç'] });
 });
 
-test('needsRevision yalnızca bir puan 3’ün altındayken true', () => {
+test('needsRevision bir puan 3 veya altındayken true', () => {
   assert.equal(needsRevision(scores), false);
-  assert.equal(needsRevision({ ...scores, value: 3 }), false);
+  assert.equal(needsRevision({ ...scores, value: 3 }), true);
   assert.equal(needsRevision({ ...scores, shareability: 2 }), true);
 });
 
