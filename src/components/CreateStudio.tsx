@@ -14,6 +14,9 @@ import { fileToAudioPayload, generateContentPack, generatePostIdeas } from '../s
 import type { AudioInputPayload } from '../services/geminiService';
 import type { BrandProfile, ContentPack, FormatSelection, PostAngle, PostIdea } from '../types/content';
 import { POST_ANGLES, postAngleLabel } from '../utils/postAngles';
+import { FORMAT_KEYS, applySuggestion, suggestFormats } from '../utils/formatRouter';
+import type { FormatKey } from '../utils/formatRouter';
+import { formatMessage } from '../i18n/translations';
 import { DEFAULT_LOGO_PLACEMENT, hasBrandLogo } from '../utils/studioHelpers';
 
 interface CreateStudioProps {
@@ -56,11 +59,13 @@ export function CreateStudio({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Format toggles (automatically synced with active brand's defaultFormats)
-  const [formats, setFormats] = useState<FormatSelection>(() => ({
+  const brandDefaultFormats: FormatSelection = {
     xPost: activeBrand?.defaultFormats?.xPost ?? true,
     carousel: activeBrand?.defaultFormats?.carousel ?? true,
     reels: activeBrand?.defaultFormats?.reels ?? true,
-  }));
+  };
+  const [touchedFormats, setTouchedFormats] = useState<Set<FormatKey>>(() => new Set());
+  const [formats, setFormats] = useState<FormatSelection>(() => brandDefaultFormats);
 
   const [logoChoices, setLogoChoices] = useState<{ carousel: boolean; reels: boolean }>(() => ({
     carousel: activeBrand?.visualKit.logoPlacement?.carousel ?? DEFAULT_LOGO_PLACEMENT.carousel,
@@ -74,6 +79,7 @@ export function CreateStudio({
       carousel: activeBrand.defaultFormats?.carousel ?? true,
       reels: activeBrand.defaultFormats?.reels ?? true,
     });
+    setTouchedFormats(new Set());
     setLogoChoices({
       carousel: activeBrand.visualKit.logoPlacement?.carousel ?? DEFAULT_LOGO_PLACEMENT.carousel,
       reels: activeBrand.visualKit.logoPlacement?.reels ?? DEFAULT_LOGO_PLACEMENT.reels,
@@ -95,6 +101,15 @@ export function CreateStudio({
   const [ideas, setIdeas] = useState<PostIdea[]>([]);
   const [isLoadingIdeas, setIsLoadingIdeas] = useState(false);
   const [ideasError, setIdeasError] = useState<string | null>(null);
+
+  const chooseAngle = (angle: PostAngle | 'auto') => {
+    setPostAngle(angle);
+    const target =
+      angle === 'auto'
+        ? brandDefaultFormats
+        : suggestFormats(angle, brandDefaultFormats)?.formats ?? brandDefaultFormats;
+    setFormats((prev) => applySuggestion(prev, target, touchedFormats));
+  };
 
   const activeBrandIdRef = useRef(activeBrand?.id);
 
@@ -123,7 +138,7 @@ export function CreateStudio({
   const handlePickIdea = (idea: PostIdea) => {
     setInputTab('text');
     setTextInput(idea.core);
-    setPostAngle(idea.angle);
+    chooseAngle(idea.angle);
     setFormError(null);
   };
 
@@ -273,6 +288,7 @@ export function CreateStudio({
 
   const toggleFormat = (key: keyof FormatSelection) => {
     setFormats((prev) => ({ ...prev, [key]: !prev[key] }));
+    setTouchedFormats((prev) => new Set(prev).add(key));
   };
 
   const handleGenerate = async () => {
@@ -355,6 +371,15 @@ export function CreateStudio({
       </div>
     );
   }
+
+  const formatSuggestion =
+    postAngle === 'auto' ? null : suggestFormats(postAngle, brandDefaultFormats);
+  const formatTitle = (key: FormatKey) =>
+    ({
+      xPost: t.create.formatXTitle,
+      carousel: t.create.formatCarouselTitle,
+      reels: t.create.formatReelsTitle,
+    })[key];
 
   return (
     <div className="mx-auto max-w-[920px] space-y-8 pb-16">
@@ -560,7 +585,7 @@ export function CreateStudio({
                   key={angle}
                   type="button"
                   aria-pressed={postAngle === angle}
-                  onClick={() => setPostAngle(angle)}
+                  onClick={() => chooseAngle(angle)}
                   className={`rounded-md border px-2 py-0.5 text-[11.5px] font-medium transition-colors ${
                     postAngle === angle
                       ? 'border-[#111111] bg-[#111111] text-white'
@@ -834,6 +859,21 @@ export function CreateStudio({
               );
             })}
           </div>
+
+          {formatSuggestion && postAngle !== 'auto' && (
+            <p data-testid="format-suggestion" className="text-[11.5px] text-[#666666]">
+              {formatMessage(t.create.formatSuggestion, {
+                angle: postAngleLabel(t, postAngle),
+                formats: FORMAT_KEYS.filter((k) => formatSuggestion.formats[k])
+                  .map(formatTitle)
+                  .join(', '),
+              })}
+              {formatSuggestion.blocked.length > 0 &&
+                ` ${formatMessage(t.create.formatSuggestionBlocked, {
+                  formats: formatSuggestion.blocked.map(formatTitle).join(', '),
+                })}`}
+            </p>
+          )}
 
           {hasBrandLogo(activeBrand) && (formats.carousel || formats.reels) && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-4 py-3">
