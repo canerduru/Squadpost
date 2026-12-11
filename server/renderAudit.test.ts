@@ -1,6 +1,8 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildFindings, contrastRatio, relativeLuminance } from './renderAudit.ts';
+import { chromium, type Browser } from 'playwright-core';
+import { resolveChromeExecutable } from './renderWorker.ts';
+import { auditRenderedPage, buildFindings, contrastRatio, relativeLuminance } from './renderAudit.ts';
 
 test('relativeLuminance: white is 1, black is 0', () => {
   assert.equal(relativeLuminance([255, 255, 255]), 1);
@@ -100,4 +102,68 @@ test('buildFindings: clean measurement produces no findings', () => {
     { width: 1080, height: 1350 },
   );
   assert.deepEqual(findings, []);
+});
+
+let sharedBrowser: Browser | undefined;
+async function getBrowser(): Promise<Browser> {
+  if (!sharedBrowser) {
+    const executablePath = resolveChromeExecutable();
+    if (!executablePath) throw new Error('Local Chrome/Chromium executable not found.');
+    sharedBrowser = await chromium.launch({ executablePath, headless: true, args: ['--no-sandbox'] });
+  }
+  return sharedBrowser;
+}
+
+after(async () => {
+  if (sharedBrowser) await sharedBrowser.close();
+});
+
+test('auditRenderedPage: flags low-contrast text on a solid-color background', async () => {
+  const browser = await getBrowser();
+  const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
+  try {
+    await page.setContent(`
+      <html><body style="margin:0;width:400px;height:300px;background:#999999;">
+        <h1 style="position:absolute;left:20px;top:120px;color:#8a8a8a;font-size:16px;">Low contrast text</h1>
+      </body></html>
+    `);
+    const result = await auditRenderedPage(page);
+    const lowContrast = result.findings.find((f) => f.type === 'low-contrast');
+    assert.ok(lowContrast, 'expected a low-contrast finding');
+  } finally {
+    await page.close();
+  }
+});
+
+test('auditRenderedPage: a clean, high-contrast layout produces no findings', async () => {
+  const browser = await getBrowser();
+  const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
+  try {
+    await page.setContent(`
+      <html><body style="margin:0;width:400px;height:300px;background:#ffffff;">
+        <h1 style="position:absolute;left:20px;top:120px;color:#111111;font-size:32px;">Clean heading</h1>
+      </body></html>
+    `);
+    const result = await auditRenderedPage(page);
+    assert.deepEqual(result.findings, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('auditRenderedPage: text overflowing the canvas produces an overflow finding', async () => {
+  const browser = await getBrowser();
+  const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
+  try {
+    await page.setContent(`
+      <html><body style="margin:0;width:400px;height:300px;background:#ffffff;">
+        <h1 style="position:absolute;left:350px;top:120px;width:300px;color:#111111;font-size:32px;">Off canvas</h1>
+      </body></html>
+    `);
+    const result = await auditRenderedPage(page);
+    const overflow = result.findings.find((f) => f.type === 'overflow');
+    assert.ok(overflow);
+  } finally {
+    await page.close();
+  }
 });

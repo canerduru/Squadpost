@@ -89,3 +89,136 @@ export function buildFindings(
 
   return findings;
 }
+
+export interface AuditablePage {
+  evaluate: <T, A>(fn: (arg: A) => T | Promise<T>, arg?: A) => Promise<T>;
+  screenshot: (options: { type: 'png' }) => Promise<Buffer>;
+}
+
+export interface RenderAuditResult {
+  findings: RenderAuditFinding[];
+  checkedAt: string;
+}
+
+interface RawMeasurement {
+  target: string;
+  rect: { x: number; y: number; width: number; height: number };
+  fontSizePx: number;
+  textColor: RGB;
+}
+
+interface RawScan {
+  measurements: RawMeasurement[];
+  canvas: CanvasSize;
+}
+
+export async function auditRenderedPage(
+  page: AuditablePage,
+  thresholds: typeof AUDIT_THRESHOLDS = AUDIT_THRESHOLDS,
+  targetPrefix = '',
+): Promise<RenderAuditResult> {
+  const scan = await page.evaluate<RawScan, undefined>(() => {
+    const measurements: RawMeasurement[] = [];
+    let idx = 0;
+    for (const el of Array.from(document.querySelectorAll('body *'))) {
+      const hasDirectText = Array.from(el.childNodes).some(
+        (node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? '').trim(),
+      );
+      if (!hasDirectText) continue;
+      const style = window.getComputedStyle(el);
+      if (style.visibility === 'hidden' || style.display === 'none' || parseFloat(style.opacity) === 0) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) continue;
+      (el as HTMLElement).setAttribute('data-audit-idx', String(idx));
+      const firstClass = el.className ? el.className.toString().split(' ')[0] : '';
+      const rgbMatch = style.color.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+      const textColor: [number, number, number] = rgbMatch
+        ? [Number(rgbMatch[1]), Number(rgbMatch[2]), Number(rgbMatch[3])]
+        : [0, 0, 0];
+      measurements.push({
+        target: `${el.tagName.toLowerCase()}${firstClass ? `.${firstClass}` : ''}`,
+        rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+        fontSizePx: parseFloat(style.fontSize),
+        textColor,
+      });
+      idx += 1;
+    }
+    return {
+      measurements,
+      canvas: { width: document.documentElement.clientWidth, height: document.documentElement.clientHeight },
+    };
+  });
+
+  if (scan.measurements.length === 0) {
+    return { findings: [], checkedAt: new Date().toISOString() };
+  }
+
+  await page.evaluate<void, number>((count) => {
+    for (let i = 0; i < count; i += 1) {
+      const el = document.querySelector(`[data-audit-idx="${i}"]`) as HTMLElement | null;
+      if (el) {
+        el.setAttribute('data-audit-prev-visibility', el.style.visibility);
+        el.style.visibility = 'hidden';
+      }
+    }
+  }, scan.measurements.length);
+
+  const screenshotBuffer = await page.screenshot({ type: 'png' });
+  const base64 = screenshotBuffer.toString('base64');
+  const points = scan.measurements.map((m) => ({
+    x: m.rect.x + m.rect.width / 2,
+    y: m.rect.y + m.rect.height / 2,
+  }));
+
+  const backgrounds = await page.evaluate<RGB[], { base64: string; points: { x: number; y: number }[] }>(
+    ({ base64, points }) =>
+      new Promise<RGB[]>((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          const canvasEl = document.createElement('canvas');
+          canvasEl.width = img.width;
+          canvasEl.height = img.height;
+          const ctx = canvasEl.getContext('2d');
+          if (!ctx) {
+            resolve(points.map(() => [255, 255, 255] as RGB));
+            return;
+          }
+          ctx.drawImage(img, 0, 0);
+          resolve(
+            points.map(({ x, y }) => {
+              const px = Math.min(Math.max(Math.round(x), 0), img.width - 1);
+              const py = Math.min(Math.max(Math.round(y), 0), img.height - 1);
+              const data = ctx.getImageData(px, py, 1, 1).data;
+              return [data[0], data[1], data[2]] as RGB;
+            }),
+          );
+        };
+        img.src = `data:image/png;base64,${base64}`;
+      }),
+    { base64, points },
+  );
+
+  await page.evaluate<void, number>((count) => {
+    for (let i = 0; i < count; i += 1) {
+      const el = document.querySelector(`[data-audit-idx="${i}"]`) as HTMLElement | null;
+      if (el) {
+        el.style.visibility = el.getAttribute('data-audit-prev-visibility') ?? '';
+        el.removeAttribute('data-audit-prev-visibility');
+        el.removeAttribute('data-audit-idx');
+      }
+    }
+  }, scan.measurements.length);
+
+  const measurements: TextMeasurement[] = scan.measurements.map((m, i) => ({
+    target: targetPrefix ? `${targetPrefix}.${m.target}` : m.target,
+    rect: m.rect,
+    fontSizePx: m.fontSizePx,
+    textColor: m.textColor,
+    backgroundColor: backgrounds[i],
+  }));
+
+  return {
+    findings: buildFindings(measurements, scan.canvas, thresholds),
+    checkedAt: new Date().toISOString(),
+  };
+}
