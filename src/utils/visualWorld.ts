@@ -149,7 +149,8 @@ export function assignPlates(
   nowIso: string,
 ): { slides: CarouselSlide[]; world: VisualWorld } {
   if (world.library.length === 0) return { slides, world };
-  const order = [...world.library].sort((a, b) =>
+  const clean = world.library.filter((asset) => !asset.qaIssues?.length);
+  const order = [...(clean.length > 0 ? clean : world.library)].sort((a, b) =>
     (a.lastUsedAt ?? '').localeCompare(b.lastUsedAt ?? '') || a.id.localeCompare(b.id),
   );
   const used = new Set<string>();

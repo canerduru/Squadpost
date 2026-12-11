@@ -276,3 +276,17 @@ test('sceneFraming kapağa kahraman, diğer slaytlara detay verir', () => {
   assert.equal(sceneFraming(noCover[0], noCover), 'hero');
   assert.equal(sceneFraming(noCover[1], noCover), 'detail');
 });
+
+test('assignPlates kalite kontrolünden kalan görselleri temiz olanlar varken kullanmaz', () => {
+  const w = world({
+    status: 'approved',
+    library: [
+      { id: 'bad', kind: 'plate', mediaPath: 'r/bad', mediaPublicUrl: '/r/bad', description: '', qaIssues: ['seam'] },
+      { id: 'ok', kind: 'plate', mediaPath: 'r/ok', mediaPublicUrl: '/r/ok', description: '', lastUsedAt: '2026-12-01T00:00:00.000Z' },
+    ],
+  });
+  const { slides } = assignPlates([slide({ id: 'a' }), slide({ id: 'b' })], w, '2026-12-11T10:00:00.000Z');
+  assert.deepEqual(slides.map((s) => s.plateId), ['ok', 'ok']);
+  const onlyFlagged = world({ status: 'approved', library: [w.library[0]] });
+  assert.equal(assignPlates([slide({ id: 'a' })], onlyFlagged, 'x').slides[0].plateId, 'bad');
+});
