@@ -1,4 +1,4 @@
-import { Image as ImageIcon, Loader2, Pencil } from 'lucide-react';
+import { ChevronDown, Image as ImageIcon, Loader2, Pencil } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { renderAdapter, type PackRenderArtifacts } from '../services/renderAdapter';
@@ -9,6 +9,7 @@ import {
   buildOverviewModel,
   carouselFingerprint,
   mergeRenderedXPost,
+  type AuditSummary,
 } from '../utils/packOverview';
 
 interface PackOverviewProps {
@@ -94,21 +95,83 @@ export function PackOverview({ pack, brand, onEdit, onPatchPack }: PackOverviewP
     </div>
   );
 
-  const card = (tab: PlatformTab, meta: string, stale: boolean, children: ReactNode) => (
+  const auditFindingLabel = (finding: AuditSummary['findings'][number]) => {
+    if (finding.type === 'low-contrast') {
+      return {
+        type: t.queue.auditTypeLowContrast,
+        measured: fmt(t.queue.auditMeasuredContrast, { ratio: (finding.contrastRatio ?? 0).toFixed(1) }),
+        suggestion: t.queue.auditSuggestionLowContrast,
+      };
+    }
+    if (finding.type === 'overflow') {
+      return {
+        type: t.queue.auditTypeOverflow,
+        measured: fmt(t.queue.auditMeasuredOverflow, { px: finding.overflowPx ?? 0 }),
+        suggestion: t.queue.auditSuggestionOverflow,
+      };
+    }
+    return {
+      type: t.queue.auditTypeUnsafeArea,
+      measured: finding.edge === 'top' ? t.queue.auditMeasuredUnsafeAreaTop : t.queue.auditMeasuredUnsafeAreaBottom,
+      suggestion: t.queue.auditSuggestionUnsafeArea,
+    };
+  };
+
+  const auditBadge = (audit: AuditSummary | null) => {
+    if (!audit) return null;
+    const total = audit.warnings + audit.errors;
+    return (
+      <details className="group">
+        <summary
+          className={`inline-flex cursor-pointer list-none items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10.5px] ${
+            audit.errors > 0 ? 'bg-[#FEF2F2] text-[#DC2626]' : 'bg-[#FFFBEB] text-[#B45309]'
+          }`}
+        >
+          {fmt(t.queue.auditBadgeFindings, { count: total })}
+          <ChevronDown className="h-3 w-3 transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="mt-1.5 space-y-1.5 rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-2.5 py-2 text-[11px] text-[#111111]">
+          {audit.findings.map((finding, idx) => {
+            const label = auditFindingLabel(finding);
+            return (
+              <div key={idx} className="space-y-0.5">
+                <div className="font-medium">{label.type}</div>
+                <div className="font-mono text-[10.5px] text-[#666666]">
+                  {t.queue.auditTarget}: {finding.target} · {label.measured}
+                </div>
+                <div className="text-[#444444]">{label.suggestion}</div>
+              </div>
+            );
+          })}
+        </div>
+      </details>
+    );
+  };
+
+  const card = (
+    tab: PlatformTab,
+    meta: string,
+    stale: boolean,
+    audit: AuditSummary | null,
+    children: ReactNode,
+  ) => (
     <div
       data-testid={`overview-card-${tab}`}
       className="flex min-w-0 max-w-[360px] flex-col gap-2.5 rounded-xl border border-[#EAEAEA] bg-white p-3"
     >
       <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-[#666666]">
         <span>{meta}</span>
-        {stale && (
-          <span
-            data-testid={`overview-stale-${tab}`}
-            className="rounded border border-[#FDE68A] bg-[#FFFBEB] px-1.5 py-0.5 text-[10.5px] text-[#B45309]"
-          >
-            {t.queue.overviewStale}
-          </span>
-        )}
+        <div className="flex items-center gap-1.5">
+          {auditBadge(audit)}
+          {stale && (
+            <span
+              data-testid={`overview-stale-${tab}`}
+              className="rounded border border-[#FDE68A] bg-[#FFFBEB] px-1.5 py-0.5 text-[10.5px] text-[#B45309]"
+            >
+              {t.queue.overviewStale}
+            </span>
+          )}
+        </div>
       </div>
       <div className="flex-1 space-y-2">{children}</div>
       <button
@@ -143,6 +206,7 @@ export function PackOverview({ pack, brand, onEdit, onPatchPack }: PackOverviewP
             'x',
             `X · ${model.x.charCount}/${MAX_X_CHARS}`,
             model.x.stale,
+            model.x.audit,
             <>
               {model.x.imageUrl ? (
                 <img
@@ -168,6 +232,7 @@ export function PackOverview({ pack, brand, onEdit, onPatchPack }: PackOverviewP
             'carousel',
             `Carousel · ${fmt(t.queue.overviewSlides, { count: model.carousel.slideCount })}`,
             model.carousel.stale,
+            model.carousel.audit,
             <>
               {model.carousel.imageUrls.length > 0 ? (
                 <>
@@ -209,6 +274,7 @@ export function PackOverview({ pack, brand, onEdit, onPatchPack }: PackOverviewP
               seconds: Math.round(model.reels.durationSec),
             })}`,
             false,
+            null,
             <>
               {model.reels.videoUrl ? (
                 <video
