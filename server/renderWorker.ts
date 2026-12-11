@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { chromium, type Browser, type Page } from 'playwright-core';
-import type { BrandProfile, ContentPack, ReelsScene, XCardStyle } from '../src/types/content.ts';
+import type { BrandProfile, ContentPack, ReelsScene, RenderAuditFinding, XCardStyle } from '../src/types/content.ts';
 import {
   buildWorkerRenderPayload,
   type CarouselRenderResult,
@@ -24,6 +24,7 @@ import {
 import { assignReelBackgrounds, frameAlignDurations } from '../src/utils/reelsWorld.ts';
 import { worldUsesImages } from '../src/utils/visualWorld.ts';
 import { buildCarouselSlideHtml } from '../src/utils/worldSlides.ts';
+import { auditRenderedPage } from './renderAudit.ts';
 import {
   joinWithCrossfade,
   renderWorldReelSegment,
@@ -493,6 +494,7 @@ export async function renderCarouselToJpegs(
     try {
       const files: string[] = [];
       const publicUrls: string[] = [];
+      const audit: RenderAuditFinding[] = [];
       const logoTone = await detectLogoTone(page, logoDataUri);
 
       for (let idx = 0; idx < job.slides.length; idx++) {
@@ -511,6 +513,9 @@ export async function renderCarouselToJpegs(
 
         await page.setContent(html, { waitUntil: 'load' });
         await waitForPageFonts(page);
+
+        const slideAudit = await auditRenderedPage(page, undefined, `slide-${idx + 1}`);
+        audit.push(...slideAudit.findings);
 
         const fileName = `slide-${String(idx + 1).padStart(2, '0')}.jpg`;
         const absFilePath = path.join(absOutputDir, fileName);
@@ -532,6 +537,7 @@ export async function renderCarouselToJpegs(
         files,
         publicUrls,
         slideCount: files.length,
+        audit,
         renderedAt: new Date().toISOString(),
         durationMs: Date.now() - startedAt,
       };
@@ -1069,6 +1075,7 @@ export interface XCardRenderResult {
   height: number;
   aspectRatio: '16:9' | '1:1';
   posterCopy?: DistilledPosterCopy;
+  audit: RenderAuditFinding[];
   renderedAt: string;
   durationMs: number;
 }
@@ -1124,6 +1131,7 @@ export async function renderXCardToJpeg(
   const fileName = `x-card-${aspectRatio === '1:1' ? '1x1' : '16x9'}-${Date.now()}.jpg`;
   const absFilePath = path.join(absOutputDir, fileName);
 
+  let audit: RenderAuditFinding[] = [];
   await withSharedBrowser(async (browser) => {
     const page = await browser.newPage({
       viewport: { width, height },
@@ -1132,6 +1140,8 @@ export async function renderXCardToJpeg(
     try {
       await page.setContent(html, { waitUntil: 'load' });
       await waitForPageFonts(page);
+      const result = await auditRenderedPage(page, undefined, 'x');
+      audit = result.findings;
       await page.screenshot({
         path: absFilePath,
         type: 'jpeg',
@@ -1151,6 +1161,7 @@ export async function renderXCardToJpeg(
     mediaPublicUrl: toPosixPublicUrl(mediaPath),
     width,
     height,
+    audit,
     aspectRatio,
     posterCopy: { ...(options?.distilledCopy ?? {}), ...(pack.xPost.posterCopy ?? {}) },
     renderedAt: new Date().toISOString(),

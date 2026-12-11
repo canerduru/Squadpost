@@ -85,6 +85,7 @@ test('render edilmiş pakette url’ler gelir ve önizleme gerekmez', () => {
       files: [],
       publicUrls: ['/renders/1.jpg', '/renders/2.jpg'],
       slideCount: 2,
+      audit: [],
       renderedAt: '2026-12-06T10:00:00.000Z',
       durationMs: 1,
     },
@@ -118,6 +119,7 @@ test('pakette olmayan format için kart yok, eksik sayılmaz', () => {
       files: [],
       publicUrls: ['/a.jpg'],
       slideCount: 1,
+      audit: [],
       renderedAt: 'r',
       durationMs: 1,
     },
@@ -152,6 +154,7 @@ const renderedCarousel = {
   files: [],
   publicUrls: ['/a.jpg'],
   slideCount: 1,
+  audit: [],
   renderedAt: 'r',
   durationMs: 1,
 };
@@ -211,6 +214,7 @@ test('applyXCardResult render sonucunu ve güncel parmak izini yazar', () => {
     height: 900,
     aspectRatio: '16:9',
     posterCopy: { headlineLead: 'Başlık' },
+    audit: [],
     renderedAt: 'r',
     durationMs: 1,
   });
@@ -232,6 +236,7 @@ test('mergeRenderedXPost render sırasında yapılan düzenlemeyi korur ve eskim
     height: 900,
     aspectRatio: '16:9',
     posterCopy: { headlineLead: 'Sunucu başlığı' },
+    audit: [],
     renderedAt: 'r',
     durationMs: 1,
   });

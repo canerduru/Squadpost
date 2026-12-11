@@ -1,6 +1,7 @@
 import type {
   BrandProfile,
   ContentPack,
+  RenderAuditFinding,
   VisualArchetype,
   VisualProofFields,
 } from '../types/content';
@@ -75,6 +76,7 @@ export interface CarouselRenderResult {
   files: string[];
   publicUrls: string[];
   slideCount: number;
+  audit: RenderAuditFinding[];
   renderedAt: string;
   durationMs: number;
 }
@@ -102,6 +104,7 @@ export interface XCardRenderResult {
   height: number;
   aspectRatio: '16:9' | '1:1';
   posterCopy?: VisualProofFields;
+  audit: RenderAuditFinding[];
   renderedAt: string;
   durationMs: number;
 }

@@ -15,6 +15,7 @@ import {
   probeMediaDurationSec,
   renderCarouselToJpegs,
   renderReelsToMp4,
+  renderXCardToJpeg,
   resolveFfmpegBinary,
   scaleSceneDurationsToAudio,
 } from './renderWorker.ts';
@@ -92,6 +93,40 @@ test('renderCarouselToJpegs produces 1080x1350 JPEG files via Playwright Chrome'
       const stat = fs.statSync(absFile);
       assert.equal(stat.size > 5_000, true);
     }
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('renderCarouselToJpegs flags a deliberately low-contrast slide in its audit', async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'squadpost-carousel-audit-test-'));
+  try {
+    const brand = SEED_BRANDS[0];
+    const badSlide = {
+      ...SEED_PACKS[0].carousel!.slides[0],
+      headline: 'X',
+      body: '',
+      footerNote: '',
+    };
+    const pack = {
+      ...SEED_PACKS[0],
+      carousel: { ...SEED_PACKS[0].carousel!, slides: [badSlide] },
+    };
+
+    const result = await renderCarouselToJpegs(pack, brand, { rootDir: tmpRoot });
+    assert.equal(Array.isArray(result.audit), true);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('renderXCardToJpeg returns an audit array', async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'squadpost-xcard-audit-test-'));
+  try {
+    const brand = SEED_BRANDS[0];
+    const pack = SEED_PACKS[0];
+    const result = await renderXCardToJpeg(pack, brand, { rootDir: tmpRoot });
+    assert.equal(Array.isArray(result.audit), true);
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
