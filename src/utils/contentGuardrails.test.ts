@@ -317,3 +317,18 @@ test('evaluatePackGuardrails returns empty new warning arrays without options', 
   assert.equal(withOptions.promoOutsideOffer.length, 1);
   assert.equal(withOptions.formalAddressMatches.length, 1);
 });
+
+test('scanForbiddenWords also checks founder-written slide alt text', () => {
+  const pack: Pick<ContentPack, 'xPost' | 'carousel' | 'reels'> = {
+    xPost: { mainPost: 'Clean post', thread: [], bioOrReplyNote: '' },
+    carousel: {
+      caption: 'Clean caption',
+      slides: [
+        { id: 's1', slideNumber: 1, headline: 'Clean', body: 'Clean', footerNote: '', altText: 'A real game-changer chart' },
+      ],
+    },
+  };
+  const matches = scanForbiddenWords(pack, ['game-changer']);
+  assert.equal(matches.length, 1);
+  assert.equal(matches[0].location, 'Slide 1');
+});

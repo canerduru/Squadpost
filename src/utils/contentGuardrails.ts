@@ -78,6 +78,7 @@ function slideText(slide: CarouselSlide): string {
     slide.headline,
     slide.body,
     slide.footerNote,
+    slide.altText,
     ...(proof?.chatItems ?? []).flatMap((item) => [item.who, item.text, item.value]),
     ...(proof?.steps ?? []).flatMap((step) => [step.title, step.detail]),
     proof?.beforeText,
