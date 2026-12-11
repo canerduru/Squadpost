@@ -12,6 +12,7 @@ import {
   type ReelsRenderResult,
   type RenderCapabilities,
 } from '../src/services/renderAdapter.ts';
+import { buildAltTextMarkdown } from '../src/utils/altText.ts';
 import { calculateReelsTiming } from '../src/utils/contentGuardrails.ts';
 import {
   buildXCardPlaywrightHtml,
@@ -529,6 +530,12 @@ export async function renderCarouselToJpegs(
         files.push(relFilePath);
         publicUrls.push(toPosixPublicUrl(relFilePath));
       }
+
+      fs.writeFileSync(
+        path.join(absOutputDir, 'alt-text.md'),
+        buildAltTextMarkdown(job.slides, files.map((file) => path.basename(file))),
+        'utf8',
+      );
 
       return {
         status: 'completed',

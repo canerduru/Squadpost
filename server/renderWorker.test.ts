@@ -93,6 +93,12 @@ test('renderCarouselToJpegs produces 1080x1350 JPEG files via Playwright Chrome'
       const stat = fs.statSync(absFile);
       assert.equal(stat.size > 5_000, true);
     }
+
+    const altTextPath = path.join(tmpRoot, result.outputDir, 'alt-text.md');
+    assert.equal(fs.existsSync(altTextPath), true);
+    const altText = fs.readFileSync(altTextPath, 'utf8');
+    assert.match(altText, /^# Alt text\n\n1\. slide-01\.jpg — .+\n2\. slide-02\.jpg — .+\n$/);
+    assert.equal(result.files.some((f) => f.endsWith('.md')), false);
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
