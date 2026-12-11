@@ -64,11 +64,6 @@ export function needsRevision(scores: CriticScores): boolean {
   return SCORE_KEYS.some((key) => scores[key] < 3);
 }
 
-export function averageScore(scores: Pick<PackQuality, (typeof SCORE_KEYS)[number]>): number {
-  const total = SCORE_KEYS.reduce((sum, key) => sum + scores[key], 0);
-  return Math.round((total / SCORE_KEYS.length) * 10) / 10;
-}
-
 export function buildRevisionNotes(notes: string[]): string {
   return `EDITOR NOTES ON YOUR PREVIOUS DRAFT (fix all of them, keep every other rule):\n${notes
     .map((note) => `- ${note}`)

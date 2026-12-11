@@ -6,6 +6,7 @@ import {
   carouselFingerprint,
   countGuardrailWarnings,
   mergeRenderedXPost,
+  qualityAverage,
   xCardFingerprint,
 } from './packOverview';
 import type { ContentPack, GuardrailReport } from '../types/content';
@@ -245,4 +246,8 @@ test('mergeRenderedXPost render sırasında yapılan düzenlemeyi korur ve eskim
   assert.equal(merged.mediaPublicUrl, '/m.jpg');
   assert.equal(merged.mediaAspectRatio, '16:9');
   assert.notEqual(merged.renderFingerprint, xCardFingerprint(merged));
+});
+
+test('qualityAverage dört puanın ortalamasını bir ondalığa yuvarlar', () => {
+  assert.equal(qualityAverage({ hook: 4, specificity: 5, value: 4, shareability: 4, notes: [], revised: false }), 4.3);
 });

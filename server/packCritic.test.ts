@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  averageScore,
   buildCriticPrompt,
   buildRevisionNotes,
   needsRevision,
@@ -42,10 +41,6 @@ test('needsRevision yalnızca bir puan 3’ün altındayken true', () => {
   assert.equal(needsRevision(scores), false);
   assert.equal(needsRevision({ ...scores, value: 3 }), false);
   assert.equal(needsRevision({ ...scores, shareability: 2 }), true);
-});
-
-test('averageScore bir ondalığa yuvarlar', () => {
-  assert.equal(averageScore({ hook: 4, specificity: 5, value: 4, shareability: 4 }), 4.3);
 });
 
 test('buildRevisionNotes notları editör talimatına çevirir', () => {

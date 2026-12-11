@@ -56,7 +56,7 @@ import {
   isoToDatetimeLocal,
   resolveXCardShowLogo,
 } from '../utils/studioHelpers';
-import { applyXCardResult, countGuardrailWarnings, mergeRenderedXPost } from '../utils/packOverview';
+import { applyXCardResult, countGuardrailWarnings, mergeRenderedXPost, qualityAverage } from '../utils/packOverview';
 import { postAngleLabel } from '../utils/postAngles';
 import { CarouselRenderer } from './CarouselRenderer';
 import { PackOverview } from './PackOverview';
@@ -903,6 +903,43 @@ export function ApprovalQueue({
                       >
                         {fmt(t.queue.postAngleBadge, { angle: postAngleLabel(t, selectedPack.angle) })}
                       </span>
+                    )}
+                    {selectedPack.quality && (
+                      <details data-testid="quality-details" className="group mt-1">
+                        <summary
+                          title={t.queue.qualityFirstDraft}
+                          className={`inline-flex cursor-pointer list-none items-center gap-1 rounded px-2 py-0.5 font-mono text-[10.5px] ${
+                            qualityAverage(selectedPack.quality) < 3.5
+                              ? 'bg-[#FFFBEB] text-[#B45309]'
+                              : 'bg-[#F0FDF4] text-[#15803D]'
+                          }`}
+                        >
+                          {fmt(t.queue.qualityBadge, { score: qualityAverage(selectedPack.quality).toFixed(1) })}
+                          <ChevronDown className="h-3 w-3 transition-transform group-open:rotate-180" />
+                        </summary>
+                        <div className="mt-2 space-y-1.5 rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-3 py-2.5 text-xs text-[#111111]">
+                          <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-[#666666]">
+                            <span>{t.queue.qualityHook} {selectedPack.quality.hook}</span>
+                            <span>{t.queue.qualitySpecificity} {selectedPack.quality.specificity}</span>
+                            <span>{t.queue.qualityValue} {selectedPack.quality.value}</span>
+                            <span>{t.queue.qualityShareability} {selectedPack.quality.shareability}</span>
+                          </div>
+                          {selectedPack.quality.notes.length > 0 && (
+                            <div>
+                              <div className="font-medium">{t.queue.qualityNotes}</div>
+                              <ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-[#444444]">
+                                {selectedPack.quality.notes.map((note, idx) => (
+                                  <li key={idx}>{note}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                          <p className="text-[11px] text-[#999999]">
+                            {selectedPack.quality.revised ? `${t.queue.qualityRevised} · ` : ''}
+                            {t.queue.qualityFirstDraft}
+                          </p>
+                        </div>
+                      </details>
                     )}
 
                     {/* Collapsible Original Founder Note Disclosure */}

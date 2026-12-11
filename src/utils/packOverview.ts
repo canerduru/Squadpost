@@ -1,5 +1,5 @@
 import type { PackRenderArtifacts, XCardRenderResult } from '../services/renderAdapter';
-import type { CarouselContent, ContentPack, GuardrailReport, XPost } from '../types/content';
+import type { CarouselContent, ContentPack, GuardrailReport, PackQuality, XPost } from '../types/content';
 
 export interface OverviewModel {
   x: {
@@ -133,4 +133,9 @@ export function countGuardrailWarnings(report: GuardrailReport): number {
     report.isXOverLimit,
     report.xThreadOverLimitIndices.length > 0,
   ].filter(Boolean).length;
+}
+
+export function qualityAverage(quality: PackQuality): number {
+  const total = quality.hook + quality.specificity + quality.value + quality.shareability;
+  return Math.round((total / 4) * 10) / 10;
 }
