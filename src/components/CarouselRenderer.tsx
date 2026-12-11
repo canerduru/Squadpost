@@ -31,6 +31,7 @@ import type {
   WorldAsset,
 } from '../types/content';
 import { slugifyFilename } from '../utils/contentGuardrails';
+import { slideAltText } from '../utils/altText';
 import { itemsToProofLines, proofLinesToItems } from '../utils/slideVisuals';
 import {
   hasBrandLogo,
@@ -852,6 +853,23 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
                   onChange={(e) => updateSlide({ footerNote: e.target.value })}
                   className="w-full rounded-lg border border-[#EAEAEA] bg-white px-3 py-2 text-sm text-[#111111] focus:border-[#111111] focus:outline-none"
                 />
+              </div>
+              <div>
+                <label
+                  htmlFor="carousel-slide-alt-text"
+                  className="block text-xs font-medium text-[#666666] mb-1.5"
+                >
+                  {t.carousel.altTextLabel}
+                </label>
+                <textarea
+                  id="carousel-slide-alt-text"
+                  rows={2}
+                  value={currentSlide.altText ?? ''}
+                  onChange={(e) => updateSlide({ altText: e.target.value || undefined })}
+                  placeholder={slideAltText({ ...currentSlide, altText: undefined })}
+                  className="w-full rounded-lg border border-[#EAEAEA] bg-white px-3 py-2 text-sm text-[#111111] focus:border-[#111111] focus:outline-none"
+                />
+                <p className="mt-1 text-[11px] text-[#666666]">{t.carousel.altTextHint}</p>
               </div>
             </div>
           )}
