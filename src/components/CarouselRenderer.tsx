@@ -183,7 +183,11 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
     try {
       const result = await renderAdapter.renderCarousel({ ...pack, carousel }, brand);
       setRenderResult(result);
-      onChange({ ...carouselRef.current, renderFingerprint: carouselFingerprint(carousel) });
+      onChange({
+        ...carouselRef.current,
+        renderFingerprint: carouselFingerprint(carousel),
+        renderAudit: result.audit,
+      });
     } catch (err) {
       setRenderError(err instanceof Error ? err.message : t.carousel.renderJpegsError);
     } finally {

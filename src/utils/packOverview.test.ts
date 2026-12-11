@@ -256,3 +256,43 @@ test('mergeRenderedXPost render sırasında yapılan düzenlemeyi korur ve eskim
 test('qualityAverage dört puanın ortalamasını bir ondalığa yuvarlar', () => {
   assert.equal(qualityAverage({ hook: 4, specificity: 5, value: 4, shareability: 4, notes: [], revised: false }), 4.3);
 });
+
+test('applyXCardResult carries the render audit onto the post', () => {
+  const x = pack().xPost!;
+  const next = applyXCardResult(x, {
+    status: 'completed',
+    packId: 'p1',
+    outputDir: 'd',
+    mediaPath: 'm.jpg',
+    mediaPublicUrl: '/m.jpg',
+    width: 1600,
+    height: 900,
+    aspectRatio: '16:9',
+    audit: [{ level: 'warning', type: 'low-contrast', target: 'x.h1', contrastRatio: 3.2 }],
+    renderedAt: 'r',
+    durationMs: 1,
+  });
+  assert.deepEqual(next.renderAudit, [{ level: 'warning', type: 'low-contrast', target: 'x.h1', contrastRatio: 3.2 }]);
+});
+
+test('mergeRenderedXPost carries the rendered audit even when the founder edited other fields', () => {
+  const snapshot = pack().xPost!;
+  const rendered = applyXCardResult(snapshot, {
+    status: 'completed',
+    packId: 'p1',
+    outputDir: 'd',
+    mediaPath: 'm.jpg',
+    mediaPublicUrl: '/m.jpg',
+    width: 1600,
+    height: 900,
+    aspectRatio: '16:9',
+    audit: [{ level: 'error', type: 'overflow', target: 'x.h1', overflowPx: 40 }],
+    renderedAt: 'r',
+    durationMs: 1,
+  });
+
+  const editedDuringRender = { ...snapshot, mainPost: 'Render sürerken yazıldı' };
+  const merged = mergeRenderedXPost(editedDuringRender, snapshot, rendered);
+  assert.deepEqual(merged.renderAudit, rendered.renderAudit);
+  assert.equal(merged.mainPost, 'Render sürerken yazıldı');
+});

@@ -53,6 +53,7 @@ export function applyXCardResult(xPost: XPost, result: XCardRenderResult): XPost
     mediaAspectRatio: result.aspectRatio,
     mediaStyle: xPost.mediaStyle ?? 'poster',
     posterCopy: result.posterCopy ?? xPost.posterCopy,
+    renderAudit: result.audit,
   };
   return { ...next, renderFingerprint: xCardFingerprint(next) };
 }
@@ -66,6 +67,7 @@ export function mergeRenderedXPost(latest: XPost, snapshot: XPost, rendered: XPo
     mediaPublicUrl: rendered.mediaPublicUrl,
     ...(rendered.rawMediaPath ? { rawMediaPath: rendered.rawMediaPath } : {}),
     renderFingerprint: rendered.renderFingerprint,
+    renderAudit: rendered.renderAudit,
   };
   if (latest.mediaAspectRatio === snapshot.mediaAspectRatio) next.mediaAspectRatio = rendered.mediaAspectRatio;
   if (latest.mediaStyle === snapshot.mediaStyle) next.mediaStyle = rendered.mediaStyle;
