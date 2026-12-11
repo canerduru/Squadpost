@@ -30,3 +30,15 @@ export function suggestFormats(
   }
   return FORMAT_KEYS.some((key) => formats[key]) ? { formats, blocked } : null;
 }
+
+export function applySuggestion(
+  current: FormatSelection,
+  target: FormatSelection,
+  touched: ReadonlySet<FormatKey>,
+): FormatSelection {
+  return {
+    xPost: touched.has('xPost') ? current.xPost : target.xPost,
+    carousel: touched.has('carousel') ? current.carousel : target.carousel,
+    reels: touched.has('reels') ? current.reels : target.reels,
+  };
+}

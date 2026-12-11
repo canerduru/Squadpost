@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { suggestFormats } from './formatRouter';
+import { applySuggestion, suggestFormats } from './formatRouter';
 import type { FormatSelection } from '../types/content';
 
 const ALL_ON: FormatSelection = { xPost: true, carousel: true, reels: true };
@@ -33,4 +33,19 @@ test('suggestFormats never turns on a format the brand has off', () => {
 test('suggestFormats returns null when the brand ceiling leaves nothing', () => {
   const noX: FormatSelection = { xPost: false, carousel: true, reels: true };
   assert.equal(suggestFormats('offer', noX), null);
+});
+
+test('applySuggestion keeps touched boxes and moves untouched ones to the target', () => {
+  const current: FormatSelection = { xPost: false, carousel: true, reels: true };
+  const target: FormatSelection = { xPost: true, carousel: false, reels: false };
+  assert.deepEqual(applySuggestion(current, target, new Set(['reels'])), {
+    xPost: true,
+    carousel: false,
+    reels: true,
+  });
+});
+
+test('applySuggestion with nothing touched returns the target', () => {
+  const target: FormatSelection = { xPost: true, carousel: false, reels: true };
+  assert.deepEqual(applySuggestion(ALL_ON, target, new Set()), target);
 });
