@@ -199,6 +199,8 @@ export interface CarouselSlide {
   emphasis?: string;
   plateId?: string;
   mediaSourceText?: string;
+  /** Founder-written alt text; when empty, alt text is derived from the slide copy. */
+  altText?: string;
 }
 
 export interface CarouselContent {
