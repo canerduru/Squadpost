@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isRetryableGeminiError } from './modelFallback.ts';
+import { installModelFallback, isRetryableGeminiError } from './modelFallback.ts';
 
 const apiError = (status: number, message = 'boom') => Object.assign(new Error(message), { status });
 
@@ -19,4 +19,74 @@ test('isRetryableGeminiError: request, auth and unknown errors are not retryable
   assert.equal(isRetryableGeminiError(new Error('API_KEY_INVALID')), false);
   assert.equal(isRetryableGeminiError('RESOURCE_EXHAUSTED'), false);
   assert.equal(isRetryableGeminiError(undefined), false);
+});
+
+type Params = { model: string; contents?: unknown; config?: unknown };
+
+function fakeAi(behaviour: (model: string) => unknown) {
+  const calls: Params[] = [];
+  const ai = {
+    models: {
+      generateContent: async (params: Params) => {
+        calls.push(params);
+        const result = behaviour(params.model);
+        if (result instanceof Error) throw result;
+        return result;
+      },
+    },
+  };
+  return { ai, calls };
+}
+
+const FALLBACKS = { 'gemini-3.5-flash': 'gemini-3.8-flash', 'gemini-3.5-flash-lite': 'gemini-3.1-flash-lite' };
+
+for (const status of [429, 503]) {
+  test(`installModelFallback retries once on the fallback model after ${status}`, async () => {
+    const logs: string[] = [];
+    const { ai, calls } = fakeAi((model) => (model === 'gemini-3.5-flash' ? apiError(status) : { text: 'ok' }));
+    installModelFallback(ai, FALLBACKS, (m) => logs.push(m));
+    const params = { model: 'gemini-3.5-flash', contents: 'hi', config: { temperature: 0.4 } };
+
+    assert.deepEqual(await ai.models.generateContent(params), { text: 'ok' });
+    assert.deepEqual(calls, [params, { ...params, model: 'gemini-3.8-flash' }]);
+    assert.equal(logs.length, 1);
+    assert.match(logs[0], /gemini-3\.5-flash.*gemini-3\.8-flash/);
+  });
+}
+
+test('installModelFallback does not fall back on a non-retryable error', async () => {
+  const { ai, calls } = fakeAi(() => apiError(400, 'bad request'));
+  installModelFallback(ai, FALLBACKS, () => {});
+  await assert.rejects(ai.models.generateContent({ model: 'gemini-3.5-flash' }), /bad request/);
+  assert.equal(calls.length, 1);
+});
+
+test('installModelFallback leaves models without a fallback alone', async () => {
+  const { ai, calls } = fakeAi(() => apiError(429, 'image quota'));
+  installModelFallback(ai, FALLBACKS, () => {});
+  await assert.rejects(ai.models.generateContent({ model: 'gemini-3.1-flash-image' }), /image quota/);
+  assert.equal(calls.length, 1);
+});
+
+test('installModelFallback surfaces the fallback error when the fallback also fails', async () => {
+  const { ai, calls } = fakeAi((model) => apiError(429, `${model} exhausted`));
+  installModelFallback(ai, FALLBACKS, () => {});
+  await assert.rejects(ai.models.generateContent({ model: 'gemini-3.5-flash-lite' }), /gemini-3\.1-flash-lite exhausted/);
+  assert.equal(calls.length, 2);
+});
+
+test('installModelFallback makes a single call on success and logs nothing', async () => {
+  const logs: string[] = [];
+  const { ai, calls } = fakeAi(() => ({ text: 'ok' }));
+  installModelFallback(ai, FALLBACKS, (m) => logs.push(m));
+  await ai.models.generateContent({ model: 'gemini-3.5-flash' });
+  assert.equal(calls.length, 1);
+  assert.equal(logs.length, 0);
+});
+
+test('installModelFallback skips a fallback that equals the primary model', async () => {
+  const { ai, calls } = fakeAi(() => apiError(429));
+  installModelFallback(ai, { 'gemini-3.5-flash': 'gemini-3.5-flash' }, () => {});
+  await assert.rejects(ai.models.generateContent({ model: 'gemini-3.5-flash' }));
+  assert.equal(calls.length, 1);
 });
