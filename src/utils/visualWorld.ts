@@ -99,16 +99,19 @@ export function buildWorldImagePrompt(params: {
   brandName: string;
   niche: string;
   hasReferences: boolean;
-  role?: 'hero' | 'background';
+  role?: 'hero' | 'background' | 'detail';
 }): string {
   const { world } = params;
   const background = params.role === 'background';
+  const detail = params.role === 'detail';
   return [
     `Create one image for the brand "${params.brandName}" (${params.niche}).`,
     `Style: ${FAMILY_STYLE[world.family]}.`,
     background
       ? `This is a background plate. The brand motif (${world.motif}) appears at most a small, off-center detail or not at all; the scene below is the subject.`
-      : `Recurring motif: ${world.motif}.`,
+      : detail
+        ? `Same world as the brand's other images. The motif (${world.motif}) appears at most as a small background detail or not at all. Use a different framing from a hero shot: an extreme close-up of a material or object, or a wide empty space.`
+        : `Recurring motif: ${world.motif}.`,
     `Materials: ${world.materials}. Lighting: ${world.lighting}. Palette: ${world.palette}.`,
     `Scene: ${params.scene}`,
     `Composition: ${FAMILY_COMPOSITION[world.family]}`,
@@ -199,4 +202,41 @@ export function splitEmphasis(
   const coversAll = phrase === headline.trim().replace(/[.!?…]+$/u, '');
   if (!phrase || at < 0 || coversAll) return { before: headline, em: '', after: '' };
   return { before: headline.slice(0, at), em: phrase, after: headline.slice(at + phrase.length) };
+}
+
+export interface ImageCheck {
+  ok: boolean;
+  problems: string[];
+}
+
+export function buildImageCheckPrompt(world: VisualWorld): string {
+  const rules = [
+    'a flat band, bar, panel, seam or hard horizontal edge, as if two images were stitched together',
+    'distorted anatomy or objects, melted shapes, extra fingers, impossible geometry',
+    'any text, letters, numbers, logos or watermarks',
+    'stock-photo clichés: a handshake, people smiling at the camera, a person staring at a tablet or laptop, a business team posing',
+    world.peopleRule === 'none' ? 'any person, face, hand or body part' : '',
+    world.peopleRule === 'no-faces' ? 'a visible human face' : '',
+    world.allowScreens ? '' : 'a screen, monitor, phone or tablet',
+  ].filter(Boolean);
+  return `You are a strict quality inspector for a brand's social media images. Look at the attached image and decide if it is ready to publish.
+Reject it if it shows any of:
+${rules.map((rule) => `- ${rule}`).join('\n')}
+Return ok=true only when none of these appear. List each problem you see in a few words.`;
+}
+
+export function parseImageCheck(raw: unknown): ImageCheck | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const data = raw as Record<string, unknown>;
+  if (typeof data.ok !== 'boolean') return null;
+  if (data.ok) return { ok: true, problems: [] };
+  const problems = Array.isArray(data.problems)
+    ? data.problems.filter((p): p is string => typeof p === 'string').map((p) => cleanText(p, 120)).filter(Boolean).slice(0, 5)
+    : [];
+  return { ok: false, problems: problems.length > 0 ? problems : ['unspecified problem'] };
+}
+
+export function sceneFraming(slide: Pick<CarouselSlide, 'id' | 'role'>, slides: Array<Pick<CarouselSlide, 'id' | 'role'>>): 'hero' | 'detail' {
+  const cover = slides.find((s) => s.role === 'cover') ?? slides[0];
+  return cover?.id === slide.id ? 'hero' : 'detail';
 }

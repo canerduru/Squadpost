@@ -10,6 +10,9 @@ import {
   slideSourceText,
   splitEmphasis,
   worldUsesImages,
+  buildImageCheckPrompt,
+  parseImageCheck,
+  sceneFraming,
 } from './visualWorld';
 import type { CarouselSlide, VisualWorld } from '../types/content';
 
@@ -236,4 +239,40 @@ test('buildWorldImagePrompt demands one continuous image without bands or hard e
   assert.match(prompt, /single continuous (photograph|image)/i);
   assert.match(prompt, /no (flat )?bands/i);
   assert.match(prompt, /hard horizontal edges/i);
+});
+
+test('buildWorldImagePrompt detail rolü motifi kahraman yapmaz ve farklı kadraj ister', () => {
+  const detail = buildWorldImagePrompt({ world: world(), scene: 'quiet hangar corner', brandName: 'b', niche: 'n', hasReferences: false, role: 'detail' });
+  assert.doesNotMatch(detail, /Recurring motif/);
+  assert.match(detail, /at most as a small background detail or not at all/);
+  assert.match(detail, /extreme close-up|wide empty space/);
+  assert.match(detail, /quiet hangar corner/);
+});
+
+test('buildImageCheckPrompt kurallara göre yüz ve ekran kontrolü ekler', () => {
+  const strict = buildImageCheckPrompt({ ...world(), peopleRule: 'none', allowScreens: false });
+  assert.match(strict, /flat band|seam/);
+  assert.match(strict, /any person/);
+  assert.match(strict, /screen/);
+  assert.match(strict, /handshake/);
+  const loose = buildImageCheckPrompt({ ...world(), peopleRule: 'allowed', allowScreens: true });
+  assert.doesNotMatch(loose, /any person/);
+  assert.doesNotMatch(loose, /screen, monitor/);
+});
+
+test('parseImageCheck geçersiz yanıtta null, sorunları temizler', () => {
+  assert.equal(parseImageCheck(null), null);
+  assert.equal(parseImageCheck({ ok: 'yes' }), null);
+  assert.deepEqual(parseImageCheck({ ok: true, problems: [] }), { ok: true, problems: [] });
+  assert.deepEqual(parseImageCheck({ ok: false, problems: [' seam at top ', '', 4] }), { ok: false, problems: ['seam at top'] });
+  assert.deepEqual(parseImageCheck({ ok: false, problems: [] }), { ok: false, problems: ['unspecified problem'] });
+});
+
+test('sceneFraming kapağa kahraman, diğer slaytlara detay verir', () => {
+  const slides = [slide({ id: 'a', role: 'body' }), slide({ id: 'b', role: 'body' }), slide({ id: 'c', role: 'cover' })];
+  assert.equal(sceneFraming(slides[2], slides), 'hero');
+  assert.equal(sceneFraming(slides[1], slides), 'detail');
+  const noCover = [slide({ id: 'x', role: 'body' }), slide({ id: 'y', role: 'body' })];
+  assert.equal(sceneFraming(noCover[0], noCover), 'hero');
+  assert.equal(sceneFraming(noCover[1], noCover), 'detail');
 });

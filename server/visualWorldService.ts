@@ -2,11 +2,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Type, type GoogleGenAI } from '@google/genai';
 import type { BrandProfile, VisualWorld, WorldAsset, WorldAssetKind } from '../src/types/content.ts';
-import { buildWorldImagePrompt, parseVisualWorldDraft, VISUAL_FAMILIES } from '../src/utils/visualWorld.ts';
+import {
+  buildImageCheckPrompt,
+  buildWorldImagePrompt,
+  parseImageCheck,
+  parseVisualWorldDraft,
+  VISUAL_FAMILIES,
+  type ImageCheck,
+} from '../src/utils/visualWorld.ts';
 
 export type GenAiLike = Pick<GoogleGenAI, 'models'>;
 
 export const PLATE_COUNT = 8;
+const DEFAULT_CHECK_MODEL = process.env.GEMINI_LITE_MODEL?.trim() || 'gemini-3.5-flash-lite';
 
 export async function draftVisualWorld(ai: GenAiLike, model: string, brand: BrandProfile): Promise<VisualWorld> {
   const response = await ai.models.generateContent({
@@ -20,7 +28,7 @@ export async function draftVisualWorld(ai: GenAiLike, model: string, brand: Bran
       `Choose ONE visual family that makes this brand's social posts look distinctive to its audience:`,
       `- cinematic-3d: 3D rendered hero object/mascot in a dramatic scene (launches, tech, bold B2C)`,
       `- tactile-craft: handmade paper/clay/fabric objects with real texture and soft light (lifestyle, astrology, calm brands)`,
-      `- editorial-photo: realistic documentary photography of places and situations (real estate, services, B2B)`,
+      `- editorial-photo: realistic documentary photography of places, objects and details, never staged people (real estate, services, B2B)`,
       `- typographic: no imagery, precise typography and data blocks (developer tools, technical products)`,
       `Then define a single recurring motif, materials, lighting and a palette derived from the brand colors. Write all fields in English.`,
     ].join('\n'),
@@ -49,7 +57,8 @@ export async function draftVisualWorld(ai: GenAiLike, model: string, brand: Bran
   }
   const world = parseVisualWorldDraft(raw);
   if (!world) throw new Error('Gemini returned an invalid visual world draft.');
-  return world;
+  // AI people are what audiences spot as stock imagery first; photo worlds start without them.
+  return world.family === 'editorial-photo' ? { ...world, peopleRule: 'none' } : world;
 }
 
 export function referencePathsFor(world: VisualWorld): string[] {
@@ -88,6 +97,57 @@ export async function generateWorldImage(
   };
 }
 
+type GeneratedImage = { data: Buffer; mimeType: string };
+
+export async function checkWorldImage(
+  ai: GenAiLike,
+  model: string,
+  image: GeneratedImage,
+  world: VisualWorld,
+): Promise<ImageCheck | null> {
+  const response = await ai.models.generateContent({
+    model,
+    contents: [
+      {
+        role: 'user',
+        parts: [
+          { inlineData: { data: image.data.toString('base64'), mimeType: image.mimeType } },
+          { text: buildImageCheckPrompt(world) },
+        ],
+      },
+    ],
+    config: {
+      temperature: 0,
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: { ok: { type: Type.BOOLEAN }, problems: { type: Type.ARRAY, items: { type: Type.STRING } } },
+        required: ['ok', 'problems'],
+      },
+    },
+  });
+  return parseImageCheck(JSON.parse((response.text ?? '').trim() || '{}'));
+}
+
+// A failed or unreadable check passes the image: the check must never block generation.
+export async function produceCheckedImage(deps: {
+  generate: () => Promise<GeneratedImage>;
+  check: (image: GeneratedImage) => Promise<ImageCheck | null>;
+}): Promise<{ image: GeneratedImage; qaIssues?: string[] }> {
+  const inspect = (image: GeneratedImage) => deps.check(image).catch(() => null);
+  const first = await deps.generate();
+  const firstCheck = await inspect(first);
+  if (!firstCheck || firstCheck.ok) return { image: first };
+  let second: GeneratedImage;
+  try {
+    second = await deps.generate();
+  } catch {
+    return { image: first, qaIssues: firstCheck.problems };
+  }
+  const secondCheck = await inspect(second);
+  return !secondCheck || secondCheck.ok ? { image: second } : { image: second, qaIssues: secondCheck.problems };
+}
+
 export function worldAssetDir(brandId: string): string {
   return path.join('renders', `brand-${brandId.replace(/[^a-z0-9-]+/gi, '-').toLowerCase().slice(0, 40)}`);
 }
@@ -98,6 +158,7 @@ export function saveWorldAsset(params: {
   kind: WorldAssetKind;
   image: { data: Buffer; mimeType: string };
   description: string;
+  qaIssues?: string[];
 }): WorldAsset {
   const ext = params.image.mimeType.includes('png') ? '.png' : params.image.mimeType.includes('webp') ? '.webp' : '.jpg';
   const id = `${params.kind}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -111,6 +172,7 @@ export function saveWorldAsset(params: {
     mediaPath,
     mediaPublicUrl: `/${mediaPath.split(path.sep).join('/')}`,
     description: params.description,
+    ...(params.qaIssues?.length ? { qaIssues: params.qaIssues } : {}),
   };
 }
 
@@ -122,24 +184,25 @@ async function renderAssets(
   rootDir: string,
   kind: WorldAssetKind,
   scenes: string[],
+  options: { checkModel?: string; framing?: 'hero' | 'detail' } = {},
 ): Promise<WorldAsset[]> {
   const references = kind === 'sample' ? [] : referencePathsFor(world);
+  const role = kind === 'plate' ? 'background' : (options.framing ?? 'hero');
   const results = await Promise.allSettled(
     scenes.map(async (scene) => {
-      const image = await generateWorldImage(ai, imageModel, {
-        prompt: buildWorldImagePrompt({
-          world,
-          scene,
-          brandName: brand.name,
-          niche: brand.niche,
-          hasReferences: references.length > 0,
-          role: kind === 'plate' ? 'background' : 'hero',
-        }),
-        referencePaths: references,
-        rootDir,
-        aspectRatio: '3:4',
+      const prompt = buildWorldImagePrompt({
+        world,
+        scene,
+        brandName: brand.name,
+        niche: brand.niche,
+        hasReferences: references.length > 0,
+        role,
       });
-      return saveWorldAsset({ rootDir, brandId: brand.id, kind, image, description: scene });
+      const { image, qaIssues } = await produceCheckedImage({
+        generate: () => generateWorldImage(ai, imageModel, { prompt, referencePaths: references, rootDir, aspectRatio: '3:4' }),
+        check: (candidate) => checkWorldImage(ai, options.checkModel ?? DEFAULT_CHECK_MODEL, candidate, world),
+      });
+      return saveWorldAsset({ rootDir, brandId: brand.id, kind, image, description: scene, qaIssues });
     }),
   );
   const assets: WorldAsset[] = [];
@@ -222,7 +285,8 @@ export async function generateSceneAsset(
   world: VisualWorld,
   scene: string,
   rootDir: string,
+  framing: 'hero' | 'detail' = 'hero',
 ): Promise<WorldAsset> {
-  const [asset] = await renderAssets(ai, imageModel, brand, world, rootDir, 'scene', [scene]);
+  const [asset] = await renderAssets(ai, imageModel, brand, world, rootDir, 'scene', [scene], { framing });
   return asset;
 }

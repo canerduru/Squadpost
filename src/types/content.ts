@@ -74,6 +74,7 @@ export interface WorldAsset {
   mediaPublicUrl: string;
   description: string;
   lastUsedAt?: string;
+  qaIssues?: string[];
 }
 
 export interface VisualWorld {

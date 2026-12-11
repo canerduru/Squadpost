@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   draftVisualWorld,
+  produceCheckedImage,
   generateSceneAsset,
   generateWorldImage,
   generateWorldPlates,
@@ -171,7 +172,102 @@ test('generateWorldPlates tops up only the requested count and avoids existing p
     const textPrompt = String(calls[0].contents);
     assert.match(textPrompt, /Write 2 distinct/);
     assert.match(textPrompt, /empty launch pad at night/);
-    assert.equal(calls.length, 3);
+    assert.equal(calls.filter((c) => (c as { config?: { responseModalities?: string[] } }).config?.responseModalities?.includes('IMAGE')).length, 2);
+  } finally {
+    fs.rmSync(rootDir, { recursive: true, force: true });
+  }
+});
+
+test('draftVisualWorld fotoğraf ailesinde insanı varsayılan olarak yasaklar', async () => {
+  const world = await draftVisualWorld(
+    fakeAi({ family: 'editorial-photo', motif: 'sunlit villa terrace', materials: 'stone', lighting: 'soft', palette: 'navy', peopleRule: 'allowed', allowScreens: false }),
+    'text-model',
+    SEED_BRANDS[0],
+  );
+  assert.equal(world.peopleRule, 'none');
+});
+
+const img = (tag: string) => ({ data: Buffer.from(tag), mimeType: 'image/png' });
+
+test('produceCheckedImage: temiz görsel bir kez üretilir', async () => {
+  let made = 0;
+  const result = await produceCheckedImage({
+    generate: async () => img(`g${++made}`),
+    check: async () => ({ ok: true, problems: [] }),
+  });
+  assert.equal(made, 1);
+  assert.equal(result.image.data.toString(), 'g1');
+  assert.equal(result.qaIssues, undefined);
+});
+
+test('produceCheckedImage: sorunlu görsel bir kez yeniden üretilir', async () => {
+  let made = 0;
+  const verdicts = [{ ok: false, problems: ['seam'] }, { ok: true, problems: [] }];
+  const result = await produceCheckedImage({
+    generate: async () => img(`g${++made}`),
+    check: async () => verdicts.shift()!,
+  });
+  assert.equal(made, 2);
+  assert.equal(result.image.data.toString(), 'g2');
+  assert.equal(result.qaIssues, undefined);
+});
+
+test('produceCheckedImage: ikinci de sorunluysa görsel kalır ve işaretlenir', async () => {
+  let made = 0;
+  const result = await produceCheckedImage({
+    generate: async () => img(`g${++made}`),
+    check: async () => ({ ok: false, problems: [`face ${made}`] }),
+  });
+  assert.equal(made, 2);
+  assert.equal(result.image.data.toString(), 'g2');
+  assert.deepEqual(result.qaIssues, ['face 2']);
+});
+
+test('produceCheckedImage: kontrol hatası ya da okunamayan yanıt görseli geçirir', async () => {
+  const failing = await produceCheckedImage({
+    generate: async () => img('g'),
+    check: async () => {
+      throw new Error('boom');
+    },
+  });
+  assert.equal(failing.qaIssues, undefined);
+  const unreadable = await produceCheckedImage({ generate: async () => img('g'), check: async () => null });
+  assert.equal(unreadable.qaIssues, undefined);
+});
+
+test('produceCheckedImage: yeniden üretim hata verirse ilk görsel işaretli kalır', async () => {
+  let made = 0;
+  const result = await produceCheckedImage({
+    generate: async () => {
+      made += 1;
+      if (made === 2) throw new Error('quota');
+      return img('g1');
+    },
+    check: async () => ({ ok: false, problems: ['seam'] }),
+  });
+  assert.equal(result.image.data.toString(), 'g1');
+  assert.deepEqual(result.qaIssues, ['seam']);
+});
+
+test('plaka üretimi her görseli kontrol eder ve sorunluları işaretler', async () => {
+  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vw-'));
+  try {
+    const world = approvedWorld(rootDir);
+    const ai = {
+      models: {
+        generateContent: async (req: { config?: { responseModalities?: string[] }; contents?: unknown }) => {
+          if (req.config?.responseModalities?.includes('IMAGE')) {
+            return { candidates: [{ content: { parts: [{ inlineData: { data: PNG_1PX, mimeType: 'image/png' } }] } }] };
+          }
+          if (JSON.stringify(req.contents).includes('quality inspector')) {
+            return { text: JSON.stringify({ ok: false, problems: ['visible seam'] }) };
+          }
+          return { text: JSON.stringify({ plates: ['one plate'] }) };
+        },
+      },
+    } as unknown as GenAiLike;
+    const plates = await generateWorldPlates(ai, 'text', 'img', SEED_BRANDS[0], world, rootDir, { count: 1 });
+    assert.deepEqual(plates[0].qaIssues, ['visible seam']);
   } finally {
     fs.rmSync(rootDir, { recursive: true, force: true });
   }

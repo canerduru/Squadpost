@@ -38,7 +38,7 @@ import {
   resolveCarouselShowLogo,
   resolveSlideRole,
 } from '../utils/studioHelpers';
-import { isSlideImageStale, slideSourceText, worldUsesImages } from '../utils/visualWorld';
+import { isSlideImageStale, sceneFraming, slideSourceText, worldUsesImages } from '../utils/visualWorld';
 import { buildCarouselSlideHtml } from '../utils/worldSlides';
 
 interface CarouselRendererProps {
@@ -89,7 +89,7 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
     try {
       if (usesWorld) {
         const scene = currentSlide.visualPrompt?.trim() || slideSourceText(currentSlide);
-        const { asset } = await generateWorldScene(brand.id, scene);
+        const { asset } = await generateWorldScene(brand.id, scene, sceneFraming(currentSlide, carousel.slides));
         applySceneAssets(new Map([[currentSlide.id, asset]]));
         return;
       }
@@ -149,7 +149,9 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
 
   const pendingScenes = carousel.slides.flatMap((s) => {
     const scene = s.visualPrompt?.trim();
-    return scene && !s.mediaSourceText && (!s.mediaPath || s.plateId) ? [{ id: s.id, scene }] : [];
+    return scene && !s.mediaSourceText && (!s.mediaPath || s.plateId)
+      ? [{ id: s.id, scene, framing: sceneFraming(s, carousel.slides) }]
+      : [];
   });
 
   const handleGenerateAllVisuals = async () => {
@@ -158,7 +160,10 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
     setRenderError(null);
     setBatchStatus(fmt(t.carousel.genAllWorking, { count: pendingScenes.length }));
     const results = await Promise.allSettled(
-      pendingScenes.map(async ({ id, scene }) => ({ id, asset: (await generateWorldScene(brand.id, scene)).asset })),
+      pendingScenes.map(async ({ id, scene, framing }) => ({
+        id,
+        asset: (await generateWorldScene(brand.id, scene, framing)).asset,
+      })),
     );
     const byId = new Map(
       results.flatMap((r) => (r.status === 'fulfilled' ? [[r.value.id, r.value.asset] as const] : [])),

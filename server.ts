@@ -1180,12 +1180,13 @@ async function startServer() {
     if (!brand) return;
     const world = brand.visualWorld;
     const scene = typeof req.body?.scene === 'string' ? req.body.scene.trim().slice(0, 400) : '';
+    const framing = req.body?.framing === 'detail' ? 'detail' : 'hero';
     if (!world || !worldUsesImages(world) || !scene) {
       res.status(400).json({ error: 'An approved image world and a scene are required.' });
       return;
     }
     try {
-      const asset = await generateSceneAsset(getAiClient(), GEMINI_IMAGE_MODEL, brand, world, scene, process.cwd());
+      const asset = await generateSceneAsset(getAiClient(), GEMINI_IMAGE_MODEL, brand, world, scene, process.cwd(), framing);
       const latestWorld = db.getBrand(brand.id)?.visualWorld ?? world;
       saveLatestWorld(brand, { ...latestWorld, library: [...latestWorld.library, asset] });
       res.json({ asset });

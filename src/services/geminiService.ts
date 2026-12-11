@@ -237,5 +237,5 @@ export const completeWorldPlates = (brandId: string) =>
 export const approveVisualWorld = (brandId: string) =>
   postWorld<{ brand: BrandProfile }>('/api/visual-world/approve', { brandId });
 
-export const generateWorldScene = (brandId: string, scene: string) =>
-  postWorld<{ asset: WorldAsset }>('/api/visual-world/scene', { brandId, scene });
+export const generateWorldScene = (brandId: string, scene: string, framing: 'hero' | 'detail' = 'hero') =>
+  postWorld<{ asset: WorldAsset }>('/api/visual-world/scene', { brandId, scene, framing });
