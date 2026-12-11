@@ -228,6 +228,15 @@ export interface FormatSelection {
   reels: boolean;
 }
 
+export interface PackQuality {
+  hook: number;
+  specificity: number;
+  value: number;
+  shareability: number;
+  notes: string[];
+  revised: boolean;
+}
+
 export interface ContentPack {
   id: string;
   brandId: string;
@@ -241,6 +250,7 @@ export interface ContentPack {
   scheduledFor?: string;
   formats: FormatSelection;
   angle?: PostAngle;
+  quality?: PackQuality;
   xPost?: XPost;
   carousel?: CarouselContent;
   reels?: ReelsBlueprint;
