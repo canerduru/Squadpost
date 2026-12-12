@@ -44,6 +44,7 @@ import {
 } from './server/promptRules.ts';
 import { buildCriticPrompt, buildRevisionNotes, parseCriticResponse, runQualityGate, type CriticScores } from './server/packCritic.ts';
 import { POST_ANGLES } from './src/utils/postAngles.ts';
+import { evaluateScheduleGate } from './src/utils/publishRisk.ts';
 import { markAssetsUsed } from './src/utils/reelsWorld.ts';
 import {
   buildPackReviewText,
@@ -641,6 +642,7 @@ async function startServer() {
         brand?: BrandProfile;
         scheduledFor?: string;
         dryRun?: boolean;
+        acceptRisks?: boolean;
       };
       const pack = body.pack ?? (body.packId ? db.getPack(body.packId) : null);
       if (!pack) {
@@ -650,6 +652,19 @@ async function startServer() {
       const brand = body.brand ?? db.getBrand(pack.brandId);
       if (!brand) {
         res.status(400).json({ error: 'Brand profile not found for publishing.' });
+        return;
+      }
+
+      const scheduledForIso =
+        body.scheduledFor ?? new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+      const gate = evaluateScheduleGate(
+        pack,
+        db.listPacks({ brandId: pack.brandId }),
+        scheduledForIso,
+        body.acceptRisks === true,
+      );
+      if (gate.blocked) {
+        res.status(409).json({ error: 'Publish risks need confirmation.', risks: gate.risks });
         return;
       }
 

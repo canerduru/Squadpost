@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SEED_BRANDS, SEED_PACKS } from '../data/seedData';
 import { buildWorkerRenderPayload } from './renderAdapter';
-import { buildZernioPostPayload, publishAdapter } from './publishAdapter';
+import { buildZernioPostPayload, publishAdapter, PublishRiskError } from './publishAdapter';
 
 test('buildWorkerRenderPayload builds Playwright carousel and Remotion + fal.ai Reels jobs', () => {
   const brand = SEED_BRANDS[0];
@@ -48,4 +48,26 @@ test('publishAdapter.buildCompleteWorkerBundle includes both render and publish 
   const bundle = publishAdapter.buildCompleteWorkerBundle(SEED_PACKS[1], SEED_BRANDS[1]);
   assert.equal(bundle.render.brand.outputLanguage, 'TR');
   assert.equal(bundle.publish.metadata.brandId, SEED_BRANDS[1].id);
+});
+
+test('scheduleViaServer forwards acceptRisks and turns a 409 risk response into PublishRiskError', async () => {
+  const original = globalThis.fetch;
+  const bodies: Array<{ acceptRisks?: boolean }> = [];
+  const risks = [{ rule: 'promptLeak', severity: 'red', platform: 'x', match: 'as an ai' }];
+  globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+    bodies.push(JSON.parse(String(init?.body)));
+    return new Response(JSON.stringify({ error: 'Publish risks need confirmation.', risks }), {
+      status: 409,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }) as typeof fetch;
+  try {
+    await assert.rejects(
+      publishAdapter.scheduleViaServer(SEED_PACKS[0], SEED_BRANDS[0], undefined, { acceptRisks: true }),
+      (err: unknown) => err instanceof PublishRiskError && err.risks.length === 1,
+    );
+    assert.equal(bodies[0].acceptRisks, true);
+  } finally {
+    globalThis.fetch = original;
+  }
 });

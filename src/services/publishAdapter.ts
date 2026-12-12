@@ -1,5 +1,6 @@
 import type { BrandProfile, ContentPack } from '../types/content';
 import { buildWorkerRenderPayload } from './renderAdapter';
+import type { PublishRisk } from '../utils/publishRisk';
 import type { WorkerRenderPayload } from './renderAdapter';
 
 /**
@@ -78,7 +79,7 @@ export interface PublishAdapter {
     pack: ContentPack,
     brand: BrandProfile,
     scheduledFor?: string,
-    options?: { dryRun?: boolean },
+    options?: { dryRun?: boolean; acceptRisks?: boolean },
   ): Promise<PublishScheduleResult>;
   getPublishLogs(packId: string): Promise<PublishLogEntry[]>;
 }
@@ -136,6 +137,15 @@ export function buildZernioPostPayload(
   };
 }
 
+export class PublishRiskError extends Error {
+  risks: PublishRisk[];
+  constructor(message: string, risks: PublishRisk[]) {
+    super(message);
+    this.name = 'PublishRiskError';
+    this.risks = risks;
+  }
+}
+
 async function requestPublishJson<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, {
     ...init,
@@ -147,12 +157,15 @@ async function requestPublishJson<T>(url: string, init?: RequestInit): Promise<T
 
   if (!response.ok) {
     let message = `Publish API error (${response.status})`;
+    let risks: PublishRisk[] | undefined;
     try {
-      const data = (await response.json()) as { error?: string };
+      const data = (await response.json()) as { error?: string; risks?: PublishRisk[] };
       if (data?.error) message = data.error;
+      if (Array.isArray(data?.risks)) risks = data.risks;
     } catch {
       // ignore non-JSON body
     }
+    if (response.status === 409 && risks) throw new PublishRiskError(message, risks);
     throw new Error(message);
   }
 
@@ -175,7 +188,7 @@ export const publishAdapter: PublishAdapter = {
     pack: ContentPack,
     brand: BrandProfile,
     scheduledFor?: string,
-    options?: { dryRun?: boolean },
+    options?: { dryRun?: boolean; acceptRisks?: boolean },
   ): Promise<PublishScheduleResult> {
     return requestPublishJson<PublishScheduleResult>('/api/publish/schedule', {
       method: 'POST',
@@ -184,6 +197,7 @@ export const publishAdapter: PublishAdapter = {
         brand,
         scheduledFor,
         dryRun: options?.dryRun ?? false,
+        acceptRisks: options?.acceptRisks ?? false,
       }),
     });
   },
