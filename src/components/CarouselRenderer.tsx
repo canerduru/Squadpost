@@ -10,15 +10,17 @@ import {
   ExternalLink,
   FolderOpen,
   Image as ImageIcon,
+  Layers,
   Loader2,
   Plus,
   Sparkles,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
-import { generateBrandImage, generateWorldScene } from '../services/geminiService';
+import { generateBrandImage, generateHookVariations, generateWorldScene } from '../services/geminiService';
 import { renderAdapter, type CarouselRenderResult } from '../services/renderAdapter';
 import { carouselFingerprint } from '../utils/packOverview';
 import type {
@@ -27,11 +29,13 @@ import type {
   CarouselSlide,
   CarouselSlideRole,
   ContentPack,
+  HookVariation,
   VisualArchetype,
   WorldAsset,
 } from '../types/content';
 import { slugifyFilename } from '../utils/contentGuardrails';
 import { slideAltText } from '../utils/altText';
+import { coverSlideIndex, withCoverHeadline } from '../utils/coverHooks';
 import { itemsToProofLines, proofLinesToItems } from '../utils/slideVisuals';
 import {
   hasBrandLogo,
@@ -62,6 +66,9 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
   const [renderError, setRenderError] = useState<string | null>(null);
   const [batchStatus, setBatchStatus] = useState<string | null>(null);
   const [isBatchGenerating, setIsBatchGenerating] = useState(false);
+  const [coverHooks, setCoverHooks] = useState<HookVariation[] | null>(null);
+  const [isGeneratingCoverHooks, setIsGeneratingCoverHooks] = useState(false);
+  const [coverHooksError, setCoverHooksError] = useState<string | null>(null);
   const { visualKit } = brand;
   const usesWorld = worldUsesImages(brand.visualWorld);
   const worldApproved = brand.visualWorld?.status === 'approved';
@@ -285,6 +292,33 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
     URL.revokeObjectURL(url);
   };
 
+  const handleGenerateCoverHooks = async () => {
+    if (!pack) return;
+    setIsGeneratingCoverHooks(true);
+    setCoverHooksError(null);
+    try {
+      const items = await generateHookVariations({ brand, platform: 'carousel', pack: { ...pack, carousel } });
+      setCoverHooks(items);
+    } catch {
+      setCoverHooksError(t.carousel.coverHooksError);
+    } finally {
+      setIsGeneratingCoverHooks(false);
+    }
+  };
+
+  const handleUseCoverHook = (headline: string) => {
+    onChange(withCoverHeadline(carouselRef.current, headline));
+    setActiveIndex(coverSlideIndex(carouselRef.current));
+    setCoverHooks(null);
+  };
+
+  const hookAngleLabel = (angle: HookVariation['angle']) =>
+    angle === 'contrarian'
+      ? t.queue.hookAngleContrarian
+      : angle === 'metric'
+        ? t.queue.hookAngleMetric
+        : t.queue.hookAngleStory;
+
   const totalSlides = carousel.slides.length;
   const activeRole: CarouselSlideRole = currentSlide
     ? resolveSlideRole(currentSlide, activeIndex, totalSlides)
@@ -357,6 +391,22 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
               <span>
                 {isRendering ? t.carousel.renderJpegsWorking : t.carousel.renderJpegsButton}
               </span>
+            </button>
+          )}
+
+          {pack && (
+            <button
+              type="button"
+              onClick={handleGenerateCoverHooks}
+              disabled={isGeneratingCoverHooks || carousel.slides.length === 0}
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1.5 text-xs font-medium text-[#111111] transition-colors hover:border-[#111111] disabled:opacity-50 whitespace-nowrap"
+            >
+              {isGeneratingCoverHooks ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Layers className="h-3.5 w-3.5 text-[#666666]" />
+              )}
+              <span>{isGeneratingCoverHooks ? t.carousel.coverHooksWorking : t.carousel.coverHooksButton}</span>
             </button>
           )}
 
@@ -436,6 +486,62 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
                 <ExternalLink className="h-2.5 w-2.5 text-[#666666]" />
               </a>
             ))}
+          </div>
+        </div>
+      )}
+
+      {coverHooksError && (
+        <p role="alert" className="text-xs text-[#DC2626]">
+          {coverHooksError}
+        </p>
+      )}
+
+      {coverHooks && carousel.slides.length > 0 && (
+        <div data-testid="cover-hooks-panel" className="rounded-xl border border-[#EAEAEA] bg-[#FAFAFA] p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-[#111111]">{t.carousel.coverHooksHeading}</span>
+            <button
+              type="button"
+              onClick={() => setCoverHooks(null)}
+              aria-label={t.queue.hooksCloseAria}
+              className="rounded p-1 text-[#999999] hover:text-[#111111]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {coverHooks.map((hook, idx) => {
+              const coverIdx = coverSlideIndex(carousel);
+              const coverSlide = withCoverHeadline(carousel, hook.text).slides[coverIdx];
+              return (
+                <div key={`${hook.angle}-${idx}`} className="flex flex-col gap-2 rounded-lg border border-[#EAEAEA] bg-white p-3">
+                  <SlideHtmlPreview
+                    title={`${t.carousel.coverHooksHeading} ${idx + 1}`}
+                    html={buildCarouselSlideHtml({
+                      slide: coverSlide,
+                      index: coverIdx,
+                      totalSlides,
+                      brand,
+                      stepPrefix: t.carousel.stepPrefix,
+                      logoDataUri: showLogo ? toAbsoluteUrl(visualKit.logoPublicUrl) : undefined,
+                      slideImageDataUri: toAbsoluteUrl(coverSlide.mediaPublicUrl),
+                    })}
+                  />
+                  <span className="inline-block w-fit rounded bg-[#F4F4F5] px-2 py-0.5 font-mono text-[10.5px] font-medium text-[#111111]">
+                    {hookAngleLabel(hook.angle)}
+                  </span>
+                  {hook.rationale && <p className="text-[11px] leading-snug text-[#666666]">{hook.rationale}</p>}
+                  <button
+                    type="button"
+                    onClick={() => handleUseCoverHook(hook.text)}
+                    className="mt-auto inline-flex items-center justify-center gap-1.5 rounded-md bg-[#111111] px-2.5 py-1.5 text-xs font-medium text-white hover:bg-[#333333]"
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                    <span>{t.carousel.coverHookUse}</span>
+                  </button>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
