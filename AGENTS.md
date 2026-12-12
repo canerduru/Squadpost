@@ -105,8 +105,8 @@ Stack: **React 19 + TypeScript + Vite 8 + Tailwind CSS v4 + Express 4 (`server.t
 - **C — Model fallback** (Done): `server/modelFallback.ts`.
 - **D — Alt text + cover A/B** (Done): `src/utils/altText.ts` + `alt-text.md` render output; `src/utils/coverHooks.ts` + in-browser cover variant previews.
 - **E — Pre-publish risk gate** (Done): `src/utils/publishRisk.ts` + 409 gate on `/api/publish/schedule` + `PublishRiskList`.
-- **F — Zernio auto-post + performance loop** (Next): last; check whether Zernio's analytics API is paid before starting.
+- **F — Zernio auto-post + performance loop** (Skipped by the founder, 2026-12-12): Zernio will not be connected. Publishing is manual: without `ZERNIO_API_KEY`, `/api/publish/schedule` only marks the pack scheduled in SQLite (`local-schedule-only`) and the founder posts using the copy buttons, rendered JPEGs/MP4 and `alt-text.md`. Do not start Phase F unasked.
 
 The founder does not use the Telegram bridge: it stays inactive (no `TELEGRAM_*` env); do not propose setting it up or build Telegram-specific features.
 
-Pending founder decisions (do not start unasked): regenerating EmlakSunum / Vitrin Homes sample images and plates (~$2.2), fal.ai Reels voiceover (needs `FAL_KEY` and a voice choice).
+Pending founder decisions (do not start unasked): regenerating EmlakSunum / Vitrin Homes sample images and plates (~$2.2), fal.ai Reels voiceover (needs `FAL_KEY` and a voice choice; the founder will do this later).
