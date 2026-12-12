@@ -269,6 +269,8 @@ function buildWorldSlideHtml(params: SlideHtmlParams, family: VisualFamily): str
     .cta-logo.chip img { height: 96px; }
     .brand-name { font-family: ${SANS}; font-weight: 800; font-size: 32px; letter-spacing: -0.01em; }
     .counter { font-family: ${MONO}; font-weight: 700; font-size: 26px; letter-spacing: 0.04em; color: ${accentInk}; }
+    .counter-chip { background: rgba(20,22,28,0.78); border-radius: 999px; padding: 10px 22px; }
+    .counter-chip .counter { color: #F8FAFC; }
   </style>
 </head>
 <body>
@@ -277,7 +279,7 @@ function buildWorldSlideHtml(params: SlideHtmlParams, family: VisualFamily): str
     <div class="scrim"></div>
     <header class="top">${ctaLogo}${eyebrow}<h1 class="headline${parts.em ? ' two-tone' : ''}">${headlineHtml}</h1>${hasComponent ? '' : body}</header>
     <main class="content">${content}</main>
-    <footer class="foot">${logo}<span class="counter">${counter}</span></footer>
+    <footer class="foot">${logo}${chip ? `<span class="counter-chip"><span class="counter">${counter}</span></span>` : `<span class="counter">${counter}</span>`}</footer>
   </div>
 </body>
 </html>`;

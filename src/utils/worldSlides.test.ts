@@ -141,3 +141,11 @@ test('a light logo gets a dark chip so it stays visible', () => {
   assert.match(html('dark'), /class="logo chip"/);
   assert.match(html(), /class="logo chip"/);
 });
+
+test('photo and craft worlds put the slide counter on its own dark chip', () => {
+  for (const family of ['editorial-photo', 'tactile-craft'] as const) {
+    const html = render(family, {}, 'data:image/png;base64,AAA');
+    assert.match(html, /<span class="counter-chip"><span class="counter">01 \/ 04<\/span><\/span>/, family);
+  }
+  assert.doesNotMatch(render('cinematic-3d', {}, 'data:image/png;base64,AAA'), /<span class="counter-chip">/);
+});
