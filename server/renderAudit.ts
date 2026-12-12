@@ -157,8 +157,11 @@ export async function auditRenderedPage(
     for (let i = 0; i < count; i += 1) {
       const el = document.querySelector(`[data-audit-idx="${i}"]`) as HTMLElement | null;
       if (el) {
-        el.setAttribute('data-audit-prev-visibility', el.style.visibility);
-        el.style.visibility = 'hidden';
+        // Hide only the glyphs: the element's own background (badge, chip) must stay in the screenshot.
+        el.setAttribute('data-audit-prev-style', el.getAttribute('style') ?? '');
+        el.style.setProperty('color', 'transparent', 'important');
+        el.style.setProperty('-webkit-text-fill-color', 'transparent', 'important');
+        el.style.setProperty('text-shadow', 'none', 'important');
       }
     }
   }, scan.measurements.length);
@@ -202,8 +205,10 @@ export async function auditRenderedPage(
     for (let i = 0; i < count; i += 1) {
       const el = document.querySelector(`[data-audit-idx="${i}"]`) as HTMLElement | null;
       if (el) {
-        el.style.visibility = el.getAttribute('data-audit-prev-visibility') ?? '';
-        el.removeAttribute('data-audit-prev-visibility');
+        const prev = el.getAttribute('data-audit-prev-style') ?? '';
+        if (prev) el.setAttribute('style', prev);
+        else el.removeAttribute('style');
+        el.removeAttribute('data-audit-prev-style');
         el.removeAttribute('data-audit-idx');
       }
     }

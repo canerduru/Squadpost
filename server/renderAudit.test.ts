@@ -167,3 +167,19 @@ test('auditRenderedPage: text overflowing the canvas produces an overflow findin
     await page.close();
   }
 });
+
+test('auditRenderedPage: a badge measures its own background, not the page behind it', async () => {
+  const browser = await getBrowser();
+  const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
+  try {
+    await page.setContent(`
+      <html><body style="margin:0;width:400px;height:300px;background:#111111;">
+        <span style="position:absolute;left:40px;top:120px;background:#FEF3C7;color:#92400E;font-size:22px;padding:8px 18px;border-radius:999px;">EXAMPLE</span>
+      </body></html>
+    `);
+    const result = await auditRenderedPage(page);
+    assert.deepEqual(result.findings, []);
+  } finally {
+    await page.close();
+  }
+});
