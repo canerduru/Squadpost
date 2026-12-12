@@ -113,7 +113,7 @@ export async function sharpenPlatformCopy(
 
 export interface GenerateHooksParams {
   brand: BrandProfile;
-  platform: 'x' | 'reels';
+  platform: 'x' | 'reels' | 'carousel';
   pack: ContentPack;
 }
 

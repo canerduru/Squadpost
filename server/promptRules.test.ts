@@ -5,6 +5,7 @@ import {
   buildXShortenPrompt,
   buildAngleDirective,
   buildBrandSystemInstruction,
+  buildHookPlatformRules,
   buildIdeasPrompt,
   buildPromoRestriction,
   parseIdeasResponse,
@@ -231,4 +232,18 @@ test('shouldAvoidPromo son 4 paketten birinde ürün açısı varsa true döner'
     false,
   );
   assert.equal(shouldAvoidPromo([{}, { angle: 'product-moment' }]), true);
+});
+
+test('buildHookPlatformRules asks for short cover headlines on carousel', () => {
+  const rules = buildHookPlatformRules('carousel');
+  assert.match(rules, /cover/i);
+  assert.match(rules, /40 characters/);
+  assert.match(rules, /3–6 words/);
+});
+
+test('buildHookPlatformRules keeps the X link-free 270 character rule', () => {
+  const rules = buildHookPlatformRules('x');
+  assert.match(rules, /under 270 characters/);
+  assert.match(rules, /ZERO external URLs/);
+  assert.match(buildHookPlatformRules('reels'), /Scene 1/);
 });

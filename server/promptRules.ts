@@ -184,3 +184,19 @@ export function parseIdeasResponse(raw: unknown): PostIdea[] {
   }
   return ideas;
 }
+
+export function buildHookPlatformRules(platform: 'x' | 'reels' | 'carousel'): string {
+  if (platform === 'x') {
+    return `Generate 3 distinct drop-in main X post variations for this content pack:
+- Each \`text\` MUST be a complete, ready-to-publish main X post strictly under 270 characters, with ZERO external URLs (no http://, https://, www., .com, .io, .ai) and ZERO hashtags.
+- Omit \`voiceover\` (or leave empty string).`;
+  }
+  if (platform === 'reels') {
+    return `Generate 3 distinct Scene 1 opening hook variations for this 20–30s Instagram Reel:
+- \`text\`: sharp 4–10 word on-screen kinetic text for Scene 1.
+- \`voiceover\`: punchy 10–22 word spoken opening line for Scene 1 (~3–5 seconds at 140 WPM).`;
+  }
+  return `Generate 3 distinct cover headline variations for slide 1 (the cover) of this Instagram carousel:
+- \`text\`: punchy, outcome-focused cover headline of 3–6 words and at most 40 characters, with ZERO URLs, hashtags or emojis and no trailing period.
+- Omit \`voiceover\` (or leave empty string).`;
+}

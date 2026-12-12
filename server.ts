@@ -32,6 +32,7 @@ import {
 import {
   buildAngleDirective,
   buildBrandSystemInstruction,
+  buildHookPlatformRules,
   buildIdeasPrompt,
   buildPromoRestriction,
   parseIdeasResponse,
@@ -1613,24 +1614,21 @@ ${buildPromoRestriction(pack.angle)}`;
     try {
       const { brand, platform, pack } = req.body as {
         brand?: BrandProfile;
-        platform?: 'x' | 'reels';
+        platform?: 'x' | 'reels' | 'carousel';
         pack?: ContentPack;
       };
 
-      if (!brand || (platform !== 'x' && platform !== 'reels') || !pack) {
-        res.status(400).json({ error: 'Missing brand, supported platform (x | reels), or content pack.' });
+      if (!brand || (platform !== 'x' && platform !== 'reels' && platform !== 'carousel') || !pack) {
+        res.status(400).json({ error: 'Missing brand, supported platform (x | reels | carousel), or content pack.' });
+        return;
+      }
+      if (platform === 'carousel' && !pack.carousel?.slides.length) {
+        res.status(400).json({ error: 'This content pack has no carousel slides.' });
         return;
       }
 
       const ai = getAiClient();
-      const platformRules =
-        platform === 'x'
-          ? `Generate 3 distinct drop-in main X post variations for this content pack:
-- Each \`text\` MUST be a complete, ready-to-publish main X post strictly under 270 characters, with ZERO external URLs (no http://, https://, www., .com, .io, .ai) and ZERO hashtags.
-- Omit \`voiceover\` (or leave empty string).`
-          : `Generate 3 distinct Scene 1 opening hook variations for this 20–30s Instagram Reel:
-- \`text\`: sharp 4–10 word on-screen kinetic text for Scene 1.
-- \`voiceover\`: punchy 10–22 word spoken opening line for Scene 1 (~3–5 seconds at 140 WPM).`;
+      const platformRules = buildHookPlatformRules(platform);
 
       const systemInstruction = `${buildBrandSystemInstruction(brand)}
 
@@ -1661,7 +1659,9 @@ ${buildPromoRestriction(pack.angle)}`;
                   description:
                     platform === 'x'
                       ? 'Complete drop-in main X post under 270 characters with zero URLs.'
-                      : 'Sharp 4–10 word on-screen kinetic text for Reels Scene 1.',
+                      : platform === 'reels'
+                        ? 'Sharp 4–10 word on-screen kinetic text for Reels Scene 1.'
+                        : 'Instagram carousel cover headline, 3–6 words, max 40 characters.',
                 },
                 voiceover: {
                   type: Type.STRING,
@@ -1688,7 +1688,16 @@ ${buildPromoRestriction(pack.angle)}`;
       const contextPayload = {
         title: pack.title,
         sourceInput: pack.sourceInput,
-        currentDraft: platform === 'x' ? pack.xPost : pack.reels?.scenes[0] ?? pack.reels,
+        currentDraft:
+          platform === 'x'
+            ? pack.xPost
+            : platform === 'reels'
+              ? pack.reels?.scenes[0] ?? pack.reels
+              : (() => {
+                  const slides = pack.carousel?.slides ?? [];
+                  const cover = slides.find((s) => s.role === 'cover') ?? slides[0];
+                  return { headline: cover?.headline, body: cover?.body };
+                })(),
       };
 
       const response = await ai.models.generateContent({
