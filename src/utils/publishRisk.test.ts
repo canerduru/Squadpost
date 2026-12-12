@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assessContentRisks } from './publishRisk';
+import { assessCadenceRisks, assessContentRisks, evaluateScheduleGate } from './publishRisk';
 import type { ContentPack } from '../types/content';
 
 const pack = (id: string, extra: Partial<ContentPack> = {}): ContentPack => ({
@@ -76,4 +76,40 @@ test('prompt leak: AI disclaimers, template braces and internal field names are 
     assert.equal(risk.severity, 'red');
   }
   assert.deepEqual(assessContentRisks(pack('q', { xPost: x('İşte sonuç: 3 kat daha hızlı') }), []), []);
+});
+
+const WHEN = '2026-12-20T10:00:00.000Z';
+const scheduledX = (id: string, at: string, brandId = 'b1') =>
+  pack(id, { brandId, status: 'scheduled', scheduledFor: at, xPost: x(`post ${id}`) });
+
+test('cadence: a fourth X post within 24 hours is red', () => {
+  const others = [
+    scheduledX('a', '2026-12-20T08:00:00.000Z'),
+    scheduledX('b', '2026-12-20T12:00:00.000Z'),
+    scheduledX('c', '2026-12-21T06:00:00.000Z'),
+    scheduledX('far', '2026-12-22T12:00:00.000Z'),
+    scheduledX('other-brand', '2026-12-20T09:00:00.000Z', 'b2'),
+  ];
+  assert.deepEqual(assessCadenceRisks(pack('p', { xPost: x('new') }), others, WHEN), [
+    { rule: 'cadence', severity: 'red', platform: 'x', count: 4, limit: 3 },
+  ]);
+  assert.deepEqual(assessCadenceRisks(pack('p', { xPost: x('new') }), others.slice(1), WHEN), []);
+});
+
+test('cadence: carousel and reels count as separate Instagram posts', () => {
+  const ig = pack('p', { carousel: carousel('c'), reels: { hookTitle: '', ttsModel: '', ttsVoiceLabel: '', caption: '', scenes: [], aspectRatio: '9:16', targetDurationSec: 25 } });
+  const one = pack('o', { status: 'scheduled', scheduledFor: '2026-12-20T15:00:00.000Z', carousel: carousel('o') });
+  assert.deepEqual(assessCadenceRisks(ig, [one], WHEN), [
+    { rule: 'cadence', severity: 'red', platform: 'carousel', count: 3, limit: 2 },
+  ]);
+  assert.deepEqual(assessCadenceRisks(pack('q', { carousel: carousel('q') }), [one], WHEN), []);
+});
+
+test('evaluateScheduleGate blocks red risks until accepted, never blocks on yellow alone', () => {
+  const leak = pack('p', { xPost: x('As an AI, I think so') });
+  assert.equal(evaluateScheduleGate(leak, [], WHEN, false).blocked, true);
+  assert.equal(evaluateScheduleGate(leak, [], WHEN, true).blocked, false);
+  assert.equal(evaluateScheduleGate(leak, [], WHEN, true).risks.length, 1);
+  const bait = pack('q', { xPost: x('Comment YES below to get it') });
+  assert.equal(evaluateScheduleGate(bait, [], WHEN, false).blocked, false);
 });

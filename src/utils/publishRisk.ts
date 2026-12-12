@@ -19,6 +19,9 @@ const DUPLICATE_RED = 0.8;
 const DUPLICATE_YELLOW = 0.6;
 const MIN_WORDS_FOR_SIMILARITY = 5;
 const MAX_IG_HASHTAGS = 2;
+const CADENCE_WINDOW_MS = 24 * 60 * 60 * 1000;
+const MAX_X_POSTS_PER_DAY = 3;
+const MAX_IG_POSTS_PER_DAY = 2;
 
 const HASHTAG = /(^|\s)(#[\p{N}_]*\p{L}[\p{L}\p{N}_]*)/gu;
 
@@ -155,4 +158,48 @@ export function assessContentRisks(pack: ContentPack, others: ContentPack[]): Pu
     ...patternRisks(pack, ENGAGEMENT_BAIT, 'engagementBait', 'yellow'),
     ...patternRisks(pack, PROMPT_LEAK, 'promptLeak', 'red'),
   ];
+}
+
+const xPosts = (p: ContentPack) => (p.xPost ? 1 : 0);
+const igPosts = (p: ContentPack) => (p.carousel ? 1 : 0) + (p.reels ? 1 : 0);
+
+export function assessCadenceRisks(pack: ContentPack, others: ContentPack[], scheduledForIso: string): PublishRisk[] {
+  const when = Date.parse(scheduledForIso);
+  if (Number.isNaN(when)) return [];
+  const nearby = sameBrandOthers(pack, others).filter(
+    (other) =>
+      other.status === 'scheduled' &&
+      other.scheduledFor !== undefined &&
+      Math.abs(Date.parse(other.scheduledFor) - when) < CADENCE_WINDOW_MS,
+  );
+  const risks: PublishRisk[] = [];
+  if (xPosts(pack) > 0) {
+    const count = nearby.reduce((sum, other) => sum + xPosts(other), xPosts(pack));
+    if (count > MAX_X_POSTS_PER_DAY) {
+      risks.push({ rule: 'cadence', severity: 'red', platform: 'x', count, limit: MAX_X_POSTS_PER_DAY });
+    }
+  }
+  if (igPosts(pack) > 0) {
+    const count = nearby.reduce((sum, other) => sum + igPosts(other), igPosts(pack));
+    if (count > MAX_IG_POSTS_PER_DAY) {
+      risks.push({
+        rule: 'cadence',
+        severity: 'red',
+        platform: pack.carousel ? 'carousel' : 'reels',
+        count,
+        limit: MAX_IG_POSTS_PER_DAY,
+      });
+    }
+  }
+  return risks;
+}
+
+export function evaluateScheduleGate(
+  pack: ContentPack,
+  others: ContentPack[],
+  scheduledForIso: string,
+  acceptRisks: boolean,
+): { blocked: boolean; risks: PublishRisk[] } {
+  const risks = [...assessContentRisks(pack, others), ...assessCadenceRisks(pack, others, scheduledForIso)];
+  return { risks, blocked: !acceptRisks && risks.some((risk) => risk.severity === 'red') };
 }
