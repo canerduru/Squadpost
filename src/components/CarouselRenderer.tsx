@@ -420,27 +420,29 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
             <span>{t.carousel.downloadHtmlButton}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveIndex((i) => Math.max(0, i - 1))}
-            disabled={activeIndex === 0}
-            aria-label={t.carousel.prevSlideAria}
-            className="flex h-8 w-8 items-center justify-center rounded-md border border-[#EAEAEA] bg-white text-[#111111] transition-colors hover:bg-[#FAFAFA] disabled:opacity-40"
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </button>
-          <span className="font-mono text-xs tabular-nums text-[#666666] min-w-[44px] text-center">
-            {String(activeIndex + 1).padStart(2, '0')}/{String(totalSlides).padStart(2, '0')}
-          </span>
-          <button
-            type="button"
-            onClick={() => setActiveIndex((i) => Math.min(totalSlides - 1, i + 1))}
-            disabled={activeIndex >= totalSlides - 1}
-            aria-label={t.carousel.nextSlideAria}
-            className="flex h-8 w-8 items-center justify-center rounded-md border border-[#EAEAEA] bg-white text-[#111111] transition-colors hover:bg-[#FAFAFA] disabled:opacity-40"
-          >
-            <ChevronRight className="h-4 w-4" />
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveIndex((i) => Math.max(0, i - 1))}
+              disabled={activeIndex === 0}
+              aria-label={t.carousel.prevSlideAria}
+              className="flex h-8 w-8 items-center justify-center rounded-md border border-[#EAEAEA] bg-white text-[#111111] transition-colors hover:bg-[#FAFAFA] disabled:opacity-40"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <span className="font-mono text-xs tabular-nums text-[#666666] min-w-[44px] text-center">
+              {String(activeIndex + 1).padStart(2, '0')}/{String(totalSlides).padStart(2, '0')}
+            </span>
+            <button
+              type="button"
+              onClick={() => setActiveIndex((i) => Math.min(totalSlides - 1, i + 1))}
+              disabled={activeIndex >= totalSlides - 1}
+              aria-label={t.carousel.nextSlideAria}
+              className="flex h-8 w-8 items-center justify-center rounded-md border border-[#EAEAEA] bg-white text-[#111111] transition-colors hover:bg-[#FAFAFA] disabled:opacity-40"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
         </div>
       </div>
 
