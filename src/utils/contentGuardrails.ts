@@ -154,13 +154,13 @@ const EXAMPLE_LABEL_REGEX = /(?<!\p{L})(?:örnek|example)(?!\p{L})/u;
 const FORMAL_PRONOUN_REGEX = /(?<!\p{L})siz(?:ler)?(?:e|i|in|inle|de|den|ce)?(?!\p{L})/giu;
 const FORMAL_VERB_REGEX = /\p{L}+(?:siniz|sınız|sunuz|sünüz)(?!\p{L})/giu;
 
-interface LocatedText {
+export interface LocatedText {
   text: string;
   platform: PlatformTab;
   location: string;
 }
 
-function collectPackTexts(pack: Pick<ContentPack, 'xPost' | 'carousel' | 'reels'>): LocatedText[] {
+export function collectPackTexts(pack: Pick<ContentPack, 'xPost' | 'carousel' | 'reels'>): LocatedText[] {
   const out: LocatedText[] = [];
   const push = (text: string | undefined, platform: PlatformTab, location: string) => {
     if (text && text.trim()) out.push({ text, platform, location });
