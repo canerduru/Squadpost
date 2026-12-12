@@ -32,7 +32,7 @@ import {
   generateHookVariations,
   sharpenPlatformCopy,
 } from '../services/geminiService';
-import { publishAdapter } from '../services/publishAdapter';
+import { publishAdapter, PublishRiskError } from '../services/publishAdapter';
 import { renderAdapter } from '../services/renderAdapter';
 import type {
   BrandProfile,
@@ -61,6 +61,8 @@ import { postAngleLabel } from '../utils/postAngles';
 import { CarouselRenderer } from './CarouselRenderer';
 import { PackOverview } from './PackOverview';
 import { PublishReview } from './PublishReview';
+import { PublishRiskList } from './PublishRiskList';
+import { assessContentRisks, type PublishRisk } from '../utils/publishRisk';
 import { ReelsStoryboard } from './ReelsStoryboard';
 import { ScheduleCalendar } from './ScheduleCalendar';
 
@@ -121,6 +123,7 @@ export function ApprovalQueue({
   const [showFounderNote, setShowFounderNote] = useState(false);
   const [copiedXPost, setCopiedXPost] = useState(false);
   const [schedulePopoverOpen, setSchedulePopoverOpen] = useState(false);
+  const [pendingRisks, setPendingRisks] = useState<PublishRisk[] | null>(null);
   const [scheduleInput, setScheduleInput] = useState<string>(() => getDefaultScheduleInputValue());
   const schedulePopoverRef = useRef<HTMLDivElement | null>(null);
 
@@ -254,6 +257,12 @@ export function ApprovalQueue({
     });
   }, [selectedPack, selectedBrand]);
   const guardrailWarningCount = guardrails ? countGuardrailWarnings(guardrails) : 0;
+  const contentRisks = useMemo(
+    () => (selectedPack ? assessContentRisks(selectedPack, packs) : []),
+    [selectedPack, packs],
+  );
+  const checksCount = guardrailWarningCount + contentRisks.length;
+  const hasRedRisk = contentRisks.some((risk) => risk.severity === 'red');
 
   const costEstimate = useMemo(() => {
     if (!selectedPack || !guardrails) return null;
@@ -378,11 +387,11 @@ export function ApprovalQueue({
     if (!selectedPack) return;
     const existing = isoToDatetimeLocal(selectedPack.scheduledFor);
     setScheduleInput(existing ?? getDefaultScheduleInputValue());
+    setPendingRisks(null);
     setSchedulePopoverOpen((prev) => !prev);
   };
 
-  const handleConfirmSchedule = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitSchedule = async (acceptRisks: boolean) => {
     if (!selectedPack || !selectedBrand) return;
     const parsedDate = scheduleInput ? new Date(scheduleInput) : null;
     const targetIso =
@@ -394,7 +403,9 @@ export function ApprovalQueue({
         selectedPack,
         selectedBrand,
         targetIso,
+        { acceptRisks },
       );
+      setPendingRisks(null);
       // /api/publish/schedule already persisted status='scheduled' in SQLite
       onUpdateStatus(selectedPack.id, 'scheduled', result.scheduledFor, { persist: false });
       setSchedulePopoverOpen(false);
@@ -409,9 +420,18 @@ export function ApprovalQueue({
         showNotice(fmt(t.queue.noticeScheduled, { date: formatScheduledDate(result.scheduledFor) }));
       }
     } catch (err) {
+      if (err instanceof PublishRiskError) {
+        setPendingRisks(err.risks);
+        return;
+      }
       setSchedulePopoverOpen(false);
       showNotice(err instanceof Error ? err.message : t.queue.noticeScheduleError);
     }
+  };
+
+  const handleConfirmSchedule = (e: React.FormEvent) => {
+    e.preventDefault();
+    void submitSchedule(false);
   };
 
   const handleCopyXPost = async () => {
@@ -1103,24 +1123,31 @@ export function ApprovalQueue({
                 <details data-testid="guardrail-details" className="group">
                   <summary
                     className={`inline-flex cursor-pointer list-none items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium ${
-                      guardrailWarningCount === 0
+                      checksCount === 0
                         ? 'border-[#BBF7D0] bg-[#F0FDF4] text-[#15803D]'
-                        : 'border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]'
+                        : hasRedRisk
+                          ? 'border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]'
+                          : 'border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]'
                     }`}
                   >
-                    {guardrailWarningCount === 0 ? (
+                    {checksCount === 0 ? (
                       <ShieldCheck className="h-3.5 w-3.5" />
                     ) : (
                       <AlertTriangle className="h-3.5 w-3.5" />
                     )}
                     <span>
-                      {guardrailWarningCount === 0
+                      {checksCount === 0
                         ? t.queue.checksClean
-                        : fmt(t.queue.checksWarnings, { count: guardrailWarningCount })}
+                        : fmt(t.queue.checksWarnings, { count: checksCount })}
                     </span>
                     <ChevronDown className="h-3 w-3 transition-transform group-open:rotate-180" />
                   </summary>
                   <div className="mt-2">
+                {contentRisks.length > 0 && (
+                  <div className="mb-2 rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-3.5 py-2.5">
+                    <PublishRiskList risks={contentRisks} />
+                  </div>
+                )}
                 <div
                   data-testid="guardrail-bar"
                   className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-3.5 py-2.5"
@@ -2139,10 +2166,28 @@ export function ApprovalQueue({
                             type="datetime-local"
                             required
                             value={scheduleInput}
-                            onChange={(e) => setScheduleInput(e.target.value)}
+                            onChange={(e) => {
+                              setScheduleInput(e.target.value);
+                              setPendingRisks(null);
+                            }}
                             className="w-full rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-2.5 py-1.5 font-mono text-xs text-[#111111] focus:border-[#111111] focus:bg-white focus:outline-none"
                           />
                         </div>
+                        {pendingRisks && (
+                          <div role="alert" className="space-y-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] p-2.5">
+                            <div className="text-[11px] font-semibold text-[#B91C1C]">
+                              {t.queue.riskConfirmTitle}
+                            </div>
+                            <PublishRiskList risks={pendingRisks} />
+                            <button
+                              type="button"
+                              onClick={() => void submitSchedule(true)}
+                              className="w-full rounded-md bg-[#B91C1C] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#991B1B] transition-colors"
+                            >
+                              {t.queue.riskConfirmButton}
+                            </button>
+                          </div>
+                        )}
                         <div className="flex items-center justify-end gap-2 pt-1">
                           <button
                             type="button"
