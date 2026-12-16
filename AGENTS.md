@@ -109,4 +109,4 @@ Stack: **React 19 + TypeScript + Vite 8 + Tailwind CSS v4 + Express 4 (`server.t
 
 The founder does not use the Telegram bridge: it stays inactive (no `TELEGRAM_*` env); do not propose setting it up or build Telegram-specific features.
 
-Pending founder decisions (do not start unasked): regenerating EmlakSunum / Vitrin Homes sample images and plates (~$2.2), fal.ai Reels voiceover (needs `FAL_KEY` and a voice choice; the founder will do this later).
+Pending founder decisions (do not start unasked): EmlakSunum has 2 of 11 world images disabled by QA (faces); regenerating them is optional (~$0.2). fal.ai Reels voiceover (needs `FAL_KEY` and a voice choice; the founder will do this later).
