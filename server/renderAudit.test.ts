@@ -168,6 +168,24 @@ test('auditRenderedPage: text overflowing the canvas produces an overflow findin
   }
 });
 
+test('auditRenderedPage: semi-transparent text is blended with its background before measuring', async () => {
+  const browser = await getBrowser();
+  const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
+  try {
+    await page.setContent(`
+      <html><body style="margin:0;width:400px;height:300px;background:#555555;">
+        <p style="position:absolute;left:40px;top:120px;margin:0;color:rgba(255,255,255,0.4);font-size:22px;">Muted text</p>
+      </body></html>
+    `);
+    const result = await auditRenderedPage(page);
+    const contrast = result.findings.find((f) => f.type === 'low-contrast');
+    assert.equal(contrast?.level, 'error');
+    assert.ok(contrast?.contrastRatio !== undefined && contrast.contrastRatio < 3);
+  } finally {
+    await page.close();
+  }
+});
+
 test('auditRenderedPage: a badge measures its own background, not the page behind it', async () => {
   const browser = await getBrowser();
   const page = await browser.newPage({ viewport: { width: 400, height: 300 } });

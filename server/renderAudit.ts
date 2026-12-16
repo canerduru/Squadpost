@@ -105,6 +105,7 @@ interface RawMeasurement {
   rect: { x: number; y: number; width: number; height: number };
   fontSizePx: number;
   textColor: RGB;
+  textAlpha: number;
 }
 
 interface RawScan {
@@ -131,7 +132,7 @@ export async function auditRenderedPage(
       if (rect.width === 0 || rect.height === 0) continue;
       (el as HTMLElement).setAttribute('data-audit-idx', String(idx));
       const firstClass = el.className ? el.className.toString().split(' ')[0] : '';
-      const rgbMatch = style.color.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+      const rgbMatch = style.color.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?/);
       const textColor: [number, number, number] = rgbMatch
         ? [Number(rgbMatch[1]), Number(rgbMatch[2]), Number(rgbMatch[3])]
         : [0, 0, 0];
@@ -140,6 +141,7 @@ export async function auditRenderedPage(
         rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
         fontSizePx: parseFloat(style.fontSize),
         textColor,
+        textAlpha: rgbMatch?.[4] !== undefined ? Number(rgbMatch[4]) : 1,
       });
       idx += 1;
     }
@@ -218,7 +220,7 @@ export async function auditRenderedPage(
     target: targetPrefix ? `${targetPrefix}.${m.target}` : m.target,
     rect: m.rect,
     fontSizePx: m.fontSizePx,
-    textColor: m.textColor,
+    textColor: m.textColor.map((c, ch) => Math.round(m.textAlpha * c + (1 - m.textAlpha) * backgrounds[i][ch])) as RGB,
     backgroundColor: backgrounds[i],
   }));
 
