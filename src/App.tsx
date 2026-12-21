@@ -180,7 +180,14 @@ export default function App() {
     }
     const updated = await storageService.updatePackStatus(packId, status, scheduledFor);
     if (!updated) return;
-    setPacks((prev) => prev.map((p) => (p.id === packId ? updated : p)));
+    // Take only the status fields: the stored copy may lack an edit still waiting in the save debounce.
+    setPacks((prev) =>
+      prev.map((p) =>
+        p.id === packId
+          ? { ...p, status: updated.status, scheduledFor: updated.scheduledFor, updatedAt: updated.updatedAt }
+          : p,
+      ),
+    );
   };
 
   const handleDeletePack = async (packId: string) => {

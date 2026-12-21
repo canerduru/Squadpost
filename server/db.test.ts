@@ -140,6 +140,33 @@ test('Pack CRUD supports filtering, status transitions with scheduledFor, and re
   }
 });
 
+test('a late content save never reverts status or scheduledFor set by a status change', () => {
+  const db = createBrandDb(':memory:');
+  try {
+    const draft = {
+      ...SEED_PACKS[0],
+      id: 'pack-race',
+      brandId: SEED_BRANDS[0].id,
+      status: 'draft' as const,
+      scheduledFor: undefined,
+    };
+    db.savePack(draft);
+    const scheduledAt = '2026-12-30T09:00:00.000Z';
+    db.updatePackStatus('pack-race', 'scheduled', scheduledAt);
+
+    const saved = db.savePack({ ...draft, title: 'Edited after scheduling' });
+
+    const stored = db.getPack('pack-race');
+    assert.equal(stored?.title, 'Edited after scheduling');
+    assert.equal(stored?.status, 'scheduled');
+    assert.equal(stored?.scheduledFor, scheduledAt);
+    assert.equal(saved.status, 'scheduled');
+    assert.equal(saved.scheduledFor, scheduledAt);
+  } finally {
+    db.close();
+  }
+});
+
 test('deleteBrand cascades to packs, render_artifacts, and publish_logs and checkpointWal runs cleanly', () => {
   const dbPath = createTempDbPath();
   const db = createBrandDb(dbPath);

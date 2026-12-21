@@ -311,6 +311,8 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
       updated_at = excluded.updated_at
   `);
 
+  // status and scheduled_for change only through updatePackStatus: a debounced content save
+  // sent before an approve/schedule click must not revert them.
   const upsertPackStmt = db.prepare(`
     INSERT INTO packs (
       id, brand_id, title, source_type, source_input, source_audio_name,
@@ -323,9 +325,7 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
       source_type = excluded.source_type,
       source_input = excluded.source_input,
       source_audio_name = excluded.source_audio_name,
-      status = excluded.status,
       updated_at = excluded.updated_at,
-      scheduled_for = excluded.scheduled_for,
       formats_json = excluded.formats_json,
       x_post_json = excluded.x_post_json,
       carousel_json = excluded.carousel_json,
@@ -554,7 +554,7 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
         updated.angle ?? null,
         updated.quality ? JSON.stringify(updated.quality) : null,
       );
-      return updated;
+      return this.getPack(updated.id) ?? updated;
     },
 
     updatePackStatus(
