@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, Type } from '@google/genai';
 import type { Request, Response } from 'express';
 import { createBrandDb, VALID_QUEUE_STATUSES } from './server/db.ts';
+import { localRequestGuard } from './server/localGuard.ts';
 import { installModelFallback } from './server/modelFallback.ts';
 import {
   closeSharedBrowser,
@@ -547,6 +548,7 @@ async function startServer() {
   process.once('SIGINT', handleShutdown);
   process.once('SIGTERM', handleShutdown);
 
+  app.use(localRequestGuard);
   app.use(express.json({ limit: '25mb' }));
 
   const rendersDir = path.resolve(process.cwd(), 'renders');
@@ -1789,7 +1791,6 @@ async function mountFrontendAndListen(app: express.Express) {
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
-        allowedHosts: true,
         hmr: process.env.DISABLE_HMR !== 'true',
         watch: process.env.DISABLE_HMR === 'true' ? null : {},
       },
