@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, Type } from '@google/genai';
 import type { Request, Response } from 'express';
 import { createBrandDb, VALID_QUEUE_STATUSES } from './server/db.ts';
+import { backupBeforeReset, dailyBackup, DEFAULT_BACKUP_DIR } from './server/backup.ts';
 import { localRequestGuard } from './server/localGuard.ts';
 import { installModelFallback } from './server/modelFallback.ts';
 import {
@@ -497,6 +498,12 @@ Return valid JSON matching the exact schema.`,
 async function startServer() {
   const app = express();
   const db = createBrandDb();
+  try {
+    const backupFile = dailyBackup(db, DEFAULT_BACKUP_DIR);
+    if (backupFile) console.log(`Database backup written to ${path.relative(process.cwd(), backupFile)}`);
+  } catch (err) {
+    console.warn('Daily database backup failed.', err);
+  }
   const generatePackWithPlates: typeof generatePackFromInput = async (params) => {
     const stored = db.getBrand(params.brand.id);
     const world = stored?.visualWorld;
@@ -1280,6 +1287,14 @@ async function startServer() {
   });
 
   app.post('/api/workspace/reset-demo', (_req: Request, res: Response) => {
+    try {
+      backupBeforeReset(db, DEFAULT_BACKUP_DIR);
+    } catch (err) {
+      res.status(500).json({
+        error: `Reset cancelled: the database backup failed (${err instanceof Error ? err.message : 'unknown error'}).`,
+      });
+      return;
+    }
     res.json(db.resetDemoData());
   });
 

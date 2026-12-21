@@ -160,6 +160,7 @@ export interface BrandDb {
   readonly dbPath: string;
   getJournalMode(): string;
   checkpointWal(): void;
+  backupTo(filePath: string): void;
   listBrands(): BrandProfile[];
   getBrand(brandId: string): BrandProfile | null;
   saveBrand(brand: BrandProfile): BrandProfile;
@@ -428,6 +429,10 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
       if (dbPath !== ':memory:') {
         db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
       }
+    },
+
+    backupTo(filePath: string): void {
+      db.prepare('VACUUM INTO ?').run(filePath);
     },
 
     listBrands(): BrandProfile[] {
