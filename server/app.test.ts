@@ -1,0 +1,252 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import type { AddressInfo } from 'node:net';
+import { createBrandDb, type BrandDb } from './db.ts';
+import { worldAssetDir } from './visualWorldService.ts';
+import { SEED_BRANDS, SEED_PACKS } from '../src/data/seedData.ts';
+import type { ContentPack } from '../src/types/content.ts';
+
+// Set before server.ts loads .env.local: dotenv never overrides a variable that already exists,
+// so no real key reaches these tests and no test can call Gemini, Zernio, fal.ai or Telegram.
+for (const key of ['GEMINI_API_KEY', 'ZERNIO_API_KEY', 'FAL_KEY', 'TELEGRAM_BOT_TOKEN']) process.env[key] = '';
+const { createApp } = await import('../server.ts');
+
+interface Harness {
+  base: string;
+  port: number;
+  db: BrandDb;
+  rootDir: string;
+  backupDir: string;
+  close: () => Promise<void>;
+}
+
+async function startApp(opts: { backupDir?: string } = {}): Promise<Harness> {
+  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'squadpost-app-test-'));
+  const db = createBrandDb(path.join(rootDir, 'data', 'queue.db'));
+  const backupDir = opts.backupDir ?? path.join(rootDir, 'data', 'backups');
+  const app = createApp({ db, rootDir, backupDir, telegramBridge: { getStatus: () => ({ enabled: false }) as never } });
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  const { port } = server.address() as AddressInfo;
+  return {
+    base: `http://127.0.0.1:${port}`,
+    port,
+    db,
+    rootDir,
+    backupDir,
+    close: async () => {
+      await new Promise((resolve) => server.close(resolve));
+      db.close();
+      fs.rmSync(rootDir, { recursive: true, force: true });
+    },
+  };
+}
+
+const json = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+});
+
+function rawRequest(port: number, opts: { method: string; path: string; headers: Record<string, string> }) {
+  return new Promise<number>((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, method: opts.method, path: opts.path, headers: opts.headers }, (res) => {
+      res.resume();
+      resolve(res.statusCode ?? 0);
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+const xPack = (patch: Partial<ContentPack> = {}): ContentPack => ({
+  ...SEED_PACKS[0],
+  id: 'pack-app-test',
+  brandId: SEED_BRANDS[0].id,
+  status: 'draft',
+  scheduledFor: undefined,
+  xPost: { mainPost: 'We shipped the local render worker today.', thread: [], bioOrReplyNote: '' },
+  carousel: undefined,
+  reels: undefined,
+  ...patch,
+});
+
+test('a stale content save after approval does not revert the status', async () => {
+  const h = await startApp();
+  try {
+    const pack = xPack();
+    assert.equal((await fetch(`${h.base}/api/packs`, json('POST', pack))).status, 200);
+    const patched = await fetch(`${h.base}/api/packs/${pack.id}/status`, json('PATCH', { status: 'approved' }));
+    assert.equal((await patched.json()).status, 'approved');
+
+    const stale = await fetch(`${h.base}/api/packs/${pack.id}`, json('PUT', { ...pack, title: 'Edited title', status: 'draft' }));
+    assert.equal(stale.status, 200);
+    const saved = h.db.getPack(pack.id)!;
+    assert.equal(saved.title, 'Edited title');
+    assert.equal(saved.status, 'approved');
+  } finally {
+    await h.close();
+  }
+});
+
+test('schedule returns 409 with risks on a red risk and goes through with acceptRisks', async () => {
+  const h = await startApp();
+  try {
+    const pack = xPack({ xPost: { mainPost: 'We shipped the local render worker today #buildinpublic', thread: [], bioOrReplyNote: '' } });
+    await fetch(`${h.base}/api/packs`, json('POST', pack));
+
+    const blocked = await fetch(`${h.base}/api/publish/schedule`, json('POST', { packId: pack.id }));
+    assert.equal(blocked.status, 409);
+    const blockedBody = await blocked.json();
+    assert.ok(blockedBody.risks.some((r: { rule: string; severity: string }) => r.rule === 'hashtags' && r.severity === 'red'));
+    assert.equal(h.db.getPack(pack.id)!.status, 'draft');
+
+    const accepted = await fetch(`${h.base}/api/publish/schedule`, json('POST', { packId: pack.id, acceptRisks: true }));
+    assert.equal(accepted.status, 200);
+    assert.equal((await accepted.json()).mode, 'local-schedule-only');
+    assert.equal(h.db.getPack(pack.id)!.status, 'scheduled');
+  } finally {
+    await h.close();
+  }
+});
+
+test('local guard refuses a foreign Host and a cross-origin write, and lets Origin-less clients through', async () => {
+  const h = await startApp();
+  try {
+    const host = `127.0.0.1:${h.port}`;
+    assert.equal(await rawRequest(h.port, { method: 'GET', path: '/api/brands', headers: { Host: `evil.example:${h.port}` } }), 403);
+    assert.equal(
+      await rawRequest(h.port, {
+        method: 'POST',
+        path: '/api/workspace/reset-demo',
+        headers: { Host: host, Origin: 'http://evil.example' },
+      }),
+      403,
+    );
+    assert.equal(fs.existsSync(h.backupDir), false, 'refused reset must not reach the handler');
+    assert.equal(
+      await rawRequest(h.port, { method: 'PUT', path: '/api/workspace/active-brand', headers: { Host: host, Origin: `http://${host}`, 'Content-Type': 'application/json' } }),
+      400,
+      'same-origin write reaches the handler',
+    );
+    const originless = await fetch(`${h.base}/api/workspace/active-brand`, json('PUT', { brandId: SEED_BRANDS[1].id }));
+    assert.equal(originless.status, 200);
+  } finally {
+    await h.close();
+  }
+});
+
+test('reset-demo writes a backup first and refuses to wipe data when the backup fails', async () => {
+  const ok = await startApp();
+  try {
+    await fetch(`${ok.base}/api/packs`, json('POST', xPack()));
+    const res = await fetch(`${ok.base}/api/workspace/reset-demo`, { method: 'POST' });
+    assert.equal(res.status, 200);
+    const backups = fs.readdirSync(ok.backupDir);
+    assert.equal(backups.length, 1);
+    assert.match(backups[0], /^queue-pre-reset-.*\.db$/);
+    assert.equal(ok.db.getPack('pack-app-test'), null);
+  } finally {
+    await ok.close();
+  }
+
+  const blockerDir = fs.mkdtempSync(path.join(os.tmpdir(), 'squadpost-app-test-blocker-'));
+  const notADir = path.join(blockerDir, 'backups');
+  fs.writeFileSync(notADir, 'a file where the backup folder should be');
+  const failing = await startApp({ backupDir: notADir });
+  try {
+    await fetch(`${failing.base}/api/packs`, json('POST', xPack()));
+    const brandCount = failing.db.listBrands().length;
+    const res = await fetch(`${failing.base}/api/workspace/reset-demo`, { method: 'POST' });
+    assert.equal(res.status, 500);
+    assert.match((await res.json()).error, /backup failed/);
+    assert.ok(failing.db.getPack('pack-app-test'));
+    assert.equal(failing.db.listBrands().length, brandCount);
+  } finally {
+    await failing.close();
+    fs.rmSync(blockerDir, { recursive: true, force: true });
+  }
+});
+
+function seedRenderDirs(h: Harness, packId: string, brandId: string) {
+  const touch = (rel: string, file = 'file.bin') => {
+    fs.mkdirSync(path.join(h.rootDir, rel), { recursive: true });
+    fs.writeFileSync(path.join(h.rootDir, rel, file), 'x');
+    return path.join(h.rootDir, rel);
+  };
+  const carouselDir = path.join('renders', brandId, 'pack-slug', 'carousel');
+  const reelsDir = path.join('renders', brandId, 'pack-slug-reels');
+  touch(carouselDir);
+  touch(reelsDir);
+  h.db.saveRenderArtifact(packId, 'carousel', { outputDir: carouselDir });
+  h.db.saveRenderArtifact(packId, 'reels', { outputFile: path.join(reelsDir, 'reel.mp4') });
+  return {
+    packDir: path.join(h.rootDir, 'renders', brandId, 'pack-slug'),
+    reelsDir: path.join(h.rootDir, reelsDir),
+    xCardDir: touch(path.join('renders', packId), 'x-card-16x9-bold-type.jpg'),
+    uploads: touch(path.join('renders', 'uploads')),
+    cache: touch(path.join('renders', '.cache')),
+  };
+}
+
+test('DELETE /api/packs/:id removes the pack and its render folders, X card included', async () => {
+  const h = await startApp();
+  try {
+    const pack = xPack();
+    await fetch(`${h.base}/api/packs`, json('POST', pack));
+    const dirs = seedRenderDirs(h, pack.id, pack.brandId);
+
+    assert.equal((await fetch(`${h.base}/api/packs/${pack.id}`, { method: 'DELETE' })).status, 204);
+    assert.equal(h.db.getPack(pack.id), null);
+    assert.deepEqual(h.db.getRenderArtifacts(pack.id), { carousel: null, reels: null });
+    for (const dir of [dirs.packDir, dirs.reelsDir, dirs.xCardDir]) assert.equal(fs.existsSync(dir), false, dir);
+    assert.ok(fs.existsSync(path.join(dirs.uploads, 'file.bin')));
+    assert.ok(fs.existsSync(path.join(dirs.cache, 'file.bin')));
+  } finally {
+    await h.close();
+  }
+});
+
+test('DELETE /api/brands/:id removes the brand, its packs and every render folder it owns', async () => {
+  const h = await startApp();
+  try {
+    const brandId = SEED_BRANDS[0].id;
+    const pack = xPack();
+    await fetch(`${h.base}/api/packs`, json('POST', pack));
+    const dirs = seedRenderDirs(h, pack.id, brandId);
+    const worldDir = path.join(h.rootDir, worldAssetDir(brandId));
+    fs.mkdirSync(worldDir, { recursive: true });
+
+    assert.equal((await fetch(`${h.base}/api/brands/${brandId}`, { method: 'DELETE' })).status, 204);
+    assert.equal(h.db.getBrand(brandId), null);
+    assert.equal(h.db.listPacks({ brandId }).length, 0);
+    for (const dir of [path.join(h.rootDir, 'renders', brandId), dirs.xCardDir, worldDir]) {
+      assert.equal(fs.existsSync(dir), false, dir);
+    }
+    assert.ok(fs.existsSync(path.join(dirs.uploads, 'file.bin')));
+    assert.ok(fs.existsSync(path.join(dirs.cache, 'file.bin')));
+  } finally {
+    await h.close();
+  }
+});
+
+test('Gemini routes answer with a key error when GEMINI_API_KEY is missing', async () => {
+  const h = await startApp();
+  try {
+    const brand = h.db.getBrand(SEED_BRANDS[0].id)!;
+    for (const [route, body] of [
+      ['/api/gemini/ideas', { brandId: brand.id }],
+      ['/api/gemini/generate-pack', { brand, formats: { xPost: true, carousel: false, reels: false }, textInput: 'A note.' }],
+    ] as const) {
+      const res = await fetch(`${h.base}${route}`, json('POST', body));
+      assert.equal(res.status, 400, route);
+      assert.match((await res.json()).error, /GEMINI_API_KEY/, route);
+    }
+  } finally {
+    await h.close();
+  }
+});

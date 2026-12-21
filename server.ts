@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, Type } from '@google/genai';
 import type { Request, Response } from 'express';
-import { createBrandDb, VALID_QUEUE_STATUSES } from './server/db.ts';
+import { createBrandDb, VALID_QUEUE_STATUSES, type BrandDb } from './server/db.ts';
 import { backupBeforeReset, dailyBackup, DEFAULT_BACKUP_DIR } from './server/backup.ts';
 import { localRequestGuard } from './server/localGuard.ts';
 import { GEMINI_TIMEOUT_MS, installModelFallback, isGeminiTimeout } from './server/modelFallback.ts';
@@ -23,7 +23,7 @@ import {
   listZernioAccounts,
   publishToZernio,
 } from './server/zernioService.ts';
-import { createTelegramBridge } from './server/telegramBridge.ts';
+import { createTelegramBridge, type TelegramBridge } from './server/telegramBridge.ts';
 import {
   draftVisualWorld,
   generateSceneAsset,
@@ -500,16 +500,8 @@ Return valid JSON matching the exact schema.`,
   return parsed;
 }
 
-async function startServer() {
-  const app = express();
-  const db = createBrandDb();
-  try {
-    const backupFile = dailyBackup(db, DEFAULT_BACKUP_DIR);
-    if (backupFile) console.log(`Database backup written to ${path.relative(process.cwd(), backupFile)}`);
-  } catch (err) {
-    console.warn('Daily database backup failed.', err);
-  }
-  const generatePackWithPlates: typeof generatePackFromInput = async (params) => {
+function createPackGenerator(db: BrandDb): typeof generatePackFromInput {
+  return async (params) => {
     const stored = db.getBrand(params.brand.id);
     const world = stored?.visualWorld;
     const brandWithWorld = { ...params.brand, visualWorld: world };
@@ -544,33 +536,33 @@ async function startServer() {
     }
     return parsed;
   };
-  const telegramBridge = createTelegramBridge({
-    db,
-    generatePack: generatePackWithPlates,
-  });
-  telegramBridge.start();
+}
 
-  const handleShutdown = () => {
-    telegramBridge.stop();
-    db.close();
-    void closeSharedBrowser().finally(() => {
-      process.exit(0);
-    });
-  };
-  process.once('SIGINT', handleShutdown);
-  process.once('SIGTERM', handleShutdown);
+export function createApp({
+  db,
+  rootDir,
+  backupDir,
+  telegramBridge,
+}: {
+  db: BrandDb;
+  rootDir: string;
+  backupDir: string;
+  telegramBridge: Pick<TelegramBridge, 'getStatus'>;
+}): express.Express {
+  const app = express();
+  const generatePackWithPlates = createPackGenerator(db);
 
   app.use(localRequestGuard);
   app.use(express.json({ limit: '25mb' }));
 
-  const rendersDir = path.resolve(process.cwd(), 'renders');
+  const rendersDir = path.resolve(rootDir, 'renders');
   fs.mkdirSync(rendersDir, { recursive: true });
   app.use('/renders', express.static(rendersDir));
 
   const safeRemoveRenderDir = (relTarget: string | undefined) => {
     if (!relTarget || typeof relTarget !== 'string') return;
     const resolvedRenders = path.resolve(rendersDir);
-    const absTarget = path.resolve(process.cwd(), relTarget);
+    const absTarget = path.resolve(rootDir, relTarget);
     const isInside = absTarget.startsWith(`${resolvedRenders}${path.sep}`);
     if (!isInside) return;
     const relFromRenders = path.relative(resolvedRenders, absTarget);
@@ -601,7 +593,7 @@ async function startServer() {
     }
     dirsToRemove.forEach((dir) => safeRemoveRenderDir(dir));
     try {
-      const xCardDir = removableXCardDir(process.cwd(), packId);
+      const xCardDir = removableXCardDir(rootDir, packId);
       if (xCardDir) fs.rmSync(xCardDir, { recursive: true, force: true });
     } catch {
       // Best-effort local disk cleanup
@@ -618,7 +610,7 @@ async function startServer() {
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
       database: {
         engine: 'sqlite',
-        path: path.relative(process.cwd(), db.dbPath),
+        path: path.relative(rootDir, db.dbPath),
         journalMode: db.getJournalMode(),
       },
       render: detectRenderCapabilities(),
@@ -739,7 +731,7 @@ async function startServer() {
       res.status(400).json({ error: 'relativePath is required.' });
       return;
     }
-    const targetAbs = path.resolve(process.cwd(), relativePath);
+    const targetAbs = path.resolve(rootDir, relativePath);
     const dirToOpen = fs.existsSync(targetAbs) && fs.statSync(targetAbs).isFile()
       ? path.dirname(targetAbs)
       : targetAbs;
@@ -824,7 +816,7 @@ async function startServer() {
         res.status(400).json({ error: 'Brand profile not found for carousel render.' });
         return;
       }
-      const result = await renderCarouselToJpegs(pack, brand);
+      const result = await renderCarouselToJpegs(pack, brand, { rootDir });
       db.saveRenderArtifact(pack.id, 'carousel', result);
       res.json(result);
     } catch (err) {
@@ -854,6 +846,7 @@ async function startServer() {
       }
       const result = await renderReelsToMp4(pack, brand, {
         includeFal: body.includeFal,
+        rootDir,
       });
       const latest = result.usedAssetIds?.length ? db.getBrand(brand.id) : null;
       if (latest?.visualWorld) {
@@ -986,6 +979,7 @@ async function startServer() {
         aspectRatio: body.aspectRatio,
         style: body.style,
         distilledCopy,
+        rootDir,
       });
       res.json(result);
     } catch (err) {
@@ -1138,7 +1132,7 @@ async function startServer() {
       const samples =
         draft.family === 'typographic'
           ? []
-          : await generateWorldSamples(ai, GEMINI_IMAGE_MODEL, brand, draft, process.cwd());
+          : await generateWorldSamples(ai, GEMINI_IMAGE_MODEL, brand, draft, rootDir);
       const saved = saveLatestWorld(brand, { ...draft, library: samples });
       res.json({ brand: saved });
     } catch (err) {
@@ -1155,7 +1149,7 @@ async function startServer() {
       return;
     }
     try {
-      const samples = await generateWorldSamples(getAiClient(), GEMINI_IMAGE_MODEL, brand, world, process.cwd());
+      const samples = await generateWorldSamples(getAiClient(), GEMINI_IMAGE_MODEL, brand, world, rootDir);
       const latestWorld = db.getBrand(brand.id)?.visualWorld ?? world;
       const library = [...latestWorld.library.filter((a) => a.kind !== 'sample'), ...samples];
       const saved = saveLatestWorld(brand, { ...latestWorld, status: 'draft', library });
@@ -1177,7 +1171,7 @@ async function startServer() {
       const plates =
         world.family === 'typographic'
           ? []
-          : await generateWorldPlates(getAiClient(), GEMINI_MODEL, GEMINI_IMAGE_MODEL, brand, world, process.cwd());
+          : await generateWorldPlates(getAiClient(), GEMINI_MODEL, GEMINI_IMAGE_MODEL, brand, world, rootDir);
       const latestWorld = db.getBrand(brand.id)?.visualWorld ?? world;
       const library = [...latestWorld.library.filter((a) => a.kind !== 'plate'), ...plates];
       const saved = saveLatestWorld(brand, { ...latestWorld, status: 'approved', library });
@@ -1208,7 +1202,7 @@ async function startServer() {
         GEMINI_IMAGE_MODEL,
         brand,
         world,
-        process.cwd(),
+        rootDir,
         { count: missing, avoid: existing.map((a) => a.description) },
       );
       const latestWorld = db.getBrand(brand.id)?.visualWorld ?? world;
@@ -1230,7 +1224,7 @@ async function startServer() {
       return;
     }
     try {
-      const asset = await generateSceneAsset(getAiClient(), GEMINI_IMAGE_MODEL, brand, world, scene, process.cwd(), framing);
+      const asset = await generateSceneAsset(getAiClient(), GEMINI_IMAGE_MODEL, brand, world, scene, rootDir, framing);
       const latestWorld = db.getBrand(brand.id)?.visualWorld ?? world;
       saveLatestWorld(brand, { ...latestWorld, library: [...latestWorld.library, asset] });
       res.json({ asset });
@@ -1298,7 +1292,7 @@ async function startServer() {
 
   app.post('/api/workspace/reset-demo', (_req: Request, res: Response) => {
     try {
-      backupBeforeReset(db, DEFAULT_BACKUP_DIR);
+      backupBeforeReset(db, backupDir);
     } catch (err) {
       res.status(500).json({
         error: `Reset cancelled: the database backup failed (${err instanceof Error ? err.message : 'unknown error'}).`,
@@ -1781,7 +1775,36 @@ ${buildPromoRestriction(pack.angle)}`;
     }
   });
 
-  await mountFrontendAndListen(app);
+  return app;
+}
+
+async function startServer() {
+  const db = createBrandDb();
+  try {
+    const backupFile = dailyBackup(db, DEFAULT_BACKUP_DIR);
+    if (backupFile) console.log(`Database backup written to ${path.relative(process.cwd(), backupFile)}`);
+  } catch (err) {
+    console.warn('Daily database backup failed.', err);
+  }
+  const telegramBridge = createTelegramBridge({
+    db,
+    generatePack: createPackGenerator(db),
+  });
+  telegramBridge.start();
+
+  const handleShutdown = () => {
+    telegramBridge.stop();
+    db.close();
+    void closeSharedBrowser().finally(() => {
+      process.exit(0);
+    });
+  };
+  process.once('SIGINT', handleShutdown);
+  process.once('SIGTERM', handleShutdown);
+
+  await mountFrontendAndListen(
+    createApp({ db, rootDir: process.cwd(), backupDir: DEFAULT_BACKUP_DIR, telegramBridge }),
+  );
 }
 
 function resolveCliArg(flag: string): string | undefined {
@@ -1842,7 +1865,9 @@ async function mountFrontendAndListen(app: express.Express) {
   });
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start Squadpost server:', err);
-  process.exit(1);
-});
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === __filename) {
+  startServer().catch((err) => {
+    console.error('Failed to start Squadpost server:', err);
+    process.exit(1);
+  });
+}
