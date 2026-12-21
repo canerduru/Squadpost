@@ -79,6 +79,19 @@ test('kapı: zayıf paket notlarla bir kez yeniden yazılır ve yeniden puanlan�
   assert.deepEqual(result.quality?.notes, ['Hâlâ muğlak']);
 });
 
+test('kapı: yeniden yazım daha düşük puan alırsa ilk paket ve ilk puan kalır', async () => {
+  const first = { ...scores, hook: 3, notes: ['Kanca genel'] };
+  const critiques = [first, { ...scores, hook: 2, value: 2, notes: ['Daha kötü'] }];
+  let calls = 0;
+  const result = await runQualityGate({
+    generate: async () => ({ id: ++calls }),
+    critique: async () => critiques.shift()!,
+  });
+  assert.equal(calls, 2);
+  assert.deepEqual(result.pack, { id: 1 });
+  assert.deepEqual(result.quality, { ...first, revised: false });
+});
+
 test('kapı: eleştirmen hatası paketi puansız geçirir', async () => {
   const result = await runQualityGate({
     generate: async () => ({ id: 1 }),

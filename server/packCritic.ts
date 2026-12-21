@@ -60,6 +60,10 @@ export function parseCriticResponse(raw: unknown): CriticScores | null {
   return { ...(scores as Record<(typeof SCORE_KEYS)[number], number>), notes };
 }
 
+function totalScore(scores: CriticScores): number {
+  return SCORE_KEYS.reduce((sum, key) => sum + scores[key], 0);
+}
+
 // 3 means "generic": live runs showed generic hooks scoring 3 with useful notes that were never applied.
 export function needsRevision(scores: CriticScores): boolean {
   return SCORE_KEYS.some((key) => scores[key] <= 3);
@@ -88,6 +92,9 @@ export async function runQualityGate<T>(deps: {
     return { pack: first, quality: { ...firstScores, revised: false } };
   }
   const secondScores = await deps.critique(second).catch(() => null);
+  if (secondScores && totalScore(secondScores) < totalScore(firstScores)) {
+    return { pack: first, quality: { ...firstScores, revised: false } };
+  }
   return { pack: second, quality: secondScores ? { ...secondScores, revised: true } : undefined };
 }
 
