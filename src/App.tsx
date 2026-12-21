@@ -8,12 +8,16 @@ import { SystemHandoff } from './components/SystemHandoff';
 import { TopContextBar } from './components/TopContextBar';
 import { useLanguage } from './i18n/LanguageContext';
 import { storageService } from './services/storageService';
+import { createPendingSaves, planUnloadSaves } from './utils/pendingSaves';
 import type {
   ActiveSection,
   BrandProfile,
   ContentPack,
   QueueStatus,
 } from './types/content';
+
+const SAVE_DEBOUNCE_MS = 500;
+const SAVE_RETRY_MS = 5000;
 
 export default function App() {
   const { t } = useLanguage();
@@ -26,9 +30,9 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isHydrated, setIsHydrated] = useState(false);
   const [hydrateError, setHydrateError] = useState<string | null>(null);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveFailed, setSaveFailed] = useState(false);
   const saveTimersRef = useRef<Map<string, number>>(new Map());
-  const pendingPacksRef = useRef<Map<string, ContentPack>>(new Map());
+  const pendingSavesRef = useRef(createPendingSaves());
 
   const clearPendingSaves = useCallback((packId?: string) => {
     if (packId) {
@@ -37,13 +41,35 @@ export default function App() {
         window.clearTimeout(timer);
         saveTimersRef.current.delete(packId);
       }
-      pendingPacksRef.current.delete(packId);
+      pendingSavesRef.current.forget(packId);
       return;
     }
     saveTimersRef.current.forEach((timer) => window.clearTimeout(timer));
     saveTimersRef.current.clear();
-    pendingPacksRef.current.clear();
+    pendingSavesRef.current.forget();
   }, []);
+
+  // Both only touch refs and state setters, so any render's copy behaves the same.
+  function sendSave(pack: ContentPack, keepalive = false) {
+    storageService
+      .savePack(pack, { keepalive })
+      .then(() => setSaveFailed(false))
+      .catch(() => {
+        setSaveFailed(true);
+        if (pendingSavesRef.current.fail(pack)) scheduleSave(pack.id, SAVE_RETRY_MS);
+      });
+  }
+
+  function scheduleSave(packId: string, delayMs: number) {
+    const existingTimer = saveTimersRef.current.get(packId);
+    if (existingTimer !== undefined) window.clearTimeout(existingTimer);
+    const timerId = window.setTimeout(() => {
+      saveTimersRef.current.delete(packId);
+      const pack = pendingSavesRef.current.take(packId);
+      if (pack) sendSave(pack);
+    }, delayMs);
+    saveTimersRef.current.set(packId, timerId);
+  }
 
   const hydrate = useCallback(async () => {
     setHydrateError(null);
@@ -74,12 +100,19 @@ export default function App() {
   }, [hydrate]);
 
   useEffect(() => {
+    // Closing or reloading the tab does not wait for the debounce or a React unmount.
+    const flush = () => {
+      planUnloadSaves(pendingSavesRef.current.drain()).forEach(({ pack, keepalive }) => sendSave(pack, keepalive));
+    };
+    const flushWhenHidden = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', flushWhenHidden);
     return () => {
-      pendingPacksRef.current.forEach((pack) => {
-        void storageService.savePack(pack).catch(() => {
-          // Best-effort flush on teardown
-        });
-      });
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', flushWhenHidden);
+      flush();
       clearPendingSaves();
     };
   }, [clearPendingSaves]);
@@ -135,26 +168,8 @@ export default function App() {
 
   const handleUpdatePack = (pack: ContentPack) => {
     setPacks((prev) => prev.map((p) => (p.id === pack.id ? pack : p)));
-    pendingPacksRef.current.set(pack.id, pack);
-    const existingTimer = saveTimersRef.current.get(pack.id);
-    if (existingTimer !== undefined) {
-      window.clearTimeout(existingTimer);
-    }
-    const timerId = window.setTimeout(() => {
-      saveTimersRef.current.delete(pack.id);
-      const latest = pendingPacksRef.current.get(pack.id);
-      pendingPacksRef.current.delete(pack.id);
-      if (!latest) return;
-      void storageService
-        .savePack(latest)
-        .then(() => {
-          setSaveError(null);
-        })
-        .catch(() => {
-          setSaveError(t.common.saveErrorBanner);
-        });
-    }, 500);
-    saveTimersRef.current.set(pack.id, timerId);
+    pendingSavesRef.current.edit(pack);
+    scheduleSave(pack.id, SAVE_DEBOUNCE_MS);
   };
 
   const handleUpdatePackStatus = async (
@@ -263,15 +278,15 @@ export default function App() {
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
         />
 
-        {saveError && (
+        {saveFailed && (
           <div
             role="alert"
             className="mx-4 mt-3 flex items-center justify-between gap-3 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-4 py-2 text-xs text-[#B91C1C]"
           >
-            <span>{saveError}</span>
+            <span>{t.common.saveErrorBanner}</span>
             <button
               type="button"
-              onClick={() => setSaveError(null)}
+              onClick={() => setSaveFailed(false)}
               className="font-mono text-[11px] underline"
             >
               ×

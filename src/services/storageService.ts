@@ -15,7 +15,7 @@ export interface StorageAdapter {
   getActiveBrandId(): Promise<string | null>;
   setActiveBrandId(brandId: string): Promise<void>;
   listPacks(): Promise<ContentPack[]>;
-  savePack(pack: ContentPack): Promise<ContentPack>;
+  savePack(pack: ContentPack, options?: { keepalive?: boolean }): Promise<ContentPack>;
   updatePackStatus(packId: string, status: QueueStatus, scheduledFor?: string): Promise<ContentPack | null>;
   deletePack(packId: string): Promise<void>;
   resetDemoData(): Promise<{ brands: BrandProfile[]; packs: ContentPack[] }>;
@@ -84,10 +84,11 @@ export const storageService: StorageAdapter = {
     return requestJson<ContentPack[]>('/api/packs');
   },
 
-  async savePack(pack: ContentPack): Promise<ContentPack> {
+  async savePack(pack: ContentPack, options?: { keepalive?: boolean }): Promise<ContentPack> {
     return requestJson<ContentPack>(`/api/packs/${encodeURIComponent(pack.id)}`, {
       method: 'PUT',
       body: JSON.stringify(pack),
+      keepalive: options?.keepalive,
     });
   },
 
