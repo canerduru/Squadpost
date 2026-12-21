@@ -15,7 +15,9 @@ import type {
 
 export const MAX_X_CHARS = 270;
 
-const URL_REGEX = /(?:https?:\/\/\S+|www\.\S+|\b[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:com|io|ai|co|dev|app|org|net|xyz|tr)\b(?:\/\S*)?)/gi;
+// Short-link and shop TLDs count only with a path: bare "log.in" or a missing-space "Done.One" must not be moved out of the post.
+const URL_REGEX =
+  /(?:https?:\/\/\S+|www\.\S+|\b[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:com|io|ai|co|dev|app|org|net|xyz|tr)\b(?:\/\S*)?|\b[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:ly|me|so|gg|to|in|be|ee|gl|cc|fm|tv|us|uk|de|eu|biz|pro|one|info|link|blog|page|live|news|site|shop|store|tech|online|studio)\/\S+)/gi;
 
 const WPM_SPEAKING_RATE = 140;
 

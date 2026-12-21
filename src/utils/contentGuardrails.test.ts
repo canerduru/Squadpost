@@ -22,6 +22,36 @@ test('detectLinksInXPost detects http, https, www, and bare .com/.io domains', (
   assert.deepEqual(detectLinksInXPost('Visit www.acme.io now'), ['www.acme.io']);
 });
 
+test('detectLinksInXPost catches short links and shop domains when they carry a path', () => {
+  for (const link of [
+    'bit.ly/3xYzAb',
+    't.me/squadpost',
+    'wa.me/905551112233',
+    'lnkd.in/eAbC12',
+    'amzn.to/4kLm',
+    'youtu.be/dQw4w9',
+    'linktr.ee/evliyo',
+    'goo.gl/maps/abc',
+    'firlat.store/urun-1',
+  ]) {
+    assert.deepEqual(detectLinksInXPost(`Detaylar: ${link} adresinde`), [link], link);
+  }
+});
+
+test('detectLinksInXPost leaves file names, versions and missing-space sentences alone', () => {
+  for (const text of [
+    'Node.js ve Next.js ile kurduk.',
+    'README.md, server.ts ve package.json dosyalarını aç.',
+    'install.sh betiği çalışır.',
+    'Done.One more thing: ship it.',
+    'Hesaba log.in yapmadan bak.',
+    'v2.5 sürümü 3.5x daha hızlı.',
+    'Bunu e.g. bir örnekle anlat.',
+  ]) {
+    assert.deepEqual(detectLinksInXPost(text), [], text);
+  }
+});
+
 test('extractAndMoveXLinks strips URLs from mainPost and appends them cleanly to bioOrReplyNote', () => {
   const { xPost, movedLinks } = extractAndMoveXLinks({
     mainPost: 'We cut latency by 90% — full teardown: https://squadpost.app/blog/latency',
