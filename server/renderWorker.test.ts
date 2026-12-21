@@ -17,6 +17,7 @@ import {
   renderReelsToMp4,
   renderXCardToJpeg,
   resolveFfmpegBinary,
+  resolveInsideRenders,
   scaleSceneDurationsToAudio,
 } from './renderWorker.ts';
 
@@ -473,4 +474,12 @@ test('pickXCardVisualPath falls back to the carousel cover image for approved im
     pickXCardVisualPath({ ...pack, xPost: { ...pack.xPost, rawMediaPath: 'renders/own.png' } }, { ...SEED_BRANDS[0], visualWorld: world }),
     'renders/own.png',
   );
+});
+
+test('resolveInsideRenders only returns paths under renders/', () => {
+  const root = '/tmp/studio';
+  assert.equal(resolveInsideRenders(root, 'renders/uploads/a.png'), path.resolve(root, 'renders/uploads/a.png'));
+  for (const rel of ['../secret.png', 'renders/../.env.local', '/etc/hosts', 'renders', 'data/queue.db', '', undefined]) {
+    assert.equal(resolveInsideRenders(root, rel), null, String(rel));
+  }
 });

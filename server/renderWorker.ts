@@ -132,11 +132,15 @@ async function detectLogoTone(page: Page, dataUri: string | undefined): Promise<
   return luminance > 0.7 ? 'light' : 'dark';
 }
 
-function loadLocalImageAsDataUri(rootDir: string, relativePath?: string): string | undefined {
-  if (!relativePath || typeof relativePath !== 'string') return undefined;
+export function resolveInsideRenders(rootDir: string, relativePath?: string): string | null {
+  if (!relativePath || typeof relativePath !== 'string') return null;
   const absPath = path.resolve(rootDir, relativePath);
-  const resolvedRenders = path.resolve(rootDir, 'renders');
-  if (!absPath.startsWith(`${resolvedRenders}${path.sep}`) || !fs.existsSync(absPath)) {
+  return absPath.startsWith(`${path.resolve(rootDir, 'renders')}${path.sep}`) ? absPath : null;
+}
+
+function loadLocalImageAsDataUri(rootDir: string, relativePath?: string): string | undefined {
+  const absPath = resolveInsideRenders(rootDir, relativePath);
+  if (!absPath || !fs.existsSync(absPath)) {
     return undefined;
   }
   const ext = path.extname(absPath).toLowerCase();
@@ -853,7 +857,7 @@ export async function renderReelsToMp4(
         cursorSec += dur;
 
         const brollPath = brollClipMap.get(scene.sceneNumber);
-        const uploadedMediaAbs = scene.mediaPath ? path.resolve(rootDir, scene.mediaPath) : null;
+        const uploadedMediaAbs = resolveInsideRenders(rootDir, scene.mediaPath);
         const hasUploadedVideo =
           Boolean(uploadedMediaAbs && fs.existsSync(uploadedMediaAbs)) &&
           /\.(mp4|mov|webm|m4v)$/i.test(uploadedMediaAbs!);
