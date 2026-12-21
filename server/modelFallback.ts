@@ -1,3 +1,10 @@
+// Per-call cap so a hung Gemini request fails instead of leaving the UI spinning; image and voice-note calls need the headroom.
+export const GEMINI_TIMEOUT_MS = 180_000;
+
+export function isGeminiTimeout(err: unknown): boolean {
+  return err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError');
+}
+
 export function isRetryableGeminiError(err: unknown): boolean {
   if (!(err instanceof Error)) return false;
   const status = (err as Error & { status?: unknown }).status;

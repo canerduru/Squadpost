@@ -9,7 +9,7 @@ import type { Request, Response } from 'express';
 import { createBrandDb, VALID_QUEUE_STATUSES } from './server/db.ts';
 import { backupBeforeReset, dailyBackup, DEFAULT_BACKUP_DIR } from './server/backup.ts';
 import { localRequestGuard } from './server/localGuard.ts';
-import { installModelFallback } from './server/modelFallback.ts';
+import { GEMINI_TIMEOUT_MS, installModelFallback, isGeminiTimeout } from './server/modelFallback.ts';
 import {
   closeSharedBrowser,
   detectRenderCapabilities,
@@ -104,6 +104,7 @@ function getAiClient(): GoogleGenAI {
   const client = new GoogleGenAI({
     apiKey,
     httpOptions: {
+      timeout: GEMINI_TIMEOUT_MS,
       headers: {
         'User-Agent': 'aistudio-build',
       },
@@ -304,6 +305,9 @@ function buildPackResponseSchema(formats: FormatSelection, options: { includeAng
 }
 
 function formatGeminiError(err: unknown): { status: number; message: string } {
+  if (isGeminiTimeout(err)) {
+    return { status: 504, message: 'Gemini did not answer in time. Please try again.' };
+  }
   const message = err instanceof Error ? err.message : 'Unexpected Gemini API error.';
   if (message.includes('API_KEY_INVALID') || message.includes('PERMISSION_DENIED') || message.includes('GEMINI_API_KEY')) {
     return {
@@ -1098,9 +1102,8 @@ async function startServer() {
         model: GEMINI_IMAGE_MODEL,
       });
     } catch (err) {
-      res.status(500).json({
-        error: err instanceof Error ? err.message : 'Gemini image generation failed.',
-      });
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
     }
   });
 

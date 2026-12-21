@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { installModelFallback, isRetryableGeminiError } from './modelFallback.ts';
+import { installModelFallback, isGeminiTimeout, isRetryableGeminiError } from './modelFallback.ts';
 
 const apiError = (status: number, message = 'boom') => Object.assign(new Error(message), { status });
 
@@ -89,4 +89,13 @@ test('installModelFallback skips a fallback that equals the primary model', asyn
   installModelFallback(ai, { 'gemini-3.5-flash': 'gemini-3.5-flash' }, () => {});
   await assert.rejects(ai.models.generateContent({ model: 'gemini-3.5-flash' }));
   assert.equal(calls.length, 1);
+});
+
+test('isGeminiTimeout recognises the SDK abort raised by httpOptions.timeout', () => {
+  const abort = new Error('This operation was aborted');
+  abort.name = 'AbortError';
+  assert.equal(isGeminiTimeout(abort), true);
+  assert.equal(isGeminiTimeout(new DOMException('The operation was aborted.', 'TimeoutError')), true);
+  assert.equal(isGeminiTimeout(new Error('RESOURCE_EXHAUSTED')), false);
+  assert.equal(isGeminiTimeout('aborted'), false);
 });
