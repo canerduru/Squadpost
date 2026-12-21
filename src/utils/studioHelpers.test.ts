@@ -214,10 +214,10 @@ test('buildSlidePlaywrightHtml produces self-contained 1080x1350 HTML with escap
   assert.ok(html.includes('Cut latency &lt; 40ms'));
   assert.ok(html.includes('Acme &lt;Labs&gt;'));
   assert.ok(html.includes('color-mix(in srgb, currentColor 12%, transparent)'));
-  assert.ok(html.includes('family=DM+Sans'));
-  assert.ok(html.includes('family=Plus+Jakarta+Sans'));
-  assert.ok(html.includes('family=Fraunces'));
-  assert.ok(html.includes('family=JetBrains+Mono'));
+  for (const family of ['DM Sans', 'Plus Jakarta Sans', 'Fraunces', 'JetBrains Mono']) {
+    assert.ok(html.includes(`font-family:'${family}'`), family);
+  }
+  assert.ok(!html.includes('fonts.googleapis.com'));
   assert.ok(html.includes("'Fraunces', Georgia, serif"));
 
   const modernHtml = buildSlidePlaywrightHtml({

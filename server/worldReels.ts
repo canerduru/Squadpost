@@ -11,9 +11,10 @@ import {
   deriveReelEmphasis,
   splitCaptionWords,
 } from '../src/utils/reelsWorld.ts';
+import { RENDER_FONT_STYLE } from '../src/utils/renderFonts.ts';
 import { ensureReadableAccentOnDark, escapeHtml, hexLuminance, safeColorInputValue } from '../src/utils/studioHelpers.ts';
 import { accentOn, readableOn, towardBlack } from '../src/utils/worldSlides.ts';
-import { SEGMENT_H264_ARGS, waitForPageFonts } from './renderWorker.ts';
+import { SEGMENT_H264_ARGS, setPageHtml } from './renderWorker.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -37,8 +38,6 @@ export function captionBoxY(position: 'bottom' | 'center'): number {
 
 const SERIF = "'Fraunces', Georgia, serif";
 const SANS = "'Plus Jakarta Sans', 'DM Sans', sans-serif";
-const FONT_LINK =
-  '<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&family=Fraunces:opsz,wght@9..144,600;9..144,700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />';
 
 export interface WorldReelPalette {
   stage: string;
@@ -69,9 +68,7 @@ function pageHead(lang: string, css: string): string {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=1080, initial-scale=1.0" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  ${FONT_LINK}
+  ${RENDER_FONT_STYLE}
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     ${css}
@@ -221,8 +218,7 @@ async function screenshotCaptions(params: {
   if (words.length === 0) return undefined;
   const files: string[] = [];
   for (const chunk of chunkWords(words, CAPTION_CHUNK)) {
-    await page.setContent(buildWorldReelCaptionHtml({ words: chunk, activeIndex: 0, brand, family }), { waitUntil: 'load' });
-    await waitForPageFonts(page);
+    await setPageHtml(page, buildWorldReelCaptionHtml({ words: chunk, activeIndex: 0, brand, family }));
     for (let active = 0; active < chunk.length; active++) {
       await page.evaluate((idx) => {
         document.querySelectorAll('.w').forEach((el, j) => el.classList.toggle('active', j === idx));
@@ -264,8 +260,7 @@ export async function renderWorldReelSegment(params: {
   const segmentSec = frameAligned(sceneSec + (isLast ? 0 : WORLD_XFADE_SEC));
   const prefix = path.join(framesDir, `world-${String(sceneIndex + 1).padStart(2, '0')}`);
 
-  await page.setContent(buildWorldReelHeadlineHtml({ scene, brand, family, logoDataUri: params.logoDataUri }), { waitUntil: 'load' });
-  await waitForPageFonts(page);
+  await setPageHtml(page, buildWorldReelHeadlineHtml({ scene, brand, family, logoDataUri: params.logoDataUri }));
   const headlinePng = `${prefix}-headline.png`;
   await page.screenshot({ path: headlinePng, type: 'png', omitBackground: true });
   const captionList = await screenshotCaptions({ page, scene, sceneSec, brand, family, prefix });

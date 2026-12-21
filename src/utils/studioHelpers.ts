@@ -18,6 +18,7 @@ import type {
   XCardStyle,
   XPost,
 } from '../types/content';
+import { RENDER_FONT_STYLE } from './renderFonts';
 import { resolveSlideVisual, splitExampleMarker } from './slideVisuals';
 
 export interface BrandVisualDna {
@@ -633,9 +634,7 @@ export function buildSlidePlaywrightHtml(params: {
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=1080, initial-scale=1.0" />
   <title>${brandName} — Slide ${slideNum}/${totalNum}</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700;9..144,800&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  ${RENDER_FONT_STYLE}
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
@@ -1289,8 +1288,6 @@ export function buildXCardPlaywrightHtml(params: {
         : 'Explore more',
   );
 
-  const fontsLink =
-    '<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet" />';
 
   // STYLE 4: BEFORE / AFTER SPLIT COMPARISON (Problem → Proof)
   if (style === 'before-after') {
@@ -1314,9 +1311,7 @@ export function buildXCardPlaywrightHtml(params: {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=${width}, initial-scale=1.0" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  ${fontsLink}
+  ${RENDER_FONT_STYLE}
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
@@ -1432,9 +1427,7 @@ export function buildXCardPlaywrightHtml(params: {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=${width}, initial-scale=1.0" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  ${fontsLink}
+  ${RENDER_FONT_STYLE}
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
@@ -1519,9 +1512,7 @@ export function buildXCardPlaywrightHtml(params: {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=${width}, initial-scale=1.0" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  ${fontsLink}
+  ${RENDER_FONT_STYLE}
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
@@ -1604,9 +1595,7 @@ export function buildXCardPlaywrightHtml(params: {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=${width}, initial-scale=1.0" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  ${fontsLink}
+  ${RENDER_FONT_STYLE}
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
@@ -1693,9 +1682,7 @@ export function buildXCardPlaywrightHtml(params: {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=${width}, initial-scale=1.0" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  ${fontsLink}
+  ${RENDER_FONT_STYLE}
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {

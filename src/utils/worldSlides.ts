@@ -9,6 +9,7 @@ import {
   safeColorInputValue,
 } from './studioHelpers';
 import { splitEmphasis } from './visualWorld';
+import { RENDER_FONT_STYLE } from './renderFonts';
 
 export interface SlideHtmlParams {
   slide: CarouselSlide;
@@ -193,9 +194,7 @@ function buildWorldSlideHtml(params: SlideHtmlParams, family: VisualFamily): str
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=1080, initial-scale=1.0" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&family=Fraunces:opsz,wght@9..144,600;9..144,700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  ${RENDER_FONT_STYLE}
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body { width: 1080px; height: 1350px; overflow: hidden; background: ${stage}; }

@@ -23,6 +23,7 @@ import {
   type DistilledPosterCopy,
 } from '../src/utils/studioHelpers.ts';
 import { assignReelBackgrounds, frameAlignDurations } from '../src/utils/reelsWorld.ts';
+import { RENDER_FONT_STYLE } from '../src/utils/renderFonts.ts';
 import { worldUsesImages } from '../src/utils/visualWorld.ts';
 import { buildCarouselSlideHtml } from '../src/utils/worldSlides.ts';
 import { auditRenderedPage } from './renderAudit.ts';
@@ -216,9 +217,7 @@ export function buildReelSceneHtml(params: {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=1080, initial-scale=1.0" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@600;700&display=swap" rel="stylesheet" />
+  ${RENDER_FONT_STYLE}
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
@@ -469,6 +468,26 @@ export async function waitForPageFonts(page: { evaluate: (fn: () => Promise<void
   }
 }
 
+const RENDER_FONTS_DIR = path.resolve(import.meta.dirname, '..', 'public', 'render-fonts');
+const fontDataUris = new Map<string, string>();
+
+// page.setContent runs on about:blank, where the preview's /render-fonts/ URLs cannot resolve.
+export function inlineRenderFonts(html: string): string {
+  return html.replace(/url\(\/render-fonts\/([a-z0-9-]+\.woff2)\)/g, (_match, file: string) => {
+    let uri = fontDataUris.get(file);
+    if (!uri) {
+      uri = `data:font/woff2;base64,${fs.readFileSync(path.join(RENDER_FONTS_DIR, file)).toString('base64')}`;
+      fontDataUris.set(file, uri);
+    }
+    return `url(${uri})`;
+  });
+}
+
+export async function setPageHtml(page: Page, html: string) {
+  await page.setContent(inlineRenderFonts(html), { waitUntil: 'load' });
+  await waitForPageFonts(page);
+}
+
 export async function renderCarouselToJpegs(
   pack: ContentPack,
   brand: BrandProfile,
@@ -516,8 +535,7 @@ export async function renderCarouselToJpegs(
           slideImageDataUri,
         });
 
-        await page.setContent(html, { waitUntil: 'load' });
-        await waitForPageFonts(page);
+        await setPageHtml(page, html);
 
         const slideAudit = await auditRenderedPage(page, undefined, `slide-${idx + 1}`);
         audit.push(...slideAudit.findings);
@@ -917,8 +935,7 @@ export async function renderReelsToMp4(
             transparentOverlay: true,
             logoDataUri,
           });
-          await page.setContent(overlayHtml, { waitUntil: 'load' });
-          await waitForPageFonts(page);
+          await setPageHtml(page, overlayHtml);
 
           const overlayPngPath = path.join(
             framesDir,
@@ -976,8 +993,7 @@ export async function renderReelsToMp4(
             logoDataUri,
           });
 
-          await page.setContent(html, { waitUntil: 'load' });
-          await waitForPageFonts(page);
+          await setPageHtml(page, html);
 
           const pngPath = path.join(framesDir, `scene-${String(idx + 1).padStart(2, '0')}.png`);
           await page.screenshot({ path: pngPath, type: 'png' });
@@ -1162,8 +1178,7 @@ export async function renderXCardToJpeg(
       deviceScaleFactor: 1,
     });
     try {
-      await page.setContent(html, { waitUntil: 'load' });
-      await waitForPageFonts(page);
+      await setPageHtml(page, html);
       const result = await auditRenderedPage(page, undefined, 'x');
       audit = result.findings;
       await page.screenshot({
