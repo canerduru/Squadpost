@@ -13,6 +13,7 @@ import { GEMINI_TIMEOUT_MS, installModelFallback, isGeminiTimeout } from './serv
 import {
   closeSharedBrowser,
   detectRenderCapabilities,
+  removableXCardDir,
   renderCarouselToJpegs,
   renderReelsToMp4,
   renderXCardToJpeg,
@@ -599,6 +600,12 @@ async function startServer() {
       dirsToRemove.add(path.dirname(artifacts.reels.outputFile));
     }
     dirsToRemove.forEach((dir) => safeRemoveRenderDir(dir));
+    try {
+      const xCardDir = removableXCardDir(process.cwd(), packId);
+      if (xCardDir) fs.rmSync(xCardDir, { recursive: true, force: true });
+    } catch {
+      // Best-effort local disk cleanup
+    }
   };
 
   app.get('/api/health', (_req: Request, res: Response) => {

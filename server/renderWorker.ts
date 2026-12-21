@@ -1091,6 +1091,19 @@ export interface XCardRenderResult {
   durationMs: number;
 }
 
+function xCardOutputDir(packId: string): string {
+  return path.join('renders', packId);
+}
+
+// X card renders are not in render_artifacts, so pack deletion finds them here. Only a direct child of
+// renders/ holding nothing but x-card JPEGs qualifies, so a bad id can never reach brand, upload or cache folders.
+export function removableXCardDir(rootDir: string, packId: string): string | null {
+  const absDir = resolveInsideRenders(rootDir, xCardOutputDir(packId));
+  if (!absDir || path.dirname(absDir) !== path.resolve(rootDir, 'renders') || !fs.existsSync(absDir)) return null;
+  if (!fs.statSync(absDir).isDirectory()) return null;
+  return fs.readdirSync(absDir).every((name) => /^x-card-[\w-]+\.jpg$/.test(name)) ? absDir : null;
+}
+
 export function pickXCardVisualPath(pack: ContentPack, brand: BrandProfile): string | undefined {
   const own =
     pack.xPost?.rawMediaPath ||
@@ -1118,7 +1131,7 @@ export async function renderXCardToJpeg(
   const width = aspectRatio === '1:1' ? 1080 : 1600;
   const height = aspectRatio === '1:1' ? 1080 : 900;
   const rootDir = options?.rootDir ?? process.cwd();
-  const outputDir = path.join('renders', pack.id);
+  const outputDir = xCardOutputDir(pack.id);
   const absOutputDir = path.resolve(rootDir, outputDir);
   fs.mkdirSync(absOutputDir, { recursive: true });
 

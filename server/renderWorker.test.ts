@@ -17,6 +17,7 @@ import {
   renderReelsToMp4,
   renderXCardToJpeg,
   resolveFfmpegBinary,
+  removableXCardDir,
   resolveInsideRenders,
   scaleSceneDurationsToAudio,
 } from './renderWorker.ts';
@@ -481,5 +482,25 @@ test('resolveInsideRenders only returns paths under renders/', () => {
   assert.equal(resolveInsideRenders(root, 'renders/uploads/a.png'), path.resolve(root, 'renders/uploads/a.png'));
   for (const rel of ['../secret.png', 'renders/../.env.local', '/etc/hosts', 'renders', 'data/queue.db', '', undefined]) {
     assert.equal(resolveInsideRenders(root, rel), null, String(rel));
+  }
+});
+
+test('removableXCardDir returns a pack folder only when it holds nothing but X card renders', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'squadpost-xcard-'));
+  try {
+    const renders = path.join(root, 'renders');
+    fs.mkdirSync(path.join(renders, 'pack-1'), { recursive: true });
+    fs.writeFileSync(path.join(renders, 'pack-1', 'x-card-16x9-1.jpg'), '');
+    fs.writeFileSync(path.join(renders, 'pack-1', 'x-card-1x1-2.jpg'), '');
+    fs.mkdirSync(path.join(renders, 'brand-evliyo', 'world'), { recursive: true });
+    fs.mkdirSync(path.join(renders, 'uploads'), { recursive: true });
+    fs.writeFileSync(path.join(renders, 'uploads', 'a.png'), '');
+
+    assert.equal(removableXCardDir(root, 'pack-1'), path.join(renders, 'pack-1'));
+    for (const packId of ['brand-evliyo', 'uploads', 'missing-pack', '..', '../renders', 'pack-1/../uploads', '']) {
+      assert.equal(removableXCardDir(root, packId), null, packId);
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });
