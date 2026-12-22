@@ -365,7 +365,7 @@ export function ScheduleCalendar({
                                 {t.queue.statusPosted}
                               </div>
                             )}
-                            <div className="mt-0.5 truncate text-[11px] font-medium text-[#222222]">
+                            <div className="mt-0.5 truncate text-[11px] font-medium text-[#111111]">
                               {pack.title}
                             </div>
                           </button>
