@@ -30,7 +30,7 @@ Local-first, human-in-the-loop content studio for one founder running several br
 
 ## Publishing
 
-Publishing is manual. Scheduling an approved pack marks it `scheduled` in the local database (`local-schedule-only`). Post it yourself with the copy buttons, the rendered JPEGs/MP4 and the `alt-text.md` written next to each carousel render. A pre-publish check flags duplicate copy, posting cadence, hashtags and prompt leaks before scheduling.
+Publishing is manual. Scheduling an approved pack marks it `scheduled` in the local database (`local-schedule-only`). Post it yourself with the copy buttons, the rendered JPEGs/MP4 and the `alt-text.md` written next to each carousel render. Then mark the pack as posted and paste the link of each post; the calendar keeps it on its day. A pre-publish check flags duplicate copy, posting cadence, hashtags and prompt leaks before scheduling.
 
 ## Scripts
 
