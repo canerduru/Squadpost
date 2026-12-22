@@ -558,7 +558,17 @@ export function createApp({
 
   const rendersDir = path.resolve(rootDir, 'renders');
   fs.mkdirSync(rendersDir, { recursive: true });
-  app.use('/renders', express.static(rendersDir));
+  app.use(
+    '/renders',
+    express.static(rendersDir, {
+      // An uploaded SVG opened on its own would run its scripts as this app; <img> use is unaffected.
+      setHeaders: (res, filePath) => {
+        if (path.extname(filePath).toLowerCase() !== '.svg') return;
+        res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox");
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+      },
+    }),
+  );
 
   const safeRemoveRenderDir = (relTarget: string | undefined) => {
     if (!relTarget || typeof relTarget !== 'string') return;

@@ -270,6 +270,28 @@ test('a second Reels render of the same pack is refused with 409 while the first
   }
 });
 
+test('uploaded SVGs are served sandboxed so their scripts cannot act as the app', async () => {
+  const h = await startApp();
+  try {
+    const uploads = path.join(h.rootDir, 'renders', 'uploads');
+    fs.mkdirSync(uploads, { recursive: true });
+    fs.writeFileSync(path.join(uploads, 'logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+    fs.writeFileSync(path.join(uploads, 'shot.jpg'), 'x');
+
+    const svg = await fetch(`${h.base}/renders/uploads/logo.svg`);
+    assert.equal(svg.status, 200);
+    assert.match(svg.headers.get('content-security-policy') ?? '', /\bsandbox\b/);
+    assert.match(svg.headers.get('content-security-policy') ?? '', /script-src 'none'|default-src 'none'/);
+    assert.equal(svg.headers.get('x-content-type-options'), 'nosniff');
+
+    const jpg = await fetch(`${h.base}/renders/uploads/shot.jpg`);
+    assert.equal(jpg.status, 200);
+    assert.equal(jpg.headers.get('content-security-policy'), null);
+  } finally {
+    await h.close();
+  }
+});
+
 test('Gemini routes answer with a key error when GEMINI_API_KEY is missing', async () => {
   const h = await startApp();
   try {
