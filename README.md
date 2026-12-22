@@ -47,7 +47,7 @@ Publishing is manual. Scheduling an approved pack marks it `scheduled` in the lo
 
 - `data/queue.db`: SQLite database with brands, content packs, render artifacts and publish logs.
 - `data/backups/`: a daily copy of the database (last 14 kept) and a copy taken before every demo reset.
-- `renders/<brandId>/<slug>/`: carousel JPEGs and Reels MP4s; `renders/<packId>/`: X card JPEGs; `renders/uploads/`: your uploaded media.
+- `renders/<brandId>/<brand-and-title>-<packId>/`: carousel JPEGs and Reels MP4s, one folder per pack; `renders/<packId>/`: X card JPEGs; `renders/uploads/`: your uploaded media.
 - `public/render-fonts/`: the fonts used in renders (OFL), so renders look the same with or without internet.
 
 `AGENTS.md` holds the architecture, rules and roadmap.
