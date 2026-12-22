@@ -732,15 +732,42 @@ export const SEGMENT_H264_ARGS = [
   '-an',
 ] as const;
 
+export class RenderBusyError extends Error {}
+
+// Keyed by the Reels work folder (frames/, assets/, the MP4): packs whose brand and title give the
+// same slug share it too.
+const reelsRendersInProgress = new Set<string>();
+
+type ReelsRenderOptions = {
+  rootDir?: string;
+  includeFal?: boolean;
+  falKey?: string;
+  fetchImpl?: typeof fetch;
+};
+
 export async function renderReelsToMp4(
   pack: ContentPack,
   brand: BrandProfile,
-  options?: {
-    rootDir?: string;
-    includeFal?: boolean;
-    falKey?: string;
-    fetchImpl?: typeof fetch;
-  },
+  options?: ReelsRenderOptions,
+): Promise<ReelsRenderResult> {
+  const job = buildWorkerRenderPayload(pack, brand).remotionReelsJob;
+  if (!job) return renderReelsToMp4Unlocked(pack, brand, options);
+  const workDir = path.dirname(path.resolve(options?.rootDir ?? process.cwd(), job.outputFile));
+  if (reelsRendersInProgress.has(workDir)) {
+    throw new RenderBusyError('A Reels render of this pack is already running. Wait for it to finish.');
+  }
+  reelsRendersInProgress.add(workDir);
+  try {
+    return await renderReelsToMp4Unlocked(pack, brand, options);
+  } finally {
+    reelsRendersInProgress.delete(workDir);
+  }
+}
+
+async function renderReelsToMp4Unlocked(
+  pack: ContentPack,
+  brand: BrandProfile,
+  options?: ReelsRenderOptions,
 ): Promise<ReelsRenderResult> {
   const startedAt = Date.now();
   const payload = buildWorkerRenderPayload(pack, brand);

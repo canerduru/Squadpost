@@ -15,6 +15,7 @@ import {
   detectRenderCapabilities,
   removableXCardDir,
   renderCarouselToJpegs,
+  RenderBusyError,
   renderReelsToMp4,
   renderXCardToJpeg,
 } from './server/renderWorker.ts';
@@ -858,7 +859,7 @@ export function createApp({
       db.saveRenderArtifact(pack.id, 'reels', result);
       res.json(result);
     } catch (err) {
-      res.status(500).json({
+      res.status(err instanceof RenderBusyError ? 409 : 500).json({
         error: err instanceof Error ? err.message : 'Reels render failed.',
       });
     }

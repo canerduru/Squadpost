@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { createBrandDb, type BrandDb } from './db.ts';
+import { closeSharedBrowser } from './renderWorker.ts';
 import { worldAssetDir } from './visualWorldService.ts';
 import { SEED_BRANDS, SEED_PACKS } from '../src/data/seedData.ts';
 import type { ContentPack } from '../src/types/content.ts';
@@ -14,6 +15,8 @@ import type { ContentPack } from '../src/types/content.ts';
 // so no real key reaches these tests and no test can call Gemini, Zernio, fal.ai or Telegram.
 for (const key of ['GEMINI_API_KEY', 'ZERNIO_API_KEY', 'FAL_KEY', 'TELEGRAM_BOT_TOKEN']) process.env[key] = '';
 const { createApp } = await import('../server.ts');
+
+after(() => closeSharedBrowser());
 
 interface Harness {
   base: string;
@@ -244,6 +247,24 @@ test('DELETE /api/brands/:id removes the brand, its packs and every render folde
     }
     assert.ok(fs.existsSync(path.join(dirs.uploads, 'file.bin')));
     assert.ok(fs.existsSync(path.join(dirs.cache, 'file.bin')));
+  } finally {
+    await h.close();
+  }
+});
+
+test('a second Reels render of the same pack is refused with 409 while the first runs', async () => {
+  const h = await startApp();
+  try {
+    const seedReels = SEED_PACKS[0].reels!;
+    const pack = xPack({
+      reels: { ...seedReels, scenes: [{ ...seedReels.scenes[0], type: 'kinetic_title', visualPrompt: undefined }] },
+    });
+    await fetch(`${h.base}/api/packs`, json('POST', pack));
+    const render = () => fetch(`${h.base}/api/render/reels`, json('POST', { packId: pack.id }));
+
+    const statuses = (await Promise.all([render(), render()])).map((res) => res.status).sort();
+    assert.deepEqual(statuses, [200, 409]);
+    assert.equal((await render()).status, 200, 'the lock is released after the render');
   } finally {
     await h.close();
   }

@@ -123,7 +123,8 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
       const result = await renderAdapter.renderReels({ ...pack, reels }, brand);
       setRenderResult(result);
     } catch (err) {
-      setRenderError(err instanceof Error ? err.message : t.reels.renderMp4Error);
+      const busy = (err as { status?: number } | null)?.status === 409;
+      setRenderError(busy ? t.reels.renderMp4Busy : err instanceof Error ? err.message : t.reels.renderMp4Error);
     } finally {
       setIsRendering(false);
     }

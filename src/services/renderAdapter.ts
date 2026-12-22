@@ -234,7 +234,7 @@ async function requestRenderJson<T>(url: string, init?: RequestInit): Promise<T>
     } catch {
       // ignore non-JSON body
     }
-    throw new Error(message);
+    throw Object.assign(new Error(message), { status: response.status });
   }
 
   return (await response.json()) as T;
