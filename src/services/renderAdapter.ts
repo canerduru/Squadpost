@@ -139,7 +139,8 @@ export function buildWorkerRenderPayload(
   pack: ContentPack,
   brand: BrandProfile,
 ): WorkerRenderPayload {
-  const slug = slugifyFilename(`${brand.name}-${pack.title}`);
+  // The pack id keeps folders apart: the title slug is cut at 48 characters and titles can repeat.
+  const slug = `${slugifyFilename(`${brand.name}-${pack.title}`)}-${slugifyFilename(pack.id)}`;
 
   const playwrightCarouselJob: PlaywrightCarouselJob | null = pack.carousel
     ? {

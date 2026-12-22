@@ -31,6 +31,35 @@ test('buildWorkerRenderPayload builds Playwright carousel and Remotion + fal.ai 
   assert.equal(bottomPayload.remotionReelsJob?.captionPosition, 'bottom');
 });
 
+test('buildWorkerRenderPayload gives every pack its own render folder, even with the same title', () => {
+  const brand = SEED_BRANDS[0];
+  const base = { ...SEED_PACKS[0], brandId: brand.id, title: 'Weekly update' };
+  const folder = (id: string) => {
+    const payload = buildWorkerRenderPayload({ ...base, id }, brand);
+    const carouselFolder = payload.playwrightCarouselJob!.outputDir.replace(/\/carousel$/, '');
+    const reelsFolder = payload.remotionReelsJob!.outputFile.replace(/\/reel-1080p\.mp4$/, '');
+    assert.equal(carouselFolder, reelsFolder, 'carousel and reels of one pack share its folder');
+    return carouselFolder;
+  };
+
+  const a = folder('pack-1001');
+  const b = folder('pack-1002');
+  assert.notEqual(a, b);
+  for (const dir of [a, b]) {
+    assert.ok(dir.startsWith(`renders/${brand.id}/`), dir);
+    assert.ok(dir.includes('weekly-update'), `${dir} keeps the readable title`);
+  }
+
+  const longTitle = 'A very long title that only differs at the very end of it, version';
+  const longA = buildWorkerRenderPayload({ ...base, id: 'pack-1', title: `${longTitle} one` }, brand);
+  const longB = buildWorkerRenderPayload({ ...base, id: 'pack-2', title: `${longTitle} two` }, brand);
+  assert.notEqual(longA.playwrightCarouselJob!.outputDir, longB.playwrightCarouselJob!.outputDir);
+
+  const hostile = folder('../../../etc');
+  assert.equal(hostile.split('/').length, 3, hostile);
+  assert.ok(!hostile.includes('..'), hostile);
+});
+
 test('buildZernioPostPayload constructs POST /v1/posts with twitter and instagram targets', () => {
   const brand = SEED_BRANDS[0];
   const pack = SEED_PACKS[0];

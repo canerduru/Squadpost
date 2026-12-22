@@ -286,6 +286,37 @@ test('a second Reels render of the same pack is refused with 409 while the first
   }
 });
 
+test('two packs with the same title render into separate folders, and deleting one keeps the other', async () => {
+  const h = await startApp();
+  try {
+    const twin = (id: string): ContentPack => ({
+      ...SEED_PACKS[0],
+      id,
+      brandId: SEED_BRANDS[0].id,
+      title: 'Same title',
+      status: 'draft',
+      scheduledFor: undefined,
+      reels: undefined,
+    });
+    const folders: string[] = [];
+    for (const id of ['twin-a', 'twin-b']) {
+      await fetch(`${h.base}/api/packs`, json('POST', twin(id)));
+      const res = await fetch(`${h.base}/api/render/carousel`, json('POST', { packId: id }));
+      assert.equal(res.status, 200);
+      folders.push(path.join(h.rootDir, (await res.json()).outputDir));
+    }
+    assert.notEqual(folders[0], folders[1]);
+    const filesOfB = fs.readdirSync(folders[1]);
+    assert.ok(filesOfB.some((f) => f.endsWith('.jpg')));
+
+    assert.equal((await fetch(`${h.base}/api/packs/twin-a`, { method: 'DELETE' })).status, 204);
+    assert.equal(fs.existsSync(folders[0]), false);
+    assert.deepEqual(fs.readdirSync(folders[1]), filesOfB);
+  } finally {
+    await h.close();
+  }
+});
+
 test('uploaded SVGs are served sandboxed so their scripts cannot act as the app', async () => {
   const h = await startApp();
   try {
