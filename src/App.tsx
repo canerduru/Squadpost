@@ -51,12 +51,21 @@ export default function App() {
 
   // Both only touch refs and state setters, so any render's copy behaves the same.
   function sendSave(pack: ContentPack, keepalive = false) {
-    storageService
+    void storageService
       .savePack(pack, { keepalive })
-      .then(() => setSaveFailed(false))
-      .catch(() => {
-        setSaveFailed(true);
-        if (pendingSavesRef.current.fail(pack)) scheduleSave(pack.id, SAVE_RETRY_MS);
+      .then(
+        () => true,
+        () => false,
+      )
+      .then((ok) => {
+        const next = pendingSavesRef.current.settle(pack, ok);
+        if (ok) setSaveFailed(false);
+        if (next === 'retry') {
+          setSaveFailed(true);
+          scheduleSave(pack.id, SAVE_RETRY_MS);
+        } else if (next === 'next' && !saveTimersRef.current.has(pack.id)) {
+          scheduleSave(pack.id, 0);
+        }
       });
   }
 

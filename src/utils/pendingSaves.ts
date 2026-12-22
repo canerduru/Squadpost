@@ -3,11 +3,15 @@ import type { ContentPack } from '../types/content';
 // Browsers cap the bodies of all in-flight keepalive requests of a page at 64 KB together.
 export const KEEPALIVE_BODY_LIMIT = 64 * 1024;
 
-// Pack edits waiting for their debounced PUT. `latest` remembers the newest edit per pack, so a
-// save that fails after a newer edit was already sent is dropped instead of overwriting it.
+export type SettleResult = 'retry' | 'next' | 'idle';
+
+// Pack edits waiting for their debounced PUT. At most one save per pack is in flight, so saves reach
+// the server in edit order. `latest` remembers the newest edit per pack: a failed save goes back in
+// line only while it is still the newest, so it never overwrites a later edit.
 export function createPendingSaves() {
   const pending = new Map<string, ContentPack>();
   const latest = new Map<string, ContentPack>();
+  const inFlight = new Map<string, ContentPack>();
   return {
     edit(pack: ContentPack) {
       pending.set(pack.id, pack);
@@ -15,25 +19,33 @@ export function createPendingSaves() {
     },
     take(packId: string): ContentPack | undefined {
       const pack = pending.get(packId);
+      if (!pack || inFlight.has(packId)) return undefined;
       pending.delete(packId);
+      inFlight.set(packId, pack);
       return pack;
     },
-    fail(pack: ContentPack): boolean {
-      if (latest.get(pack.id) !== pack) return false;
-      pending.set(pack.id, pack);
-      return true;
+    // 'retry': this failed save is queued again; 'next': a newer edit can be sent now; 'idle': nothing to do.
+    settle(pack: ContentPack, ok: boolean): SettleResult {
+      if (inFlight.get(pack.id) === pack) inFlight.delete(pack.id);
+      if (!ok && latest.get(pack.id) === pack) pending.set(pack.id, pack);
+      if (inFlight.has(pack.id) || !pending.has(pack.id)) return 'idle';
+      return !ok && pending.get(pack.id) === pack ? 'retry' : 'next';
     },
     forget(packId?: string) {
       if (packId === undefined) {
         pending.clear();
         latest.clear();
+        inFlight.clear();
         return;
       }
       pending.delete(packId);
       latest.delete(packId);
+      inFlight.delete(packId);
     },
+    // Page is going away: hand over everything, even edits queued behind an in-flight save.
     drain(): ContentPack[] {
       const packs = [...pending.values()];
+      for (const pack of packs) inFlight.set(pack.id, pack);
       pending.clear();
       return packs;
     },

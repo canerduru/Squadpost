@@ -14,57 +14,77 @@ test('take returns the latest edit once', () => {
   assert.equal(saves.take('a'), undefined);
 });
 
-test('a failed save goes back in line when nothing newer was edited', () => {
+test('only one save per pack is in flight; the next edit waits for it to settle', () => {
+  const saves = createPendingSaves();
+  saves.edit(pack('a', 'v1'));
+  const v1 = saves.take('a')!;
+  saves.edit(pack('a', 'v2'));
+  saves.edit(pack('b', 'v1'));
+  assert.equal(saves.take('a'), undefined, 'v2 must not overtake v1');
+  assert.equal(saves.take('b')?.id, 'b', 'other packs are not blocked');
+
+  assert.equal(saves.settle(v1, true), 'next');
+  assert.equal(saves.take('a')?.title, 'v2');
+});
+
+test('a settled save with nothing waiting is idle', () => {
+  const saves = createPendingSaves();
+  saves.edit(pack('a', 'v1'));
+  assert.equal(saves.settle(saves.take('a')!, true), 'idle');
+  assert.equal(saves.take('a'), undefined);
+});
+
+test('a failed save goes back in line when it is still the latest edit', () => {
   const saves = createPendingSaves();
   const v1 = pack('a', 'v1');
   saves.edit(v1);
-  const sent = saves.take('a')!;
-  assert.equal(saves.fail(sent), true);
+  assert.equal(saves.settle(saves.take('a')!, false), 'retry');
   assert.equal(saves.take('a'), v1);
 });
 
-test('a failed save never overwrites a newer edit, even one already sent', () => {
+test('a failed save never replaces a newer edit', () => {
   const saves = createPendingSaves();
   saves.edit(pack('a', 'v1'));
   const v1 = saves.take('a')!;
   saves.edit(pack('a', 'v2'));
+  assert.equal(saves.settle(v1, false), 'next');
   const v2 = saves.take('a')!;
-
-  assert.equal(saves.fail(v1), false);
-  assert.equal(saves.take('a'), undefined);
-  assert.equal(saves.fail(v2), true);
+  assert.equal(v2.title, 'v2');
+  assert.equal(saves.settle(v2, false), 'retry');
   assert.equal(saves.take('a')?.title, 'v2');
 });
 
-test('a failed save while a newer edit waits keeps the newer edit', () => {
-  const saves = createPendingSaves();
-  saves.edit(pack('a', 'v1'));
-  const v1 = saves.take('a')!;
-  saves.edit(pack('a', 'v2'));
-  assert.equal(saves.fail(v1), false);
-  assert.equal(saves.take('a')?.title, 'v2');
-});
-
-test('forget drops a pack so a late failure cannot bring a deleted pack back', () => {
+test('forget drops a pack so a late result cannot bring a deleted pack back', () => {
   const saves = createPendingSaves();
   saves.edit(pack('a', 'v1'));
   saves.edit(pack('b', 'v1'));
   const a = saves.take('a')!;
   saves.forget('a');
-  assert.equal(saves.fail(a), false);
+  assert.equal(saves.settle(a, false), 'idle');
   assert.equal(saves.take('a'), undefined);
+
+  saves.edit(pack('a', 'v2'));
+  assert.equal(saves.take('a')?.title, 'v2', 'a new edit after forget is not blocked by the old request');
 
   saves.forget();
   assert.deepEqual(saves.drain(), []);
 });
 
-test('drain hands over every waiting edit and empties the queue', () => {
+test('drain hands over every waiting edit, even behind an in-flight save, and marks them in flight', () => {
   const saves = createPendingSaves();
   saves.edit(pack('a', 'v1'));
+  const v1 = saves.take('a')!;
+  saves.edit(pack('a', 'v2'));
   saves.edit(pack('b', 'v1'));
-  assert.deepEqual(saves.drain().map((p) => p.id).sort(), ['a', 'b']);
+  const drained = saves.drain();
+  assert.deepEqual(drained.map((p) => `${p.id}:${p.title}`).sort(), ['a:v2', 'b:v1']);
   assert.deepEqual(saves.drain(), []);
+
+  saves.edit(pack('a', 'v3'));
+  assert.equal(saves.settle(v1, true), 'idle', 'the older request does not release the drained one');
   assert.equal(saves.take('a'), undefined);
+  assert.equal(saves.settle(drained.find((p) => p.id === 'a')!, true), 'next');
+  assert.equal(saves.take('a')?.title, 'v3');
 });
 
 test('planUnloadSaves uses keepalive until the shared 64 KB body budget runs out', () => {
