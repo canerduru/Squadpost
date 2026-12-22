@@ -160,7 +160,7 @@ export default function App() {
   };
 
   const handlePackGenerated = async (pack: ContentPack) => {
-    const saved = await storageService.savePack(pack);
+    const saved = await storageService.createPack(pack);
     setPacks((prev) => [saved, ...prev]);
     setSelectedPackId(saved.id);
     setActiveSection('queue');

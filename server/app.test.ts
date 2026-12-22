@@ -93,6 +93,21 @@ test('a stale content save after approval does not revert the status', async () 
   }
 });
 
+test('a content save for a pack that no longer exists is refused instead of recreating it', async () => {
+  const h = await startApp();
+  try {
+    const pack = xPack();
+    await fetch(`${h.base}/api/packs`, json('POST', pack));
+    assert.equal((await fetch(`${h.base}/api/packs/${pack.id}`, { method: 'DELETE' })).status, 204);
+
+    const late = await fetch(`${h.base}/api/packs/${pack.id}`, json('PUT', { ...pack, title: 'Late edit' }));
+    assert.equal(late.status, 404);
+    assert.equal(h.db.getPack(pack.id), null);
+  } finally {
+    await h.close();
+  }
+});
+
 test('schedule returns 409 with risks on a red risk and goes through with acceptRisks', async () => {
   const h = await startApp();
   try {

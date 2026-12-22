@@ -1344,6 +1344,11 @@ export function createApp({
       res.status(400).json({ error: 'Pack id, brandId, and title are required.' });
       return;
     }
+    // A save still in flight when the pack was deleted must not recreate it; new packs use POST.
+    if (!db.getPack(id)) {
+      res.status(404).json({ error: 'Content pack not found.' });
+      return;
+    }
     res.json(db.savePack({ ...(pack as ContentPack), id }));
   });
 
