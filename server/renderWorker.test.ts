@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { SEED_BRANDS, SEED_PACKS } from '../src/data/seedData.ts';
 import {
+  chromeLaunchArgs,
   buildFalCacheKey,
   buildReelSceneHtml,
   closeSharedBrowser,
@@ -503,4 +504,12 @@ test('removableXCardDir returns a pack folder only when it holds nothing but X c
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('chromeLaunchArgs keeps the Chrome sandbox on except on Linux', () => {
+  for (const platform of ['darwin', 'win32'] as const) {
+    assert.ok(!chromeLaunchArgs(platform).includes('--no-sandbox'), platform);
+  }
+  assert.ok(chromeLaunchArgs('linux').includes('--no-sandbox'));
+  assert.ok(chromeLaunchArgs('darwin').includes('--font-render-hinting=none'));
 });

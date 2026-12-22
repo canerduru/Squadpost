@@ -1,7 +1,7 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium, type Browser } from 'playwright-core';
-import { resolveChromeExecutable } from './renderWorker.ts';
+import { chromeLaunchArgs, resolveChromeExecutable } from './renderWorker.ts';
 import { auditRenderedPage, buildFindings, contrastRatio, relativeLuminance } from './renderAudit.ts';
 
 test('relativeLuminance: white is 1, black is 0', () => {
@@ -109,7 +109,7 @@ async function getBrowser(): Promise<Browser> {
   if (!sharedBrowser) {
     const executablePath = resolveChromeExecutable();
     if (!executablePath) throw new Error('Local Chrome/Chromium executable not found.');
-    sharedBrowser = await chromium.launch({ executablePath, headless: true, args: ['--no-sandbox'] });
+    sharedBrowser = await chromium.launch({ executablePath, headless: true, args: chromeLaunchArgs() });
   }
   return sharedBrowser;
 }

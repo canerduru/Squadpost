@@ -389,6 +389,11 @@ function scheduleBrowserIdleClose(): void {
   browserIdleTimer.unref?.();
 }
 
+// Chrome's sandbox works on macOS and Windows; Linux containers running as root need --no-sandbox.
+export function chromeLaunchArgs(platform: NodeJS.Platform = process.platform): string[] {
+  return [...(platform === 'linux' ? ['--no-sandbox'] : []), '--disable-gpu', '--font-render-hinting=none'];
+}
+
 async function launchBrowser(): Promise<Browser> {
   const executablePath = resolveChromeExecutable();
   if (!executablePath) {
@@ -399,7 +404,7 @@ async function launchBrowser(): Promise<Browser> {
   return chromium.launch({
     executablePath,
     headless: true,
-    args: ['--no-sandbox', '--disable-gpu', '--font-render-hinting=none'],
+    args: chromeLaunchArgs(),
   });
 }
 

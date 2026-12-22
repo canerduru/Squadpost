@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium, type Browser } from 'playwright-core';
-import { resolveChromeExecutable, setPageHtml } from './renderWorker.ts';
+import { chromeLaunchArgs, resolveChromeExecutable, setPageHtml } from './renderWorker.ts';
 import { buildWorldReelHeadlineHtml } from './worldReels.ts';
 import { buildCarouselSlideHtml } from '../src/utils/worldSlides.ts';
 import { buildXCardPlaywrightHtml } from '../src/utils/studioHelpers.ts';
@@ -47,7 +47,7 @@ async function fontsWithNetworkOff(html: string) {
   if (!browser) {
     const executablePath = resolveChromeExecutable();
     if (!executablePath) throw new Error('Local Chrome/Chromium executable not found.');
-    browser = await chromium.launch({ executablePath, headless: true, args: ['--no-sandbox'] });
+    browser = await chromium.launch({ executablePath, headless: true, args: chromeLaunchArgs() });
   }
   const page = await browser.newPage({ viewport: { width: 1080, height: 1350 } });
   try {
