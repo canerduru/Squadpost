@@ -7,6 +7,7 @@ import path from 'node:path';
 import { SEED_BRANDS, SEED_PACKS } from '../src/data/seedData.ts';
 import {
   chromeLaunchArgs,
+  waitForPageFonts,
   buildFalCacheKey,
   buildReelSceneHtml,
   closeSharedBrowser,
@@ -512,4 +513,19 @@ test('chromeLaunchArgs keeps the Chrome sandbox on except on Linux', () => {
   }
   assert.ok(chromeLaunchArgs('linux').includes('--no-sandbox'));
   assert.ok(chromeLaunchArgs('darwin').includes('--font-render-hinting=none'));
+});
+
+test('waitForPageFonts stops waiting at its cap and warns instead of failing silently', async (t) => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  const stuck = { evaluate: () => new Promise<void>(() => {}) };
+  const started = Date.now();
+  await waitForPageFonts(stuck, 50);
+  assert.ok(Date.now() - started < 1000);
+  assert.equal(warn.mock.callCount(), 1);
+
+  await waitForPageFonts({ evaluate: async () => {} }, 50);
+  assert.equal(warn.mock.callCount(), 1, 'fonts that are ready do not warn');
+
+  await waitForPageFonts({ evaluate: async () => { throw new Error('page closed'); } }, 50);
+  assert.equal(warn.mock.callCount(), 2);
 });

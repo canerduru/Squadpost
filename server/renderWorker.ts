@@ -458,18 +458,30 @@ async function withSharedBrowser<T>(fn: (browser: Browser) => Promise<T>): Promi
   }
 }
 
-export async function waitForPageFonts(page: { evaluate: (fn: () => Promise<void>) => Promise<void> }) {
+// Fonts are inlined data URIs, so this normally settles at once; the cap only guards a stuck page.
+export async function waitForPageFonts(
+  page: { evaluate: (fn: () => Promise<void>) => Promise<void> },
+  timeoutMs = 5000,
+) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const capped = new Promise<'timeout'>((resolve) => {
+    timer = setTimeout(() => resolve('timeout'), timeoutMs);
+  });
   try {
-    await Promise.race([
-      page.evaluate(async () => {
+    const ready = page
+      .evaluate(async () => {
         if (document.fonts && document.fonts.ready) {
           await document.fonts.ready;
         }
-      }),
-      new Promise((resolve) => setTimeout(resolve, 1500)),
-    ]);
-  } catch {
-    // Continue with system fallback fonts if offline
+      })
+      .then(() => 'ready' as const);
+    if ((await Promise.race([ready, capped])) === 'timeout') {
+      console.warn(`Render fonts were not ready after ${timeoutMs} ms; this render may use a fallback font.`);
+    }
+  } catch (err) {
+    console.warn('Could not wait for render fonts; this render may use a fallback font.', err);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
