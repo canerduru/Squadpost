@@ -107,9 +107,6 @@ function getAiClient(): GoogleGenAI {
     apiKey,
     httpOptions: {
       timeout: GEMINI_TIMEOUT_MS,
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
     },
   });
   return installModelFallback(client, {
