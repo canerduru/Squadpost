@@ -993,9 +993,11 @@ export function MissionCockpit({
                       ? 'bg-[#22C55E]'
                       : pack.status === 'scheduled'
                         ? 'bg-[#3B82F6]'
-                        : pack.status === 'rejected'
-                          ? 'bg-[#EF4444]'
-                          : 'bg-[#F59E0B]';
+                        : pack.status === 'posted'
+                          ? 'bg-[#8B5CF6]'
+                          : pack.status === 'rejected'
+                            ? 'bg-[#EF4444]'
+                            : 'bg-[#F59E0B]';
 
                   return (
                     <button

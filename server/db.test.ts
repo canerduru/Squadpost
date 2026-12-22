@@ -167,6 +167,51 @@ test('a late content save never reverts status or scheduledFor set by a status c
   }
 });
 
+test('posting a pack stamps postedAt once, and leaving posted clears it', () => {
+  const db = createBrandDb(':memory:');
+  try {
+    const pack = { ...SEED_PACKS[0], id: 'pack-post', brandId: SEED_BRANDS[0].id, status: 'approved' as const, scheduledFor: undefined };
+    db.savePack(pack);
+
+    const posted = db.updatePackStatus('pack-post', 'posted');
+    assert.equal(posted?.status, 'posted');
+    assert.ok(posted?.postedAt && !Number.isNaN(Date.parse(posted.postedAt)));
+    assert.equal(db.getPack('pack-post')?.postedAt, posted?.postedAt);
+
+    const again = db.updatePackStatus('pack-post', 'posted');
+    assert.equal(again?.postedAt, posted?.postedAt, 'marking twice keeps the first time');
+
+    const reverted = db.updatePackStatus('pack-post', 'approved');
+    assert.equal(reverted?.postedAt, undefined);
+    assert.equal(db.getPack('pack-post')?.postedAt, undefined);
+  } finally {
+    db.close();
+  }
+});
+
+test('content saves keep only http(s) post links and never touch postedAt', () => {
+  const db = createBrandDb(':memory:');
+  try {
+    const pack = { ...SEED_PACKS[0], id: 'pack-links', brandId: SEED_BRANDS[0].id, status: 'approved' as const, scheduledFor: undefined };
+    db.savePack(pack);
+    const postedAt = db.updatePackStatus('pack-links', 'posted')!.postedAt;
+
+    const saved = db.savePack({
+      ...pack,
+      postedAt: '2020-01-01T00:00:00.000Z',
+      postedLinks: { x: ' https://x.com/a/status/1 ', carousel: 'javascript:alert(1)' },
+    });
+    assert.deepEqual(saved.postedLinks, { x: 'https://x.com/a/status/1' });
+    assert.equal(saved.postedAt, postedAt);
+    assert.equal(saved.status, 'posted');
+
+    db.savePack({ ...pack, postedLinks: undefined });
+    assert.equal(db.getPack('pack-links')?.postedLinks, undefined);
+  } finally {
+    db.close();
+  }
+});
+
 test('deleteBrand cascades to packs, render_artifacts, and publish_logs and checkpointWal runs cleanly', () => {
   const dbPath = createTempDbPath();
   const db = createBrandDb(dbPath);
@@ -261,6 +306,10 @@ test('opening a pre-angle database migrates packs table and keeps old rows', () 
     assert.equal(old.quality, undefined);
     db.savePack({ ...old, quality: { hook: 3, specificity: 3, value: 3, shareability: 3, notes: [], revised: false } });
     assert.equal(db.getPack('legacy-1')?.quality?.hook, 3);
+    assert.equal(db.updatePackStatus('legacy-1', 'posted')?.status, 'posted');
+    db.savePack({ ...old, postedLinks: { x: 'https://x.com/a/status/1' } });
+    assert.equal(db.getPack('legacy-1')?.postedLinks?.x, 'https://x.com/a/status/1');
+    assert.ok(db.getPack('legacy-1')?.postedAt);
   } finally {
     db.close();
     fs.rmSync(path.dirname(dbPath), { recursive: true, force: true });

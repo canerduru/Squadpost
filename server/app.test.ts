@@ -96,6 +96,22 @@ test('a stale content save after approval does not revert the status', async () 
   }
 });
 
+test('PATCH status accepts posted and returns postedAt', async () => {
+  const h = await startApp();
+  try {
+    const pack = xPack({ status: 'approved' });
+    await fetch(`${h.base}/api/packs`, json('POST', pack));
+    const res = await fetch(`${h.base}/api/packs/${pack.id}/status`, json('PATCH', { status: 'posted' }));
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.status, 'posted');
+    assert.ok(body.postedAt);
+    assert.equal((await fetch(`${h.base}/api/packs/${pack.id}/status`, json('PATCH', { status: 'live' }))).status, 400);
+  } finally {
+    await h.close();
+  }
+});
+
 test('a content save for a pack that no longer exists is refused instead of recreating it', async () => {
   const h = await startApp();
   try {

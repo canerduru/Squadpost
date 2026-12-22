@@ -96,6 +96,27 @@ test('cadence: a fourth X post within 24 hours is red', () => {
   assert.deepEqual(assessCadenceRisks(pack('p', { xPost: x('new') }), others.slice(1), WHEN), []);
 });
 
+test('duplicate: an already posted pack counts like a scheduled one', () => {
+  const other = pack('o', { status: 'posted', title: 'Posted last week', xPost: x(LONG) });
+  const [risk] = assessContentRisks(pack('p', { xPost: x(LONG) }), [other]);
+  assert.equal(risk.rule, 'duplicate');
+  assert.equal(risk.severity, 'red');
+  assert.equal(risk.otherTitle, 'Posted last week');
+});
+
+test('cadence: posted packs count at their planned time, or when marked if never scheduled', () => {
+  const others = [
+    pack('a', { status: 'posted', scheduledFor: '2026-12-20T08:00:00.000Z', postedAt: '2026-12-25T08:00:00.000Z', xPost: x('a') }),
+    pack('b', { status: 'posted', postedAt: '2026-12-20T12:00:00.000Z', xPost: x('b') }),
+    scheduledX('c', '2026-12-21T06:00:00.000Z'),
+  ];
+  assert.deepEqual(assessCadenceRisks(pack('p', { xPost: x('new') }), others, WHEN), [
+    { rule: 'cadence', severity: 'red', platform: 'x', count: 4, limit: 3 },
+  ]);
+  const markedLater = [{ ...others[0], scheduledFor: undefined }, others[1], others[2]];
+  assert.deepEqual(assessCadenceRisks(pack('p', { xPost: x('new') }), markedLater, WHEN), [], 'a far postedAt is outside the window');
+});
+
 test('cadence: carousel and reels count as separate Instagram posts', () => {
   const ig = pack('p', { carousel: carousel('c'), reels: { hookTitle: '', ttsModel: '', ttsVoiceLabel: '', caption: '', scenes: [], aspectRatio: '9:16', targetDurationSec: 25 } });
   const one = pack('o', { status: 'scheduled', scheduledFor: '2026-12-20T15:00:00.000Z', carousel: carousel('o') });

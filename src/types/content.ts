@@ -27,7 +27,7 @@ export type FontStyle = 'editorial' | 'modern-sans' | 'tech-mono';
 
 export type CarouselTemplate = 'minimal-quote' | 'data-card' | 'step-guide';
 
-export type QueueStatus = 'draft' | 'approved' | 'scheduled' | 'rejected';
+export type QueueStatus = 'draft' | 'approved' | 'scheduled' | 'posted' | 'rejected';
 
 export type ReelsSceneType =
   | 'ai_broll_hook'
@@ -262,6 +262,10 @@ export interface ContentPack {
   createdAt: string;
   updatedAt: string;
   scheduledFor?: string;
+  // Set by the server when the pack becomes 'posted'; cleared when it leaves that status.
+  postedAt?: string;
+  // Links to the live posts, one per format (http(s) only).
+  postedLinks?: PostedLinks;
   formats: FormatSelection;
   angle?: PostAngle;
   quality?: PackQuality;
@@ -273,6 +277,8 @@ export interface ContentPack {
 export type ActiveSection = 'cockpit' | 'create' | 'queue' | 'brands' | 'system';
 
 export type PlatformTab = 'x' | 'carousel' | 'reels';
+
+export type PostedLinks = Partial<Record<PlatformTab, string>>;
 
 export interface ForbiddenMatch {
   word: string;

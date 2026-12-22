@@ -58,6 +58,7 @@ import {
 } from '../utils/studioHelpers';
 import { applyXCardResult, countGuardrailWarnings, mergeRenderedXPost, qualityAverage } from '../utils/packOverview';
 import { postAngleLabel } from '../utils/postAngles';
+import { isHttpUrl } from '../utils/posting';
 import { CarouselRenderer } from './CarouselRenderer';
 import { PackOverview } from './PackOverview';
 import { PublishReview } from './PublishReview';
@@ -147,6 +148,7 @@ export function ApprovalQueue({
     { id: 'draft', label: t.queue.statusDraft },
     { id: 'approved', label: t.queue.statusApproved },
     { id: 'scheduled', label: t.queue.statusScheduled },
+    { id: 'posted', label: t.queue.statusPosted },
     { id: 'rejected', label: t.queue.statusRejected },
   ];
 
@@ -154,6 +156,7 @@ export function ApprovalQueue({
     draft: t.queue.statusDraft,
     approved: t.queue.statusApproved,
     scheduled: t.queue.statusScheduled,
+    posted: t.queue.statusPosted,
     rejected: t.queue.statusRejected,
   };
 
@@ -171,6 +174,7 @@ export function ApprovalQueue({
       draft: scoped.filter((p) => p.status === 'draft').length,
       approved: scoped.filter((p) => p.status === 'approved').length,
       scheduled: scoped.filter((p) => p.status === 'scheduled').length,
+      posted: scoped.filter((p) => p.status === 'posted').length,
       rejected: scoped.filter((p) => p.status === 'rejected').length,
     };
   }, [packs, brandFilter]);
@@ -830,9 +834,11 @@ export function ApprovalQueue({
                           ? 'bg-[#F0FDF4] text-[#15803D]'
                           : pack.status === 'scheduled'
                             ? 'bg-[#EFF6FF] text-[#1D4ED8]'
-                            : pack.status === 'rejected'
-                              ? 'bg-[#FEF2F2] text-[#B91C1C]'
-                              : 'bg-[#F4F4F5] text-[#555555]'
+                            : pack.status === 'posted'
+                              ? 'bg-[#F5F3FF] text-[#6D28D9]'
+                              : pack.status === 'rejected'
+                                ? 'bg-[#FEF2F2] text-[#B91C1C]'
+                                : 'bg-[#F4F4F5] text-[#555555]'
                       }`}
                     >
                       {statusLabels[pack.status]}
@@ -873,6 +879,12 @@ export function ApprovalQueue({
                       </span>
                     </div>
                   )}
+                  {pack.status === 'posted' && pack.postedAt && (
+                    <div className="mt-2 inline-flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-[#6D28D9]">
+                      <CheckCircle2 className="h-3 w-3 shrink-0" />
+                      <span>{fmt(t.queue.postedOnBadge, { date: formatScheduledDate(pack.postedAt) })}</span>
+                    </div>
+                  )}
                 </button>
               );
             })}
@@ -909,6 +921,18 @@ export function ApprovalQueue({
                                 date: formatScheduledDate(selectedPack.scheduledFor),
                               })}
                             </span>
+                          </span>
+                        </>
+                      )}
+                      {selectedPack.status === 'posted' && selectedPack.postedAt && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span
+                            data-testid="pack-posted-badge"
+                            className="inline-flex items-center gap-1 font-mono text-[11.5px] tabular-nums text-[#6D28D9]"
+                          >
+                            <CheckCircle2 className="h-3 w-3 shrink-0" />
+                            <span>{fmt(t.queue.postedOnBadge, { date: formatScheduledDate(selectedPack.postedAt) })}</span>
                           </span>
                         </>
                       )}
@@ -960,6 +984,64 @@ export function ApprovalQueue({
                           </p>
                         </div>
                       </details>
+                    )}
+
+                    {selectedPack.status === 'posted' && (
+                      <div data-testid="posted-links" className="mt-3 space-y-2 rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-3 py-2.5">
+                        <div className="text-[11px] font-semibold text-[#111111]">{t.queue.postedLinksTitle}</div>
+                        {(
+                          [
+                            ['x', selectedPack.xPost, t.queue.postedLinkX],
+                            ['carousel', selectedPack.carousel, t.queue.postedLinkCarousel],
+                            ['reels', selectedPack.reels, t.queue.postedLinkReels],
+                          ] as const
+                        )
+                          .filter(([, content]) => Boolean(content))
+                          .map(([platform, , label]) => {
+                            const value = selectedPack.postedLinks?.[platform] ?? '';
+                            const trimmed = value.trim();
+                            const valid = isHttpUrl(trimmed);
+                            return (
+                              <div key={platform}>
+                                <label
+                                  htmlFor={`posted-link-${platform}`}
+                                  className="block text-[11px] font-medium text-[#666666] mb-1"
+                                >
+                                  {label}
+                                </label>
+                                <div className="flex items-center gap-2">
+                                  <input
+                                    id={`posted-link-${platform}`}
+                                    type="url"
+                                    inputMode="url"
+                                    placeholder="https://"
+                                    value={value}
+                                    onChange={(e) =>
+                                      onUpdatePack({
+                                        ...selectedPack,
+                                        postedLinks: { ...selectedPack.postedLinks, [platform]: e.target.value },
+                                      })
+                                    }
+                                    className="min-w-0 flex-1 rounded-lg border border-[#EAEAEA] bg-white px-2.5 py-1.5 font-mono text-xs text-[#111111] focus:border-[#111111] focus:outline-none"
+                                  />
+                                  {valid && (
+                                    <a
+                                      href={trimmed}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="shrink-0 text-xs font-medium text-[#2563EB] underline"
+                                    >
+                                      {t.queue.postedLinkOpen}
+                                    </a>
+                                  )}
+                                </div>
+                                {trimmed && !valid && (
+                                  <p className="mt-1 text-[11px] text-[#B91C1C]">{t.queue.postedLinkInvalid}</p>
+                                )}
+                              </div>
+                            );
+                          })}
+                      </div>
                     )}
 
                     {/* Collapsible Original Founder Note Disclosure */}
@@ -2206,6 +2288,20 @@ export function ApprovalQueue({
                       </form>
                     )}
                   </div>
+
+                  {(selectedPack.status === 'approved' || selectedPack.status === 'scheduled') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onUpdateStatus(selectedPack.id, 'posted');
+                        showNotice(t.queue.noticePosted);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#EAEAEA] bg-white px-3.5 py-2 text-xs font-medium text-[#6D28D9] transition-colors hover:bg-[#F5F3FF] whitespace-nowrap"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>{t.queue.markPostedButton}</span>
+                    </button>
+                  )}
 
                   <button
                     type="button"

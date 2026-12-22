@@ -195,6 +195,7 @@ export default function App() {
                 ...p,
                 status,
                 scheduledFor: scheduledFor ?? p.scheduledFor,
+                postedAt: status === 'posted' ? p.postedAt : undefined,
                 updatedAt: new Date().toISOString(),
               }
             : p,
@@ -208,7 +209,13 @@ export default function App() {
     setPacks((prev) =>
       prev.map((p) =>
         p.id === packId
-          ? { ...p, status: updated.status, scheduledFor: updated.scheduledFor, updatedAt: updated.updatedAt }
+          ? {
+              ...p,
+              status: updated.status,
+              scheduledFor: updated.scheduledFor,
+              postedAt: updated.postedAt,
+              updatedAt: updated.updatedAt,
+            }
           : p,
       ),
     );

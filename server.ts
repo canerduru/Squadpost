@@ -1367,7 +1367,7 @@ export function createApp({
     };
     if (!status || !VALID_QUEUE_STATUSES.has(status)) {
       res.status(400).json({
-        error: 'Valid status (draft | approved | scheduled | rejected) is required.',
+        error: 'Valid status (draft | approved | scheduled | posted | rejected) is required.',
       });
       return;
     }

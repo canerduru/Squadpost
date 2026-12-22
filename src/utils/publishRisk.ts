@@ -1,5 +1,6 @@
 import type { ContentPack, PlatformTab } from '../types/content';
 import { collectPackTexts, normalizeForLocale } from './contentGuardrails';
+import { packPublishTime } from './posting';
 
 export type PublishRiskRule = 'duplicate' | 'cadence' | 'hashtags' | 'engagementBait' | 'promptLeak';
 
@@ -76,7 +77,7 @@ export function sameBrandOthers(pack: ContentPack, others: ContentPack[]): Conte
 
 function duplicateRisks(pack: ContentPack, others: ContentPack[]): PublishRisk[] {
   const candidates = sameBrandOthers(pack, others).filter(
-    (other) => other.status === 'scheduled' || other.status === 'approved',
+    (other) => other.status === 'scheduled' || other.status === 'approved' || other.status === 'posted',
   );
   const risks: PublishRisk[] = [];
   for (const [platform, text] of platformTexts(pack)) {
@@ -166,12 +167,10 @@ const igPosts = (p: ContentPack) => (p.carousel ? 1 : 0) + (p.reels ? 1 : 0);
 export function assessCadenceRisks(pack: ContentPack, others: ContentPack[], scheduledForIso: string): PublishRisk[] {
   const when = Date.parse(scheduledForIso);
   if (Number.isNaN(when)) return [];
-  const nearby = sameBrandOthers(pack, others).filter(
-    (other) =>
-      other.status === 'scheduled' &&
-      other.scheduledFor !== undefined &&
-      Math.abs(Date.parse(other.scheduledFor) - when) < CADENCE_WINDOW_MS,
-  );
+  const nearby = sameBrandOthers(pack, others).filter((other) => {
+    const at = packPublishTime(other);
+    return at !== undefined && Math.abs(Date.parse(at) - when) < CADENCE_WINDOW_MS;
+  });
   const risks: PublishRisk[] = [];
   if (xPosts(pack) > 0) {
     const count = nearby.reduce((sum, other) => sum + xPosts(other), xPosts(pack));

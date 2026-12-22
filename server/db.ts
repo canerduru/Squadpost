@@ -3,6 +3,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { SEED_BRANDS, SEED_PACKS } from '../src/data/seedData.ts';
 import { isPostAngle } from '../src/utils/postAngles.ts';
+import { sanitizePostedLinks } from '../src/utils/posting.ts';
 import { parseStoredQuality } from './packCritic.ts';
 import type {
   BrandProfile,
@@ -26,6 +27,7 @@ export const VALID_QUEUE_STATUSES: ReadonlySet<QueueStatus> = new Set([
   'draft',
   'approved',
   'scheduled',
+  'posted',
   'rejected',
 ]);
 
@@ -63,6 +65,8 @@ interface PackRow {
   reels_json: string | null;
   angle: string | null;
   quality_json: string | null;
+  posted_at: string | null;
+  posted_links_json: string | null;
 }
 
 interface BrandExtPayload {
@@ -151,6 +155,13 @@ function rowToPack(row: PackRow): ContentPack {
   }
   if (row.reels_json) {
     pack.reels = JSON.parse(row.reels_json) as ReelsBlueprint;
+  }
+  if (row.posted_at) {
+    pack.postedAt = row.posted_at;
+  }
+  const postedLinks = row.posted_links_json ? sanitizePostedLinks(JSON.parse(row.posted_links_json)) : undefined;
+  if (postedLinks) {
+    pack.postedLinks = postedLinks;
   }
 
   return pack;
@@ -290,6 +301,12 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
   if (!packColumns.some((col) => col.name === 'quality_json')) {
     db.exec('ALTER TABLE packs ADD COLUMN quality_json TEXT;');
   }
+  if (!packColumns.some((col) => col.name === 'posted_at')) {
+    db.exec('ALTER TABLE packs ADD COLUMN posted_at TEXT;');
+  }
+  if (!packColumns.some((col) => col.name === 'posted_links_json')) {
+    db.exec('ALTER TABLE packs ADD COLUMN posted_links_json TEXT;');
+  }
 
   const upsertBrandStmt = db.prepare(`
     INSERT INTO brands (
@@ -312,14 +329,15 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
       updated_at = excluded.updated_at
   `);
 
-  // status and scheduled_for change only through updatePackStatus: a debounced content save
-  // sent before an approve/schedule click must not revert them.
+  // status, scheduled_for and posted_at change only through updatePackStatus: a debounced content
+  // save sent before an approve/schedule/post click must not revert them.
   const upsertPackStmt = db.prepare(`
     INSERT INTO packs (
       id, brand_id, title, source_type, source_input, source_audio_name,
       status, created_at, updated_at, scheduled_for,
-      formats_json, x_post_json, carousel_json, reels_json, angle, quality_json
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      formats_json, x_post_json, carousel_json, reels_json, angle, quality_json,
+      posted_at, posted_links_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       brand_id = excluded.brand_id,
       title = excluded.title,
@@ -332,7 +350,8 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
       carousel_json = excluded.carousel_json,
       reels_json = excluded.reels_json,
       angle = excluded.angle,
-      quality_json = excluded.quality_json
+      quality_json = excluded.quality_json,
+      posted_links_json = excluded.posted_links_json
   `);
 
   const getMetaStmt = db.prepare('SELECT value FROM workspace_meta WHERE key = ?');
@@ -390,6 +409,8 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
         pack.carousel ? JSON.stringify(pack.carousel) : null,
         pack.reels ? JSON.stringify(pack.reels) : null,
         isPostAngle(pack.angle) ? pack.angle : null,
+        null,
+        null,
         null,
       );
     });
@@ -531,12 +552,14 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
 
     savePack(pack: ContentPack): ContentPack {
       const now = new Date().toISOString();
-      const { angle: rawAngle, quality: rawQuality, ...rest } = pack;
+      const { angle: rawAngle, quality: rawQuality, postedLinks: rawLinks, postedAt: _postedAt, ...rest } = pack;
       const quality = parseStoredQuality(rawQuality);
+      const postedLinks = sanitizePostedLinks(rawLinks);
       const updated: ContentPack = {
         ...rest,
         ...(isPostAngle(rawAngle) ? { angle: rawAngle } : {}),
         ...(quality ? { quality } : {}),
+        ...(postedLinks ? { postedLinks } : {}),
         createdAt: pack.createdAt || now,
         updatedAt: now,
       };
@@ -558,6 +581,9 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
         updated.reels ? JSON.stringify(updated.reels) : null,
         updated.angle ?? null,
         updated.quality ? JSON.stringify(updated.quality) : null,
+        // Only a newly inserted pack takes posted_at here; existing rows keep theirs (see the upsert).
+        updated.status === 'posted' ? now : null,
+        updated.postedLinks ? JSON.stringify(updated.postedLinks) : null,
       );
       return this.getPack(updated.id) ?? updated;
     },
@@ -572,15 +598,17 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
 
       const updatedAt = new Date().toISOString();
       const nextScheduledFor = scheduledFor ?? existing.scheduledFor;
+      const postedAt = status === 'posted' ? (existing.postedAt ?? updatedAt) : undefined;
 
       db.prepare(
-        'UPDATE packs SET status = ?, scheduled_for = ?, updated_at = ? WHERE id = ?',
-      ).run(status, nextScheduledFor ?? null, updatedAt, packId);
+        'UPDATE packs SET status = ?, scheduled_for = ?, posted_at = ?, updated_at = ? WHERE id = ?',
+      ).run(status, nextScheduledFor ?? null, postedAt ?? null, updatedAt, packId);
 
       return {
         ...existing,
         status,
         scheduledFor: nextScheduledFor,
+        postedAt,
         updatedAt,
       };
     },

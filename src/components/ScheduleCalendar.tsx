@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
 import type { BrandProfile, ContentPack } from '../types/content';
+import { packPublishTime } from '../utils/posting';
 import { getWeeklyBrandCoverage } from '../utils/studioHelpers';
 
 interface ScheduleCalendarProps {
@@ -71,29 +72,31 @@ export function ScheduleCalendar({
     [brands, packs],
   );
 
-  const scheduledPacks = useMemo(() => {
+  // Scheduled packs, and posted ones on the day they went out, so posting does not empty the calendar.
+  const calendarPacks = useMemo(() => {
     return packs
       .filter((pack) => {
-        if (pack.status !== 'scheduled' || !pack.scheduledFor) return false;
+        const at = packPublishTime(pack);
+        if (!at) return false;
         if (brandFilter !== 'all' && pack.brandId !== brandFilter) return false;
-        return !Number.isNaN(new Date(pack.scheduledFor).getTime());
+        return !Number.isNaN(new Date(at).getTime());
       })
       .sort(
         (a, b) =>
-          new Date(a.scheduledFor!).getTime() - new Date(b.scheduledFor!).getTime(),
+          new Date(packPublishTime(a)!).getTime() - new Date(packPublishTime(b)!).getTime(),
       );
   }, [packs, brandFilter]);
 
   const packsByDay = useMemo(() => {
     const map = new Map<string, ContentPack[]>();
-    for (const pack of scheduledPacks) {
-      const key = toDayKey(new Date(pack.scheduledFor!));
+    for (const pack of calendarPacks) {
+      const key = toDayKey(new Date(packPublishTime(pack)!));
       const existing = map.get(key) ?? [];
       existing.push(pack);
       map.set(key, existing);
     }
     return map;
-  }, [scheduledPacks]);
+  }, [calendarPacks]);
 
   const days = useMemo(
     () => (range === 'week' ? buildWeekDays(anchorDate) : buildMonthGridDays(anchorDate)),
@@ -323,7 +326,7 @@ export function ScheduleCalendar({
                     <div className="space-y-1.5">
                       {dayPacks.map((pack) => {
                         const brand = brandMap.get(pack.brandId);
-                        const timeStr = new Date(pack.scheduledFor!).toLocaleTimeString(locale, {
+                        const timeStr = new Date(packPublishTime(pack)!).toLocaleTimeString(locale, {
                           hour: '2-digit',
                           minute: '2-digit',
                           hour12: false,
@@ -357,6 +360,11 @@ export function ScheduleCalendar({
                                 {platformTags.join('·')}
                               </span>
                             </div>
+                            {pack.status === 'posted' && (
+                              <div className="mt-0.5 font-mono text-[9.5px] font-medium text-[#6D28D9]">
+                                {t.queue.statusPosted}
+                              </div>
+                            )}
                             <div className="mt-0.5 truncate text-[11px] font-medium text-[#222222]">
                               {pack.title}
                             </div>
@@ -371,7 +379,7 @@ export function ScheduleCalendar({
           </div>
         </div>
 
-        {scheduledPacks.length === 0 && (
+        {calendarPacks.length === 0 && (
           <div className="border-t border-[#EAEAEA] bg-[#FAFAFA]/60 px-5 py-3 text-xs text-[#666666]">
             {t.queue.calendarNoScheduledHint}
           </div>
