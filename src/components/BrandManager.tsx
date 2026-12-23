@@ -30,7 +30,7 @@ interface BrandManagerProps {
   brands: BrandProfile[];
   activeBrandId: string;
   onSelectActiveBrand: (brandId: string) => void;
-  onSaveBrand: (brand: BrandProfile) => void;
+  onSaveBrand: (brand: BrandProfile) => void | Promise<void>;
   onDeleteBrand: (brandId: string) => Promise<void>;
 }
 
@@ -198,8 +198,9 @@ export function BrandManager({
 
   const commitDraft = (next: BrandProfile, notice?: string) => {
     setDraft(next);
-    onSaveBrand(next);
+    const saved = onSaveBrand(next);
     if (notice) triggerNotice(notice);
+    return saved;
   };
 
   const handleLoadAccounts = async () => {
@@ -956,7 +957,7 @@ export function BrandManager({
                   }
                   onCommit={(update) => {
                     const current = draftRef.current;
-                    if (current?.id === draft.id) commitDraft({ ...current, cast: update(current.cast ?? []) });
+                    if (current?.id === draft.id) return commitDraft({ ...current, cast: update(current.cast ?? []) });
                   }}
                 />
               ) : (

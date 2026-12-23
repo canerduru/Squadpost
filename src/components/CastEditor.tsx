@@ -22,7 +22,7 @@ interface CastEditorProps {
   brandId: string;
   cast: CastMember[];
   onChange: (update: CastUpdate) => void;
-  onCommit: (update: CastUpdate) => void;
+  onCommit: (update: CastUpdate) => void | Promise<void>;
 }
 
 const patchMember =
@@ -50,7 +50,7 @@ export function CastEditor({ brandId, cast, onChange, onCommit }: CastEditorProp
   const [uploadingId, setUploadingId] = useState<string | null>(null);
   const [uploadErrorId, setUploadErrorId] = useState<string | null>(null);
   const [describingId, setDescribingId] = useState<string | null>(null);
-  const [describeErrorId, setDescribeErrorId] = useState<string | null>(null);
+  const [describeError, setDescribeError] = useState<{ id: string; text: string } | null>(null);
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -104,13 +104,18 @@ export function CastEditor({ brandId, cast, onChange, onCommit }: CastEditorProp
   };
 
   const describeFromReferences = async (member: CastMember) => {
-    setDescribeErrorId(null);
+    if (member.look.trim() && !window.confirm(t.brands.castDescribeLookConfirm)) return;
+    setDescribeError(null);
     setDescribingId(member.id);
     try {
+      // The server reads the character from the saved brand, so save the draft first.
+      await onCommit((current) => current);
       const look = await describeLook(brandId, member.id);
       if (mounted.current) onCommit((current) => patchMember(member.id, () => ({ look }))(current));
-    } catch {
-      if (mounted.current) setDescribeErrorId(member.id);
+    } catch (err) {
+      const code = (err as { code?: string }).code;
+      const errors = t.brands.castDescribeLookErrors as Record<string, string>;
+      if (mounted.current) setDescribeError({ id: member.id, text: (code && errors[code]) || t.brands.castDescribeLookError });
     } finally {
       if (mounted.current) setDescribingId(null);
     }
@@ -212,9 +217,9 @@ export function CastEditor({ brandId, cast, onChange, onCommit }: CastEditorProp
               )}
               <span>{t.brands.castDescribeLook}</span>
             </button>
-            {describeErrorId === member.id && (
+            {describeError?.id === member.id && (
               <p role="alert" className="mt-1.5 text-xs text-[#B91C1C]">
-                {t.brands.castDescribeLookError}
+                {describeError.text}
               </p>
             )}
           </div>

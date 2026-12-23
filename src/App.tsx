@@ -33,6 +33,7 @@ export default function App() {
   const [saveFailed, setSaveFailed] = useState(false);
   const saveTimersRef = useRef<Map<string, number>>(new Map());
   const pendingSavesRef = useRef(createPendingSaves());
+  const inFlightSavesRef = useRef<Map<string, Promise<boolean>>>(new Map());
 
   const clearPendingSaves = useCallback((packId?: string) => {
     if (packId) {
@@ -50,8 +51,8 @@ export default function App() {
   }, []);
 
   // Both only touch refs and state setters, so any render's copy behaves the same.
-  function sendSave(pack: ContentPack, keepalive = false) {
-    void storageService
+  function sendSave(pack: ContentPack, keepalive = false): Promise<boolean> {
+    const done = storageService
       .savePack(pack, { keepalive })
       .then(
         () => true,
@@ -59,6 +60,7 @@ export default function App() {
       )
       .then((ok) => {
         const next = pendingSavesRef.current.settle(pack, ok);
+        if (inFlightSavesRef.current.get(pack.id) === done) inFlightSavesRef.current.delete(pack.id);
         if (ok) setSaveFailed(false);
         if (next === 'retry') {
           setSaveFailed(true);
@@ -66,7 +68,29 @@ export default function App() {
         } else if (next === 'next' && !saveTimersRef.current.has(pack.id)) {
           scheduleSave(pack.id, 0);
         }
+        return ok;
       });
+    inFlightSavesRef.current.set(pack.id, done);
+    return done;
+  }
+
+  // Sends the pack's pending edits now and resolves once nothing is queued or in flight; rejects if a save fails.
+  async function flushPackSave(packId: string): Promise<void> {
+    for (;;) {
+      const inFlight = inFlightSavesRef.current.get(packId);
+      if (inFlight) {
+        if (!(await inFlight)) throw new Error('save_failed');
+        continue;
+      }
+      const timer = saveTimersRef.current.get(packId);
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+        saveTimersRef.current.delete(packId);
+      }
+      const pack = pendingSavesRef.current.take(packId);
+      if (!pack) return;
+      if (!(await sendSave(pack))) throw new Error('save_failed');
+    }
   }
 
   function scheduleSave(packId: string, delayMs: number) {
@@ -376,6 +400,7 @@ export default function App() {
               selectedPackId={selectedPackId}
               onSelectPack={setSelectedPackId}
               onUpdatePack={handleUpdatePack}
+              onFlushPackSave={flushPackSave}
               onUpdateStatus={handleUpdatePackStatus}
               onDeletePack={handleDeletePack}
               onPacksSynced={handlePacksSynced}

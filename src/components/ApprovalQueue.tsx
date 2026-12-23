@@ -81,6 +81,7 @@ interface ApprovalQueueProps {
   selectedPackId: string | null;
   onSelectPack: (packId: string | null) => void;
   onUpdatePack: (pack: ContentPack) => void;
+  onFlushPackSave: (packId: string) => Promise<void>;
   onUpdateStatus: (
     packId: string,
     status: QueueStatus,
@@ -99,6 +100,7 @@ export function ApprovalQueue({
   selectedPackId,
   onSelectPack,
   onUpdatePack,
+  onFlushPackSave,
   onUpdateStatus,
   onDeletePack,
   onPacksSynced,
@@ -2346,7 +2348,12 @@ export function ApprovalQueue({
                         pack={selectedPack}
                         brand={selectedBrand}
                         onUpdatePack={onUpdatePack}
+                        onPatchPack={patchPack}
+                        onFlushPackSave={onFlushPackSave}
                       />
+                    )}
+                    {selectedPack.production && (
+                      <p className="text-[11px] text-[#666666]">{t.production.reelsHint}</p>
                     )}
 
                     <ReelsStoryboard

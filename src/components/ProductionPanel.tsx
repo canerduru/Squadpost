@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { exportBlender, uploadEpisodeVideo } from '../services/episodeAdapter';
 import { renderAdapter, type ReelsRenderResult } from '../services/renderAdapter';
-import type { BrandProfile, ContentPack, FlowClip, Shot, ShotPlan } from '../types/content';
+import type { BrandProfile, ContentPack, FlowClip, ReelsBlueprint, Shot, ShotPlan } from '../types/content';
 import { planToReels, validateShotPlan, type PlanIssue } from '../utils/episodeRules';
 import {
   buildClipPrompt,
@@ -12,13 +12,14 @@ import {
   draftCredits,
   episodeCredits,
   lintClip,
-  splitIntoClips,
 } from '../utils/flowClips';
 
 interface ProductionPanelProps {
   pack: ContentPack;
   brand: BrandProfile;
   onUpdatePack: (pack: ContentPack) => void;
+  onPatchPack: (packId: string, patch: (latest: ContentPack) => ContentPack) => void;
+  onFlushPackSave: (packId: string) => Promise<void>;
 }
 
 const fieldClass =
@@ -32,14 +33,17 @@ const monoBoxClass =
 
 function BlurField({
   value,
+  label,
   onCommit,
   multiline = false,
 }: {
   value: string;
+  label: string;
   onCommit: (next: string) => void;
   multiline?: boolean;
 }) {
   const props = {
+    'aria-label': label,
     defaultValue: value,
     className: fieldClass,
     onBlur: (e: { target: { value: string } }) => {
@@ -52,23 +56,34 @@ function BlurField({
 function CopyButton({ text, warn }: { text: string; warn: boolean }) {
   const { t } = useLanguage();
   const [armed, setArmed] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [state, setState] = useState<'copied' | 'failed' | null>(null);
 
   const handleClick = async () => {
     if (warn && !armed) {
       setArmed(true);
       return;
     }
-    await navigator.clipboard.writeText(text);
     setArmed(false);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    try {
+      await navigator.clipboard.writeText(text);
+      setState('copied');
+    } catch {
+      setState('failed');
+    }
+    setTimeout(() => setState(null), 1500);
   };
 
+  const label = state === 'copied' ? t.common.copied : state === 'failed' ? t.common.copyFailed : armed ? t.production.copyAnyway : t.production.copy;
+
   return (
-    <button type="button" onClick={() => void handleClick()} className={buttonClass}>
-      {copied ? <Check className="h-3 w-3 text-[#15803D]" /> : <Copy className="h-3 w-3 text-[#666666]" />}
-      <span>{copied ? t.common.copied : armed ? t.production.copyAnyway : t.production.copy}</span>
+    <button
+      type="button"
+      onClick={() => void handleClick()}
+      onBlur={() => setArmed(false)}
+      className={buttonClass}
+    >
+      {state === 'copied' ? <Check className="h-3 w-3 text-[#15803D]" /> : <Copy className="h-3 w-3 text-[#666666]" />}
+      <span aria-live="polite">{label}</span>
     </button>
   );
 }
@@ -77,7 +92,7 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
   return <h4 className="text-xs font-semibold uppercase tracking-wide text-[#666666]">{children}</h4>;
 }
 
-export function ProductionPanel({ pack, brand, onUpdatePack }: ProductionPanelProps) {
+export function ProductionPanel({ pack, brand, onUpdatePack, onPatchPack, onFlushPackSave }: ProductionPanelProps) {
   const { t, fmt } = useLanguage();
   const production = pack.production;
   const [exporting, setExporting] = useState(false);
@@ -109,33 +124,55 @@ export function ProductionPanel({ pack, brand, onUpdatePack }: ProductionPanelPr
 
   if (!production || !plan) return null;
 
+  const usedCastIds = new Set(plan.characters.map((c) => c.castId));
   const nameOf = (slot: string) => `@${cast[slot]?.name || slot}`;
 
-  const applyPlan = (nextPlan: ShotPlan) => {
-    const clips = splitIntoClips(nextPlan, needsVoice).map((clip): FlowClip => {
-      const previous = production.clips.find(
-        (c) => c.n === clip.n && c.startSec === clip.startSec && c.endSec === clip.endSec,
-      );
-      return previous?.producedAt ? { ...clip, producedAt: previous.producedAt } : clip;
-    });
+  // Shot times are not editable, so clips stay as they are. Only the plan's text reaches the Reels scenes.
+  const mergeReels = (old: ReelsBlueprint | undefined, nextPlan: ShotPlan): ReelsBlueprint => {
+    const fresh = planToReels(nextPlan, old?.caption ?? '');
+    if (!old) return fresh;
+    return {
+      ...old,
+      targetDurationSec: fresh.targetDurationSec,
+      scenes: fresh.scenes.map((scene) => {
+        const previous = old.scenes.find((s) => s.id === scene.id);
+        return previous
+          ? {
+              ...previous,
+              sceneNumber: scene.sceneNumber,
+              startSec: scene.startSec,
+              endSec: scene.endSec,
+              onScreenText: scene.onScreenText,
+              voiceover: scene.voiceover,
+            }
+          : scene;
+      }),
+    };
+  };
+
+  const editShot = (n: number, patch: Partial<Shot>) => {
+    const nextPlan = { ...plan, shots: plan.shots.map((s) => (s.n === n ? { ...s, ...patch } : s)) };
     onUpdatePack({
       ...pack,
-      production: { ...production, plan: nextPlan, clips },
-      reels: planToReels(nextPlan, pack.reels?.caption ?? ''),
+      production: { ...production, plan: nextPlan },
+      reels: mergeReels(pack.reels, nextPlan),
     });
   };
 
-  const editShot = (n: number, patch: Partial<Shot>) =>
-    applyPlan({ ...plan, shots: plan.shots.map((s) => (s.n === n ? { ...s, ...patch } : s)) });
-
   const mapCast = (index: number, castId: string) =>
-    applyPlan({
-      ...plan,
-      characters: plan.characters.map((c, i) => {
-        if (i !== index) return c;
-        const { castId: _old, ...rest } = c;
-        return castId ? { ...rest, castId } : rest;
-      }),
+    onUpdatePack({
+      ...pack,
+      production: {
+        ...production,
+        plan: {
+          ...plan,
+          characters: plan.characters.map((c, i) => {
+            if (i !== index) return c;
+            const { castId: _old, ...rest } = c;
+            return castId ? { ...rest, castId } : rest;
+          }),
+        },
+      },
     });
 
   const toggleProduced = (clip: FlowClip) => {
@@ -154,11 +191,20 @@ export function ProductionPanel({ pack, brand, onUpdatePack }: ProductionPanelPr
     setExporting(true);
     setMessage(null);
     try {
+      await onFlushPackSave(pack.id);
       const { relativeDir, exportedAt } = await exportBlender(pack.id);
       setExportedDir(relativeDir);
-      onUpdatePack({ ...pack, production: { ...production, exportedAt } });
+      onPatchPack(pack.id, (latest) =>
+        latest.production ? { ...latest, production: { ...latest.production, exportedAt } } : latest,
+      );
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : t.production.exportError);
+      setMessage(
+        err instanceof Error && err.message === 'save_failed'
+          ? t.production.saveFailed
+          : err instanceof Error
+            ? err.message
+            : t.production.exportError,
+      );
     } finally {
       setExporting(false);
     }
@@ -168,8 +214,13 @@ export function ProductionPanel({ pack, brand, onUpdatePack }: ProductionPanelPr
     setUploading(true);
     setMessage(null);
     try {
+      await onFlushPackSave(pack.id);
       setVideo(await uploadEpisodeVideo(pack.id, file));
     } catch (err) {
+      if (err instanceof Error && err.message === 'save_failed') {
+        setMessage(t.production.saveFailed);
+        return;
+      }
       const code = (err as { code?: string }).code;
       const errors = t.production.uploadError as Record<string, string>;
       setMessage((code && errors[code]) || t.production.uploadErrorFallback);
@@ -220,12 +271,12 @@ export function ProductionPanel({ pack, brand, onUpdatePack }: ProductionPanelPr
           <table className="w-full min-w-[720px] border-separate border-spacing-y-1.5 text-left text-xs">
             <thead className="text-[11px] text-[#666666]">
               <tr>
-                <th className="w-16 font-medium">{t.production.colTime}</th>
-                <th className="font-medium">{t.production.colCamera}</th>
-                <th className="font-medium">{t.production.colAction}</th>
-                <th className="w-28 font-medium">{t.production.colCharacters}</th>
-                <th className="font-medium">{t.production.colDialogue}</th>
-                <th className="font-medium">{t.production.colText}</th>
+                <th scope="col" className="w-16 font-medium">{t.production.colTime}</th>
+                <th scope="col" className="font-medium">{t.production.colCamera}</th>
+                <th scope="col" className="font-medium">{t.production.colAction}</th>
+                <th scope="col" className="w-28 font-medium">{t.production.colCharacters}</th>
+                <th scope="col" className="font-medium">{t.production.colDialogue}</th>
+                <th scope="col" className="font-medium">{t.production.colText}</th>
               </tr>
             </thead>
             <tbody>
@@ -235,10 +286,10 @@ export function ProductionPanel({ pack, brand, onUpdatePack }: ProductionPanelPr
                     {shot.startSec}–{shot.endSec}
                   </td>
                   <td className="pr-2">
-                    <BlurField value={shot.camera} onCommit={(camera) => editShot(shot.n, { camera })} multiline />
+                    <BlurField value={shot.camera} label={`${t.production.colCamera} ${shot.n}`} onCommit={(camera) => editShot(shot.n, { camera })} multiline />
                   </td>
                   <td className="pr-2">
-                    <BlurField value={shot.action} onCommit={(action) => editShot(shot.n, { action })} multiline />
+                    <BlurField value={shot.action} label={`${t.production.colAction} ${shot.n}`} onCommit={(action) => editShot(shot.n, { action })} multiline />
                   </td>
                   <td className="pr-2 pt-1.5 font-mono text-[11px] text-[#111111]">
                     {shot.characterSlots.map(nameOf).join(', ')}
@@ -249,6 +300,7 @@ export function ProductionPanel({ pack, brand, onUpdatePack }: ProductionPanelPr
                         <span className="shrink-0 font-mono text-[11px] text-[#666666]">{nameOf(d.slot)}:</span>
                         <BlurField
                           value={d.line}
+                          label={`${t.production.colDialogue} ${shot.n}.${i + 1}`}
                           onCommit={(line) =>
                             editShot(shot.n, {
                               dialogue: shot.dialogue.map((x, j) => (j === i ? { ...x, line } : x)),
@@ -261,6 +313,7 @@ export function ProductionPanel({ pack, brand, onUpdatePack }: ProductionPanelPr
                   <td>
                     <BlurField
                       value={shot.onScreenText}
+                      label={`${t.production.colText} ${shot.n}`}
                       onCommit={(onScreenText) => editShot(shot.n, { onScreenText })}
                     />
                   </td>
@@ -277,13 +330,17 @@ export function ProductionPanel({ pack, brand, onUpdatePack }: ProductionPanelPr
               <label key={character.slot} className="flex items-center gap-1.5 text-xs text-[#111111]">
                 <span className="font-mono text-[11px] text-[#666666]">{character.slot}</span>
                 <select
-                  value={character.castId ?? ''}
+                  value={(brand.cast ?? []).some((m) => m.id === character.castId) ? character.castId : ''}
                   onChange={(e) => mapCast(index, e.target.value)}
                   className={`${fieldClass} w-auto`}
                 >
                   <option value="">{t.production.castNew}</option>
                   {(brand.cast ?? []).map((member) => (
-                    <option key={member.id} value={member.id}>
+                    <option
+                      key={member.id}
+                      value={member.id}
+                      disabled={member.id !== character.castId && usedCastIds.has(member.id)}
+                    >
                       @{member.name}
                     </option>
                   ))}
@@ -296,7 +353,7 @@ export function ProductionPanel({ pack, brand, onUpdatePack }: ProductionPanelPr
 
       {production.path === 'flow' && (
         <div className="space-y-4">
-          {plan.language === 'TR' && hasDialogue && (
+          {needsVoice && plan.language === 'TR' && hasDialogue && (
             <div className="rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2.5 text-xs text-[#B45309]">
               {t.production.trSpeechWarning}
             </div>
@@ -313,7 +370,7 @@ export function ProductionPanel({ pack, brand, onUpdatePack }: ProductionPanelPr
                       <span className="font-mono text-[11px] text-[#666666]">{character.slot}</span>
                       <CopyButton text={prompt} warn={false} />
                     </div>
-                    <textarea readOnly rows={5} value={prompt} className={monoBoxClass} />
+                    <textarea readOnly rows={5} value={prompt} aria-label={`${t.production.referencesTitle}: ${character.slot}`} className={monoBoxClass} />
                   </div>
                 );
               })}
@@ -360,7 +417,7 @@ export function ProductionPanel({ pack, brand, onUpdatePack }: ProductionPanelPr
                       ))}
                     </div>
                   )}
-                  <textarea readOnly rows={6} value={prompt} className={monoBoxClass} />
+                  <textarea readOnly rows={6} value={prompt} aria-label={fmt(t.production.clipLabel, { n: clip.n })} className={monoBoxClass} />
                 </div>
               );
             })}
@@ -401,6 +458,7 @@ export function ProductionPanel({ pack, brand, onUpdatePack }: ProductionPanelPr
           <input
             ref={fileInput}
             type="file"
+            aria-label={t.production.uploadVideo}
             accept="video/mp4"
             disabled={uploading}
             onChange={(e) => {
@@ -417,7 +475,7 @@ export function ProductionPanel({ pack, brand, onUpdatePack }: ProductionPanelPr
           )}
         </div>
         {message && (
-          <div className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-xs text-[#B91C1C]">
+          <div role="alert" className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-xs text-[#B91C1C]">
             {message}
           </div>
         )}

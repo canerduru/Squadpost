@@ -423,7 +423,7 @@ export function MissionCockpit({
               <>
                 <div className="h-6 w-px bg-[#232C3F]" />
                 <div title={t.cockpit.flowCreditsHint}>
-                  <div className="font-mono text-xs tabular-nums text-[#A78BFA]">
+                  <div className="font-mono text-xs tabular-nums text-[#93C5FD]">
                     {fmt(t.cockpit.flowCredits, {
                       used: Math.round(monthlyCreditEstimate(packs, flowMonth)),
                       budget: monthlyBudget(flowMonth),

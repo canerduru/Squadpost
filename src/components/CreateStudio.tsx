@@ -59,9 +59,11 @@ export function CreateStudio({
   const episodeCapable = activeBrand?.projectType === 'ai_influencer' || cast.length > 0;
   const episode = episodeCapable && mode === 'episode';
 
+  // Only a brand switch resets these; a pack arriving later must not flip a choice the founder already made.
   useEffect(() => {
     setContinueSeries(hasEpisodes);
-  }, [activeBrand?.id, hasEpisodes]);
+    setEpisodeIdea('');
+  }, [activeBrand?.id]);
 
   // Audio recording / upload state
   const [isRecording, setIsRecording] = useState(false);
@@ -350,6 +352,7 @@ export function CreateStudio({
       setFormError(t.create.errEmptyText);
       return;
     }
+    setFormError(null);
     setIsGenerating(true);
     setLoadingStepIndex(0);
     try {
@@ -358,7 +361,7 @@ export function CreateStudio({
       onPackGenerated({
         id: `pack-${Date.now()}`,
         brandId: activeBrand.id,
-        title: result.title || 'Untitled Episode',
+        title: result.title || t.create.episodeUntitled,
         sourceType: 'text',
         sourceInput: idea,
         status: 'draft',
@@ -367,16 +370,16 @@ export function CreateStudio({
         formats: { xPost: false, carousel: false, reels: true },
         reels: result.reels,
         production: { path: activeBrand.productionPath ?? 'flow', plan: result.plan, needsVoice, clips: result.clips },
-        aiImagery: true,
+        aiImagery: (activeBrand.productionPath ?? 'flow') === 'flow',
       });
     } catch (err) {
       const e = err as Error & { code?: string; issues?: string[] };
+      const planIssues = t.production.planIssue as Record<string, string>;
+      const episodeErrors = t.create.episodeError as Record<string, string>;
       setFormError(
         e.code === 'plan_invalid'
-          ? fmt(t.create.episodePlanInvalid, { issues: (e.issues ?? []).join(', ') })
-          : e instanceof Error
-            ? e.message
-            : t.create.errGenFailed,
+          ? fmt(t.create.episodePlanInvalid, { issues: (e.issues ?? []).map((i) => planIssues[i] ?? i).join(' ') })
+          : (e.code && episodeErrors[e.code]) || (e instanceof Error ? e.message : t.create.errGenFailed),
       );
     } finally {
       setIsGenerating(false);
