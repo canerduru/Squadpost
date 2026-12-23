@@ -266,6 +266,8 @@ export interface ContentPack {
   postedAt?: string;
   // Links to the live posts, one per format (http(s) only).
   postedLinks?: PostedLinks;
+  // The founder's disclosure that images or video look real but are AI-generated (Instagram labels them).
+  aiImagery?: boolean;
   formats: FormatSelection;
   angle?: PostAngle;
   quality?: PackQuality;

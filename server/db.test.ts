@@ -314,6 +314,8 @@ test('opening a pre-angle database migrates packs table and keeps old rows', () 
     db.savePack({ ...old, postedLinks: { x: 'https://x.com/a/status/1' } });
     assert.equal(db.getPack('legacy-1')?.postedLinks?.x, 'https://x.com/a/status/1');
     assert.ok(db.getPack('legacy-1')?.postedAt);
+    db.savePack({ ...old, aiImagery: true });
+    assert.equal(db.getPack('legacy-1')?.aiImagery, true);
   } finally {
     db.close();
     fs.rmSync(path.dirname(dbPath), { recursive: true, force: true });
@@ -396,6 +398,19 @@ test('uploaded media URLs are remembered by content hash', () => {
     db.saveUploadedMediaUrl('abc', 'https://cdn.test/a.jpg');
     db.saveUploadedMediaUrl('abc', 'https://cdn.test/b.jpg');
     assert.equal(db.getUploadedMediaUrl('abc'), 'https://cdn.test/b.jpg');
+  } finally {
+    db.close();
+  }
+});
+
+test('the AI imagery flag is saved with content and survives reopening an older database', () => {
+  const db = createBrandDb(':memory:');
+  try {
+    const pack = { ...SEED_PACKS[0], id: 'pack-ai', brandId: SEED_BRANDS[0].id };
+    db.savePack({ ...pack, aiImagery: true });
+    assert.equal(db.getPack('pack-ai')?.aiImagery, true);
+    db.savePack({ ...pack, aiImagery: false });
+    assert.equal(db.getPack('pack-ai')?.aiImagery, undefined);
   } finally {
     db.close();
   }

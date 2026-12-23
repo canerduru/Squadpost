@@ -68,6 +68,7 @@ interface PackRow {
   quality_json: string | null;
   posted_at: string | null;
   posted_links_json: string | null;
+  ai_imagery: number | null;
 }
 
 interface BrandExtPayload {
@@ -163,6 +164,9 @@ function rowToPack(row: PackRow): ContentPack {
   const postedLinks = row.posted_links_json ? sanitizePostedLinks(JSON.parse(row.posted_links_json)) : undefined;
   if (postedLinks) {
     pack.postedLinks = postedLinks;
+  }
+  if (row.ai_imagery === 1) {
+    pack.aiImagery = true;
   }
 
   return pack;
@@ -349,6 +353,9 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
   if (!packColumns.some((col) => col.name === 'posted_links_json')) {
     db.exec('ALTER TABLE packs ADD COLUMN posted_links_json TEXT;');
   }
+  if (!packColumns.some((col) => col.name === 'ai_imagery')) {
+    db.exec('ALTER TABLE packs ADD COLUMN ai_imagery INTEGER;');
+  }
 
   const upsertBrandStmt = db.prepare(`
     INSERT INTO brands (
@@ -378,8 +385,8 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
       id, brand_id, title, source_type, source_input, source_audio_name,
       status, created_at, updated_at, scheduled_for,
       formats_json, x_post_json, carousel_json, reels_json, angle, quality_json,
-      posted_at, posted_links_json
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      posted_at, posted_links_json, ai_imagery
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       brand_id = excluded.brand_id,
       title = excluded.title,
@@ -393,7 +400,8 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
       reels_json = excluded.reels_json,
       angle = excluded.angle,
       quality_json = excluded.quality_json,
-      posted_links_json = excluded.posted_links_json
+      posted_links_json = excluded.posted_links_json,
+      ai_imagery = excluded.ai_imagery
   `);
 
   const getMetaStmt = db.prepare('SELECT value FROM workspace_meta WHERE key = ?');
@@ -451,6 +459,7 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
         pack.carousel ? JSON.stringify(pack.carousel) : null,
         pack.reels ? JSON.stringify(pack.reels) : null,
         isPostAngle(pack.angle) ? pack.angle : null,
+        null,
         null,
         null,
         null,
@@ -630,6 +639,7 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
         // Only a newly inserted pack takes posted_at here; existing rows keep theirs (see the upsert).
         updated.status === 'posted' ? now : null,
         updated.postedLinks ? JSON.stringify(updated.postedLinks) : null,
+        updated.aiImagery ? 1 : null,
       );
       return this.getPack(updated.id) ?? updated;
     },

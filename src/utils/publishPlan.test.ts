@@ -142,3 +142,12 @@ test('toZernioBody puts Instagram media and alt text in mediaItems and caps alt 
   assert.deepEqual(body.platforms, [{ platform: 'instagram', accountId: 'acc-ig' }]);
   assert.throws(() => toZernioBody(long, ['only-one'], { packId: p.id, brandId: brand.id, scheduledFor: 'T' }));
 });
+
+test('buildPublishPlan marks Instagram posts as AI-generated when the pack says it contains realistic AI imagery', () => {
+  const p = pack({ aiImagery: true });
+  const [x, carousel, reels] = buildPublishPlan(p, brand, artifacts(p)).posts;
+  assert.equal(x.platformOptions, undefined, 'X has no such field');
+  assert.deepEqual(carousel.platformOptions, { isAiGenerated: true });
+  assert.deepEqual(reels.platformOptions, { shareToFeed: true, isAiGenerated: true });
+  assert.equal(buildPublishPlan(pack(), brand, artifacts(pack())).posts[1].platformOptions, undefined);
+});

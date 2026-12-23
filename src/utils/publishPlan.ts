@@ -61,6 +61,7 @@ export function buildPublishPlan(
   const warnings: PlanWarningCode[] = [];
   const xAccount = brand.socialAccounts.zernioXAccountId?.trim() ?? '';
   const igAccount = brand.socialAccounts.zernioIgAccountId?.trim() ?? '';
+  const aiLabel = pack.aiImagery ? { isAiGenerated: true } : undefined;
 
   for (const target of chosen) {
     if (target === 'x' && pack.xPost) {
@@ -99,6 +100,7 @@ export function buildPublishPlan(
           type: 'image',
           altText: carousel.slides[idx] ? slideAltText(carousel.slides[idx]) : undefined,
         })),
+        ...(aiLabel ? { platformOptions: { ...aiLabel } } : {}),
       });
     }
 
@@ -112,7 +114,7 @@ export function buildPublishPlan(
         accountId: igAccount,
         content: pack.reels.caption,
         media: outputFile ? [{ path: outputFile, type: 'video' }] : [],
-        platformOptions: { shareToFeed: true },
+        platformOptions: { shareToFeed: true, ...aiLabel },
       });
     }
   }
