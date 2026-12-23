@@ -479,6 +479,7 @@ test('POST /api/publish/sync refreshes remote post states on demand', async () =
     scheduledRemotely(h.db);
     const res = await send(h.base, 'POST', '/api/publish/sync');
     assert.equal(res.status, 200);
+    assert.deepEqual((await res.json()).packs.map((p: ContentPack) => [p.id, p.status]), [[PACK_ID, 'posted']]);
     assert.equal(h.db.getPack(PACK_ID)!.status, 'posted');
     assert.equal(h.db.getPack(PACK_ID)!.postedLinks?.x, 'https://x.com/acme/status/9');
   } finally {

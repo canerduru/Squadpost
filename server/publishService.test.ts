@@ -102,12 +102,13 @@ test('sync treats a post Zernio no longer has as cancelled and leaves rows alone
   }
 });
 
-test('sync does not mark a pack posted while one of its posts was never sent to Zernio', async () => {
+test('sync marks a pack posted when every post sent to Zernio is published, ignoring cancelled ones and unsent formats', async () => {
   const { db, client } = syncFixture({ rx: leg('published', 'https://x.com/a/status/1'), rc: leg('published', 'https://instagram.com/p/1') });
   try {
     db.savePack({ ...db.getPack('p1')!, reels: SEED_PACKS[0].reels });
+    db.saveRemotePost({ packId: 'p1', target: 'reels', remoteId: 'old-reel', status: 'cancelled', scheduledFor: 'T' });
     await syncRemotePosts(db, client);
-    assert.equal(db.getPack('p1')!.status, 'scheduled', 'the Reel is still to be posted by hand');
+    assert.equal(db.getPack('p1')!.status, 'posted', 'the Reel was left out of this schedule on purpose');
   } finally {
     db.close();
   }

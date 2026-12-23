@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import type { BrandProfile, ContentPack } from '../src/types/content.ts';
 import { evaluatePackGuardrails, MAX_X_CHARS } from '../src/utils/contentGuardrails.ts';
-import { availableTargets, toZernioBody, type PlannedPost, type PublishTarget } from '../src/utils/publishPlan.ts';
+import { toZernioBody, type PlannedPost, type PublishTarget } from '../src/utils/publishPlan.ts';
 import type { BrandDb, RemotePostStatus } from './db.ts';
 import { resolveInsideRenders } from './renderWorker.ts';
 import { ZernioError, type ZernioClient, type ZernioPost } from './zernioService.ts';
@@ -107,9 +107,10 @@ export async function cancelScheduledRemotePosts(db: BrandDb, client: ZernioClie
   }
 }
 
-// Mirrors Zernio's outcome into SQLite. A pack becomes 'posted' once every post it contains is published;
-// post URLs fill empty link fields only, so links the founder typed stay.
-export async function syncRemotePosts(db: BrandDb, client: ZernioClient): Promise<void> {
+// Mirrors Zernio's outcome into SQLite. A pack becomes 'posted' once every post sent to Zernio is published
+// (cancelled ones from an earlier schedule do not count; formats left out are posted by hand).
+// Post URLs fill empty link fields only, so links the founder typed stay.
+export async function syncRemotePosts(db: BrandDb, client: ZernioClient): Promise<string[]> {
   const touched = new Set<string>();
   for (const row of db.listRemotePosts().filter((r) => r.status === 'scheduled')) {
     let post: ZernioPost;
@@ -145,9 +146,8 @@ export async function syncRemotePosts(db: BrandDb, client: ZernioClient): Promis
       }
     }
     if (filled) db.savePack({ ...pack, postedLinks: links });
-    const allPublished = availableTargets(pack).every((target) =>
-      rows.some((row) => row.target === target && row.status === 'published'),
-    );
-    if (allPublished) db.updatePackStatus(packId, 'posted');
+    const sent = rows.filter((row) => row.status !== 'cancelled');
+    if (sent.length > 0 && sent.every((row) => row.status === 'published')) db.updatePackStatus(packId, 'posted');
   }
+  return [...touched];
 }

@@ -694,8 +694,8 @@ export function createApp({
       return;
     }
     try {
-      await syncRemotePosts(db, client);
-      res.json({ ok: true });
+      const packIds = await syncRemotePosts(db, client);
+      res.json({ packs: packIds.map((id) => db.getPack(id)).filter(Boolean) });
     } catch (err) {
       res.status(500).json({ code: 'sync_failed', error: err instanceof Error ? err.message : 'Status sync failed.' });
     }
