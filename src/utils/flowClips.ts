@@ -87,6 +87,11 @@ export function buildClipPrompt(clip: FlowClip, plan: ShotPlan, cast: CastBySlot
     clip.n === 1 ? 'Start from the provided scene image.' : `Start from the last frame of clip ${clip.n - 1}.`,
   ];
   if (slots.length) lines.push(`Characters: ${slots.map((s) => handle(s, cast)).join(', ')}.`);
+  const seen = new Set([...sceneSlots(plan), ...slotsIn(plan.shots.filter((s) => s.endSec <= clip.startSec))]);
+  for (const slot of slots.filter((s) => !seen.has(s))) {
+    const description = cast[slot]?.look || plan.characters.find((c) => c.slot === slot)?.description || '';
+    lines.push(`Using the provided image for ${handle(slot, cast)}.`, `${handle(slot, cast)}: ${description}`);
+  }
   for (const shot of shots) {
     const said = shot.dialogue.map((d) => `${cast[d.slot]?.name || d.slot} says: ${d.line.replace(/["“”]/g, '')}`).join(' ');
     const line = sentences([named(shot.camera, cast), named(shot.action, cast), said, shot.sfx ? `SFX: ${named(shot.sfx, cast)}` : '']);

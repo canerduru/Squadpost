@@ -231,3 +231,16 @@ test('buildClipPrompt: an old multi-shot clip keeps one timed line per shot, in 
   assert.equal(lines[0], 'Vertical 9:16 video, 8 seconds.');
   assert.deepEqual(lines.slice(-2), ['[00:00-00:04] Medium shot. first.', '[00:04-00:08] Medium shot. second.']);
 });
+
+test('buildClipPrompt: a character who first appears after the scene image gets its look', () => {
+  const entering = planOf(8, [
+    shot(1, 0, 4, { action: 'Character A waits', characterSlots: ['A'] }),
+    shot(2, 4, 8, { action: 'Character B walks in', characterSlots: ['A', 'B'] }),
+  ]);
+  const clips = splitIntoClips(entering, false);
+  assert.ok(!buildScenePrompt(entering, bySlot).includes('@Bo'));
+  const second = buildClipPrompt(clips[1], entering, bySlot);
+  assert.ok(second.includes('Using the provided image for @Bo.'), second);
+  assert.ok(second.includes('@Bo: Bo look'), second);
+  assert.ok(!second.includes('@Ada: Ada look'), 'a character already in the scene image needs no look line');
+});
