@@ -1207,10 +1207,14 @@ export function CreateStudio({
             ) : isGenerating ? (
               <div className="flex items-center gap-2.5 text-xs text-[#111111]">
                 <Loader2 className="h-4 w-4 animate-spin shrink-0" />
-                <span className="font-medium">{loadingSteps[loadingStepIndex]}</span>
-                <span className="font-mono text-[#999999] tabular-nums">
-                  ({loadingStepIndex + 1}/{loadingSteps.length})
+                <span className="font-medium">
+                  {episode ? t.create.episodeLoading : loadingSteps[loadingStepIndex]}
                 </span>
+                {!episode && (
+                  <span className="font-mono text-[#999999] tabular-nums">
+                    ({loadingStepIndex + 1}/{loadingSteps.length})
+                  </span>
+                )}
               </div>
             ) : (
               <div className="flex items-center gap-2 text-xs text-[#666666]">
