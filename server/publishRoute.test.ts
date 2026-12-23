@@ -368,3 +368,101 @@ test('GET /api/publish/accounts lists Zernio accounts, and says when Zernio is n
     await off.close();
   }
 });
+
+function scheduledRemotely(db: BrandDb) {
+  connectedBrand(db);
+  savePack(db);
+  db.updatePackStatus(PACK_ID, 'scheduled', '2026-12-30T09:00:00.000Z');
+  db.saveRemotePost({ packId: PACK_ID, target: 'x', remoteId: 'remote-x', status: 'scheduled', scheduledFor: '2026-12-30T09:00:00.000Z' });
+  db.saveRemotePost({ packId: PACK_ID, target: 'carousel', remoteId: 'remote-c', status: 'published', scheduledFor: '2026-12-30T09:00:00.000Z' });
+}
+
+const send = (base: string, method: string, route: string, body?: unknown) =>
+  fetch(`${base}${route}`, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+
+test('moving a scheduled pack out of scheduled cancels its pending Zernio posts first', async () => {
+  const zernio = fakeZernio();
+  const h = await startApp(zernio.client);
+  try {
+    scheduledRemotely(h.db);
+    const res = await send(h.base, 'PATCH', `/api/packs/${PACK_ID}/status`, { status: 'approved' });
+    assert.equal(res.status, 200);
+    assert.deepEqual(zernio.calls.deletes, ['remote-x'], 'published posts are left alone');
+    assert.equal(h.db.listRemotePosts(PACK_ID).find((r) => r.target === 'x')!.status, 'cancelled');
+    assert.equal(h.db.getPack(PACK_ID)!.status, 'approved');
+  } finally {
+    await h.close();
+  }
+});
+
+test('a failed cancel refuses the status change, the pack delete and the brand delete', async () => {
+  const zernio = fakeZernio({ failDelete: true });
+  const h = await startApp(zernio.client);
+  try {
+    scheduledRemotely(h.db);
+    const patched = await send(h.base, 'PATCH', `/api/packs/${PACK_ID}/status`, { status: 'rejected' });
+    assert.equal(patched.status, 502);
+    assert.equal((await patched.json()).code, 'remote_cancel_failed');
+    assert.equal(h.db.getPack(PACK_ID)!.status, 'scheduled');
+
+    const deleted = await send(h.base, 'DELETE', `/api/packs/${PACK_ID}`);
+    assert.equal(deleted.status, 502);
+    assert.ok(h.db.getPack(PACK_ID));
+
+    const brandDeleted = await send(h.base, 'DELETE', `/api/brands/${SEED_BRANDS[0].id}`);
+    assert.equal(brandDeleted.status, 502);
+    assert.ok(h.db.getBrand(SEED_BRANDS[0].id));
+    assert.equal(h.db.listRemotePosts(PACK_ID).find((r) => r.target === 'x')!.status, 'scheduled');
+  } finally {
+    await h.close();
+  }
+});
+
+test('deleting a pack or brand with pending Zernio posts cancels them, then deletes', async () => {
+  const zernio = fakeZernio();
+  const h = await startApp(zernio.client);
+  try {
+    scheduledRemotely(h.db);
+    assert.equal((await send(h.base, 'DELETE', `/api/packs/${PACK_ID}`)).status, 204);
+    assert.deepEqual(zernio.calls.deletes, ['remote-x']);
+    assert.equal(h.db.getPack(PACK_ID), null);
+
+    scheduledRemotely(h.db);
+    assert.equal((await send(h.base, 'DELETE', `/api/brands/${SEED_BRANDS[0].id}`)).status, 204);
+    assert.deepEqual(zernio.calls.deletes, ['remote-x', 'remote-x']);
+    assert.equal(h.db.getBrand(SEED_BRANDS[0].id), null);
+  } finally {
+    await h.close();
+  }
+});
+
+test('without ZERNIO_API_KEY a pack with pending Zernio posts cannot leave scheduled silently', async () => {
+  const h = await startApp(null);
+  try {
+    scheduledRemotely(h.db);
+    const res = await send(h.base, 'PATCH', `/api/packs/${PACK_ID}/status`, { status: 'approved' });
+    assert.equal(res.status, 409);
+    assert.equal((await res.json()).code, 'zernio_not_configured');
+    assert.equal(h.db.getPack(PACK_ID)!.status, 'scheduled');
+    assert.equal((await send(h.base, 'PATCH', `/api/packs/${PACK_ID}/status`, { status: 'scheduled' })).status, 200);
+  } finally {
+    await h.close();
+  }
+});
+
+test('a demo reset cancels pending Zernio posts before wiping the data', async () => {
+  const zernio = fakeZernio({ failDelete: true });
+  const h = await startApp(zernio.client);
+  try {
+    scheduledRemotely(h.db);
+    const res = await send(h.base, 'POST', '/api/workspace/reset-demo');
+    assert.equal(res.status, 502);
+    assert.ok(h.db.getPack(PACK_ID), 'nothing is wiped while a post is still scheduled on Zernio');
+  } finally {
+    await h.close();
+  }
+});

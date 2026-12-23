@@ -607,6 +607,31 @@ export function createApp({
     }
   };
 
+  // A pack leaving 'scheduled' (status change or delete) must not still go out from Zernio. Answers the
+  // request and returns false when a pending post could not be cancelled.
+  const cancelPendingRemotePosts = async (res: Response, packIds: string[]): Promise<boolean> => {
+    const pending = packIds.filter((id) => db.listRemotePosts(id).some((row) => row.status === 'scheduled'));
+    if (pending.length === 0) return true;
+    const client = zernioClient();
+    if (!client) {
+      res.status(409).json({
+        code: 'zernio_not_configured',
+        error: 'This pack has posts scheduled on Zernio, but ZERNIO_API_KEY is not set to cancel them.',
+      });
+      return false;
+    }
+    try {
+      for (const id of pending) await cancelScheduledRemotePosts(db, client, id);
+      return true;
+    } catch (err) {
+      res.status(502).json({
+        code: 'remote_cancel_failed',
+        error: `Could not cancel the scheduled Zernio posts: ${err instanceof Error ? err.message : 'unknown error'}`,
+      });
+      return false;
+    }
+  };
+
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({
       status: 'ok',
@@ -1358,9 +1383,10 @@ export function createApp({
     res.json(db.saveBrand({ ...(brand as BrandProfile), id, visualWorld }));
   });
 
-  app.delete('/api/brands/:id', (req: Request, res: Response) => {
+  app.delete('/api/brands/:id', async (req: Request, res: Response) => {
     const brandId = req.params.id;
     const brandPacks = db.listPacks({ brandId });
+    if (!(await cancelPendingRemotePosts(res, brandPacks.map((pack) => pack.id)))) return;
     for (const pack of brandPacks) {
       cleanupRenderDirsForPack(pack.id);
     }
@@ -1384,7 +1410,8 @@ export function createApp({
     res.json({ activeBrandId: brandId });
   });
 
-  app.post('/api/workspace/reset-demo', (_req: Request, res: Response) => {
+  app.post('/api/workspace/reset-demo', async (_req: Request, res: Response) => {
+    if (!(await cancelPendingRemotePosts(res, db.listPacks().map((pack) => pack.id)))) return;
     try {
       backupBeforeReset(db, backupDir);
     } catch (err) {
@@ -1446,7 +1473,7 @@ export function createApp({
     res.json(db.savePack({ ...(pack as ContentPack), id }));
   });
 
-  app.patch('/api/packs/:id/status', (req: Request, res: Response) => {
+  app.patch('/api/packs/:id/status', async (req: Request, res: Response) => {
     const { status, scheduledFor } = (req.body ?? {}) as {
       status?: QueueStatus;
       scheduledFor?: string;
@@ -1457,6 +1484,7 @@ export function createApp({
       });
       return;
     }
+    if (status !== 'scheduled' && !(await cancelPendingRemotePosts(res, [req.params.id]))) return;
     const updated = db.updatePackStatus(req.params.id, status, scheduledFor);
     if (!updated) {
       res.status(404).json({ error: 'Content pack not found.' });
@@ -1465,7 +1493,8 @@ export function createApp({
     res.json(updated);
   });
 
-  app.delete('/api/packs/:id', (req: Request, res: Response) => {
+  app.delete('/api/packs/:id', async (req: Request, res: Response) => {
+    if (!(await cancelPendingRemotePosts(res, [req.params.id]))) return;
     cleanupRenderDirsForPack(req.params.id);
     db.deletePack(req.params.id);
     res.status(204).end();
