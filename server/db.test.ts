@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { SEED_BRANDS, SEED_PACKS } from '../src/data/seedData.ts';
+import type { ContentPack } from '../src/types/content.ts';
 import { createBrandDb } from './db.ts';
 
 function createTempDbPath(): string {
@@ -96,10 +97,110 @@ test('Brand extensible profile_ext_json persists projectType, defaultFormats, st
     assert.equal(loaded?.projectType, 'ai_influencer');
     assert.equal(loaded?.defaultFormats?.xPost, false);
     assert.equal(loaded?.defaultFormats?.reels, true);
-    assert.equal(loaded?.storyPersona?.characterName, 'Lina');
+    assert.equal(loaded?.cast?.[0].name, 'Lina');
+    assert.equal(loaded?.storyPersona && 'characterName' in loaded.storyPersona, false);
     assert.equal(loaded?.storyPersona?.narratorMode, 'separate_narrator');
     assert.equal(loaded?.storyPersona?.ttsVoiceId, 'voice_custom_lina_01');
     assert.equal(loaded?.customMetadata?.futureChannel, 'tiktok');
+  } finally {
+    db.close();
+  }
+});
+
+test('Brand cast and productionPath round-trip', () => {
+  const db = createBrandDb(':memory:');
+  try {
+    const member = (id: string, name: string) => ({
+      id,
+      name,
+      role: 'host',
+      personality: 'dry',
+      look: 'tall, red coat',
+      voice: 'low',
+      references: [{ path: `/refs/${id}.png`, publicUrl: '', view: 'front' as const }],
+    });
+    const cast = [member('c1', 'Lina'), member('c2', 'Kaan')];
+    db.saveBrand({ ...SEED_BRANDS[0], id: 'brand-cast', cast, productionPath: 'blender' });
+    const loaded = db.getBrand('brand-cast');
+    assert.deepEqual(loaded?.cast, cast);
+    assert.equal(loaded?.productionPath, 'blender');
+  } finally {
+    db.close();
+  }
+});
+
+test('opening a DB migrates a legacy persona into the cast and rewrites the stored JSON', () => {
+  const dbPath = createTempDbPath();
+  try {
+    const first = createBrandDb(dbPath);
+    const brandId = SEED_BRANDS[0].id;
+    first.close();
+
+    const raw = new DatabaseSync(dbPath);
+    raw
+      .prepare('UPDATE brands SET profile_ext_json = ? WHERE id = ?')
+      .run(
+        JSON.stringify({
+          storyPersona: { enabled: true, characterName: 'Lina', characterRole: 'host', visualIdentityPrompt: 'red coat', narratorMode: 'character' },
+        }),
+        brandId,
+      );
+    raw.close();
+
+    const reopened = createBrandDb(dbPath);
+    try {
+      const brand = reopened.getBrand(brandId);
+      assert.equal(brand?.cast?.[0].name, 'Lina');
+      assert.equal(brand?.storyPersona && 'characterName' in brand.storyPersona, false);
+    } finally {
+      reopened.close();
+    }
+
+    const check = new DatabaseSync(dbPath);
+    const row = check.prepare('SELECT profile_ext_json FROM brands WHERE id = ?').get(brandId) as { profile_ext_json: string };
+    check.close();
+    assert.match(row.profile_ext_json, /"cast"/);
+    assert.doesNotMatch(row.profile_ext_json, /characterName/);
+  } finally {
+    fs.rmSync(path.dirname(dbPath), { recursive: true, force: true });
+  }
+});
+
+test('pack production round-trips and survives a save that omits it', () => {
+  const db = createBrandDb(':memory:');
+  try {
+    const production = {
+      path: 'flow' as const,
+      needsVoice: false,
+      plan: {
+        durationSec: 16,
+        turns: 2,
+        language: 'TR' as const,
+        hook: 'Kapıyı kim açtı?',
+        ending: 'cliffhanger' as const,
+        characters: [{ slot: 'A', castId: 'c1', description: 'Lina' }],
+        shots: [1, 2].map((n) => ({
+          n,
+          startSec: (n - 1) * 8,
+          endSec: n * 8,
+          camera: 'close-up',
+          action: 'turns around',
+          characterSlots: ['A'],
+          onScreenText: '',
+          dialogue: [{ slot: 'A', line: 'Kim var orada?' }],
+          sfx: '',
+          transition: 'cut',
+        })),
+      },
+      clips: [{ n: 1, startSec: 0, endSec: 16, shotNumbers: [1, 2], model: 'veo-3.1-lite' as const, credits: 20 }],
+    };
+    const pack: ContentPack = { ...SEED_PACKS[0], id: 'pack-production', production };
+    db.savePack(pack);
+    assert.deepEqual(db.getPack('pack-production')?.production, production);
+
+    const { production: _drop, ...without } = pack;
+    db.savePack(without);
+    assert.deepEqual(db.getPack('pack-production')?.production, production);
   } finally {
     db.close();
   }

@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { SEED_BRANDS, SEED_PACKS } from '../src/data/seedData.ts';
 import { isPostAngle } from '../src/utils/postAngles.ts';
 import { sanitizePostedLinks, sanitizeTrendSource } from '../src/utils/posting.ts';
+import { migrateLegacyPersona } from '../src/utils/castMigration.ts';
 import { parseStoredQuality } from './packCritic.ts';
 import type {
   BrandProfile,
@@ -12,10 +13,13 @@ import type {
   BrandStoryPersona,
   BrandVisualKit,
   CarouselContent,
+  CastMember,
   ContentPack,
   FormatSelection,
   OutputLanguage,
+  PackProduction,
   PlatformTab,
+  ProductionPath,
   QueueStatus,
   ReelsBlueprint,
   VisualWorld,
@@ -70,12 +74,15 @@ interface PackRow {
   posted_links_json: string | null;
   ai_imagery: number | null;
   trend_source_json: string | null;
+  production_json: string | null;
 }
 
 interface BrandExtPayload {
   projectType?: BrandProjectType;
   defaultFormats?: FormatSelection;
   storyPersona?: BrandStoryPersona;
+  cast?: CastMember[];
+  productionPath?: ProductionPath;
   customMetadata?: Record<string, string>;
   visualWorld?: VisualWorld;
 }
@@ -88,8 +95,10 @@ function serializeBrandExt(brand: BrandProfile): string {
   if (brand.customMetadata && Object.keys(brand.customMetadata).length > 0) {
     ext.customMetadata = brand.customMetadata;
   }
+  if (brand.cast && brand.cast.length > 0) ext.cast = brand.cast;
+  if (brand.productionPath) ext.productionPath = brand.productionPath;
   if (brand.visualWorld) ext.visualWorld = brand.visualWorld;
-  return JSON.stringify(ext);
+  return JSON.stringify(migrateLegacyPersona(ext).ext);
 }
 
 function rowToBrand(row: BrandRow): BrandProfile {
@@ -111,6 +120,8 @@ function rowToBrand(row: BrandRow): BrandProfile {
     ...(ext.projectType ? { projectType: ext.projectType } : {}),
     ...(ext.defaultFormats ? { defaultFormats: ext.defaultFormats } : {}),
     ...(ext.storyPersona ? { storyPersona: ext.storyPersona } : {}),
+    ...(ext.cast ? { cast: ext.cast } : {}),
+    ...(ext.productionPath ? { productionPath: ext.productionPath } : {}),
     ...(ext.customMetadata ? { customMetadata: ext.customMetadata } : {}),
     ...(ext.visualWorld ? { visualWorld: ext.visualWorld } : {}),
     voiceMarkdown: row.voice_markdown,
@@ -172,6 +183,9 @@ function rowToPack(row: PackRow): ContentPack {
   const trendSource = row.trend_source_json ? sanitizeTrendSource(JSON.parse(row.trend_source_json)) : undefined;
   if (trendSource) {
     pack.trendSource = trendSource;
+  }
+  if (row.production_json) {
+    pack.production = JSON.parse(row.production_json) as PackProduction;
   }
 
   return pack;
@@ -364,6 +378,26 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
   if (!packColumns.some((col) => col.name === 'trend_source_json')) {
     db.exec('ALTER TABLE packs ADD COLUMN trend_source_json TEXT;');
   }
+  if (!packColumns.some((col) => col.name === 'production_json')) {
+    db.exec('ALTER TABLE packs ADD COLUMN production_json TEXT;');
+  }
+
+  const legacyBrandRows = db.prepare('SELECT id, profile_ext_json FROM brands').all() as Array<{
+    id: string;
+    profile_ext_json: string;
+  }>;
+  for (const row of legacyBrandRows) {
+    let parsed: BrandExtPayload;
+    try {
+      parsed = JSON.parse(row.profile_ext_json) as BrandExtPayload;
+    } catch {
+      continue;
+    }
+    const { ext, changed } = migrateLegacyPersona(parsed);
+    if (changed) {
+      db.prepare('UPDATE brands SET profile_ext_json = ? WHERE id = ?').run(JSON.stringify(ext), row.id);
+    }
+  }
 
   const upsertBrandStmt = db.prepare(`
     INSERT INTO brands (
@@ -393,8 +427,8 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
       id, brand_id, title, source_type, source_input, source_audio_name,
       status, created_at, updated_at, scheduled_for,
       formats_json, x_post_json, carousel_json, reels_json, angle, quality_json,
-      posted_at, posted_links_json, ai_imagery, trend_source_json
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      posted_at, posted_links_json, ai_imagery, trend_source_json, production_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       brand_id = excluded.brand_id,
       title = excluded.title,
@@ -410,7 +444,8 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
       quality_json = excluded.quality_json,
       posted_links_json = excluded.posted_links_json,
       ai_imagery = excluded.ai_imagery,
-      trend_source_json = excluded.trend_source_json
+      trend_source_json = excluded.trend_source_json,
+      production_json = excluded.production_json
   `);
 
   const getMetaStmt = db.prepare('SELECT value FROM workspace_meta WHERE key = ?');
@@ -468,6 +503,7 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
         pack.carousel ? JSON.stringify(pack.carousel) : null,
         pack.reels ? JSON.stringify(pack.reels) : null,
         isPostAngle(pack.angle) ? pack.angle : null,
+        null,
         null,
         null,
         null,
@@ -613,19 +649,21 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
 
     savePack(pack: ContentPack): ContentPack {
       const now = new Date().toISOString();
-      const { angle: rawAngle, quality: rawQuality, postedLinks: rawLinks, postedAt: _postedAt, trendSource: rawTrend, ...rest } = pack;
+      const { angle: rawAngle, quality: rawQuality, postedLinks: rawLinks, postedAt: _postedAt, trendSource: rawTrend, production: rawProduction, ...rest } = pack;
       const quality = parseStoredQuality(rawQuality);
       // Links missing from a save are kept (the server may have filled them from the posting service);
       // an emptied field ('') removes its link.
       const stored = this.getPack(pack.id);
       const postedLinks = sanitizePostedLinks({ ...stored?.postedLinks, ...(rawLinks ?? {}) });
       const trendSource = rawTrend === undefined ? stored?.trendSource : sanitizeTrendSource(rawTrend);
+      const production = rawProduction === undefined ? stored?.production : rawProduction;
       const updated: ContentPack = {
         ...rest,
         ...(isPostAngle(rawAngle) ? { angle: rawAngle } : {}),
         ...(quality ? { quality } : {}),
         ...(postedLinks ? { postedLinks } : {}),
         ...(trendSource ? { trendSource } : {}),
+        ...(production ? { production } : {}),
         createdAt: pack.createdAt || now,
         updatedAt: now,
       };
@@ -652,6 +690,7 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
         updated.postedLinks ? JSON.stringify(updated.postedLinks) : null,
         updated.aiImagery ? 1 : null,
         updated.trendSource ? JSON.stringify(updated.trendSource) : null,
+        updated.production ? JSON.stringify(updated.production) : null,
       );
       return this.getPack(updated.id) ?? updated;
     },
