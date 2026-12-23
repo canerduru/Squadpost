@@ -52,7 +52,7 @@ export function parseTrendItems(text: string, meta?: GroundingMetadata): TrendIt
     let source: TrendItem['source'] | undefined;
     for (const support of supports) {
       const segment = support.segment?.text?.trim();
-      if (!segment || !summary.includes(segment)) continue;
+      if (!segment || !line.includes(segment)) continue;
       const web = (support.groundingChunkIndices ?? []).map((i) => chunks[i]?.web).find((w) => w?.uri);
       if (web?.uri) {
         source = {

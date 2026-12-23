@@ -104,3 +104,13 @@ test('trend ideas must point at a known item and a valid angle', () => {
   ]);
   assert.deepEqual(parseTrendIdeasResponse(null, items), []);
 });
+
+test('a support whose text includes the date prefix still matches its line', () => {
+  const items = parseTrendItems('1. [2026-12-21] Anthropic released Claude Code 2.1.354.', {
+    groundingChunks: [{ web: { uri: 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/x', title: 'claudeupdates.dev' } }],
+    groundingSupports: [{ segment: { text: '[2026-12-21] Anthropic released Claude Code 2.1.354' }, groundingChunkIndices: [0] }],
+  });
+  assert.equal(items.length, 1);
+  assert.equal(items[0].summary, 'Anthropic released Claude Code 2.1.354.');
+  assert.equal(items[0].source.title, 'claudeupdates.dev');
+});
