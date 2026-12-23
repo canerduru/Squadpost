@@ -87,6 +87,13 @@ export function MissionCockpit({
   const flowMonth = localMonth(new Date());
   const hasFlowPacks = packs.some((p) => p.production);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const statusLabels: Record<QueueStatus, string> = {
+    draft: t.queue.statusDraft,
+    approved: t.queue.statusApproved,
+    scheduled: t.queue.statusScheduled,
+    posted: t.queue.statusPosted,
+    rejected: t.queue.statusRejected,
+  };
   const [wallFilter, setWallFilter] = useState<'all' | QueueStatus>('all');
   const [artifactsByPack, setArtifactsByPack] = useState<Record<string, PackRenderArtifacts>>({});
   const [wideBoard, setWideBoard] = useState(false);
@@ -1028,7 +1035,7 @@ export function MissionCockpit({
                           <span className="truncate text-[#CBD5E1]">
                             {brand?.name ?? pack.brandId}
                           </span>
-                          <span className="shrink-0 uppercase">{pack.status}</span>
+                          <span className="shrink-0 uppercase">{statusLabels[pack.status]}</span>
                         </div>
                         <div className="truncate text-xs font-medium text-[#F1F5F9]">
                           {pack.title}
@@ -1114,7 +1121,7 @@ export function MissionCockpit({
                     </span>
                   </div>
                   <span className="font-mono text-[9.5px] uppercase text-[#94A3B8]">
-                    {pack.status}
+                    {statusLabels[pack.status]}
                   </span>
                 </div>
 
