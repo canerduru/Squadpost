@@ -6,6 +6,7 @@ import {
   evaluatePackGuardrails,
   extractAndMoveXLinks,
   MAX_X_CHARS,
+  packRenderSlug,
   scanForbiddenWords,
   scanFormalAddress,
   scanPromoOutsideOffer,
@@ -249,6 +250,21 @@ test('calculateReelsTiming classifies short and long scripts properly', () => {
 
 test('slugifyFilename sanitizes project titles cleanly', () => {
   assert.equal(slugifyFilename('Project 01 — SaaS Product'), 'project-01-saas-product');
+});
+
+test('packRenderSlug joins brand, title and pack id slugs', () => {
+  assert.equal(
+    packRenderSlug({ name: 'Zodyaq' }, { id: 'pack-1', title: 'Merkür' }),
+    `${slugifyFilename('Zodyaq-Merkür')}-${slugifyFilename('pack-1')}`,
+  );
+});
+
+test('packRenderSlug keeps the pack id even when the long title is cut at 48 characters', () => {
+  const title = 'A very long pack title that goes well past the forty eight character cut';
+  assert.equal(
+    packRenderSlug({ name: 'Zodyaq' }, { id: 'pack-2', title }),
+    `${slugifyFilename(`Zodyaq-${title}`)}-${slugifyFilename('pack-2')}`,
+  );
 });
 
 const xOnly = (mainPost: string): Pick<ContentPack, 'xPost' | 'carousel' | 'reels'> => ({

@@ -5,7 +5,7 @@ import type {
   VisualArchetype,
   VisualProofFields,
 } from '../types/content';
-import { calculateReelsTiming, slugifyFilename } from '../utils/contentGuardrails';
+import { calculateReelsTiming, packRenderSlug } from '../utils/contentGuardrails';
 
 /**
  * RenderAdapter — Local Render Worker Bridge (Playwright + FFmpeg + fal.ai)
@@ -139,8 +139,7 @@ export function buildWorkerRenderPayload(
   pack: ContentPack,
   brand: BrandProfile,
 ): WorkerRenderPayload {
-  // The pack id keeps folders apart: the title slug is cut at 48 characters and titles can repeat.
-  const slug = `${slugifyFilename(`${brand.name}-${pack.title}`)}-${slugifyFilename(pack.id)}`;
+  const slug = packRenderSlug(brand, pack);
 
   const playwrightCarouselJob: PlaywrightCarouselJob | null = pack.carousel
     ? {

@@ -1,4 +1,5 @@
 import type {
+  BrandProfile,
   CarouselSlide,
   ContentPack,
   ForbiddenMatch,
@@ -294,4 +295,9 @@ export function slugifyFilename(value: string): string {
       .replace(/^-+|-+$/g, '')
       .slice(0, 48) || 'squadpost-export'
   );
+}
+
+// The pack id keeps folders apart: the title slug is cut at 48 characters and titles can repeat.
+export function packRenderSlug(brand: Pick<BrandProfile, 'name'>, pack: Pick<ContentPack, 'id' | 'title'>): string {
+  return `${slugifyFilename(`${brand.name}-${pack.title}`)}-${slugifyFilename(pack.id)}`;
 }
