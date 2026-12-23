@@ -19,6 +19,14 @@ import {
   renderReelsToMp4,
   renderXCardToJpeg,
 } from './server/renderWorker.ts';
+import {
+  buildTrendIdeasPrompt,
+  buildTrendSearchPrompt,
+  dropUsedTrendItems,
+  parseTrendIdeasResponse,
+  parseTrendItems,
+  parseTrendKeywords,
+} from './server/trendService.ts';
 import { getZernioStatus, ZernioError, zernioClientFromEnv, type ZernioClient } from './server/zernioService.ts';
 import { cancelScheduledRemotePosts, checkHardGuardrails, dispatchPosts, syncRemotePosts } from './server/publishService.ts';
 import { createTelegramBridge, type TelegramBridge } from './server/telegramBridge.ts';
@@ -539,12 +547,14 @@ export function createApp({
   backupDir,
   telegramBridge,
   zernioClient = zernioClientFromEnv,
+  aiClient = getAiClient,
 }: {
   db: BrandDb;
   rootDir: string;
   backupDir: string;
   telegramBridge: Pick<TelegramBridge, 'getStatus'>;
   zernioClient?: () => ZernioClient | null;
+  aiClient?: () => Pick<GoogleGenAI, 'models'>;
 }): express.Express {
   const app = express();
   const generatePackWithPlates = createPackGenerator(db);
@@ -1602,6 +1612,86 @@ export function createApp({
       }
       res.json({ ideas });
     } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.post('/api/gemini/trend-ideas', async (req: Request, res: Response) => {
+    const brandId = typeof req.body?.brandId === 'string' ? req.body.brandId : '';
+    const brand = brandId ? db.getBrand(brandId) : null;
+    if (!brand) {
+      res.status(404).json({ error: 'Brand not found.', code: 'brand_not_found' });
+      return;
+    }
+    const keywords = parseTrendKeywords(brand.customMetadata?.trendKeywords);
+    if (keywords.length === 0) {
+      res.status(400).json({ error: 'Add trend topics to this brand first.', code: 'trend_keywords_missing' });
+      return;
+    }
+    try {
+      const ai = aiClient();
+      const search = await ai.models.generateContent({
+        model: GEMINI_MODEL,
+        contents: buildTrendSearchPrompt(brand, keywords, new Date().toISOString().slice(0, 10)),
+        config: { systemInstruction: buildBrandSystemInstruction(brand), tools: [{ googleSearch: {} }] },
+      });
+      const grounding = search.candidates?.[0]?.groundingMetadata;
+      const searchSuggestionsHtml = grounding?.searchEntryPoint?.renderedContent ?? '';
+      const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+      const usedTopics = db
+        .listPacks()
+        .filter((pack) => pack.trendSource && Date.parse(pack.createdAt) >= weekAgo)
+        .map((pack) => pack.trendSource!.topic);
+      const items = dropUsedTrendItems(parseTrendItems(search.text ?? '', grounding), usedTopics);
+      if (items.length === 0) {
+        res.json({ ideas: [], code: 'no_trends', searchSuggestionsHtml });
+        return;
+      }
+      const response = await ai.models.generateContent({
+        model: GEMINI_LITE_MODEL,
+        contents: buildTrendIdeasPrompt(items),
+        config: {
+          systemInstruction: buildBrandSystemInstruction(brand),
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              ideas: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    angle: { type: Type.STRING, enum: [...POST_ANGLES] },
+                    core: { type: Type.STRING },
+                    item: { type: Type.INTEGER },
+                  },
+                  required: ['angle', 'core', 'item'],
+                },
+              },
+            },
+            required: ['ideas'],
+          },
+        },
+      });
+      let raw: unknown = {};
+      try {
+        raw = JSON.parse((response.text ?? '').trim() || '{}');
+      } catch {
+        raw = {};
+      }
+      const ideas = parseTrendIdeasResponse(raw, items);
+      if (ideas.length === 0) {
+        res.status(502).json({ error: 'Gemini returned no usable trend ideas. Please try again.' });
+        return;
+      }
+      res.json({ ideas, searchSuggestionsHtml });
+    } catch (err) {
+      // ponytail: matched on the error text; the exact free-tier wording is unconfirmed until a real call.
+      if (err instanceof Error && /google[_ ]?search|grounding/i.test(err.message)) {
+        res.status(400).json({ error: 'Google search grounding needs a paid-tier Gemini API key.', code: 'grounding_unavailable' });
+        return;
+      }
       const formatted = formatGeminiError(err);
       res.status(formatted.status).json({ error: formatted.message });
     }

@@ -27,11 +27,11 @@ interface Harness {
   close: () => Promise<void>;
 }
 
-async function startApp(opts: { backupDir?: string } = {}): Promise<Harness> {
+async function startApp(opts: { backupDir?: string; aiClient?: () => FakeAi } = {}): Promise<Harness> {
   const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'squadpost-app-test-'));
   const db = createBrandDb(path.join(rootDir, 'data', 'queue.db'));
   const backupDir = opts.backupDir ?? path.join(rootDir, 'data', 'backups');
-  const app = createApp({ db, rootDir, backupDir, telegramBridge: { getStatus: () => ({ enabled: false }) as never } });
+  const app = createApp({ db, rootDir, backupDir, telegramBridge: { getStatus: () => ({ enabled: false }) as never }, aiClient: opts.aiClient as never });
   const server = app.listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
   const { port } = server.address() as AddressInfo;
@@ -48,6 +48,36 @@ async function startApp(opts: { backupDir?: string } = {}): Promise<Harness> {
     },
   };
 }
+
+type FakeAi = { models: { generateContent: (request: unknown) => Promise<unknown> } };
+
+function fakeAi(responses: Array<unknown | Error>) {
+  const requests: Array<{ model: string; config?: { tools?: unknown[] } }> = [];
+  const client: FakeAi = {
+    models: {
+      generateContent: async (request) => {
+        requests.push(request as never);
+        const next = responses.shift();
+        if (next instanceof Error) throw next;
+        return next;
+      },
+    },
+  };
+  return { client: () => client, requests };
+}
+
+const groundedResponse = (lines: string[]) => ({
+  text: lines.map((line, i) => `${i + 1}. [2026-12-22] ${line}`).join('\n'),
+  candidates: [
+    {
+      groundingMetadata: {
+        groundingChunks: lines.map((_, i) => ({ web: { uri: `https://news.example/${i + 1}`, title: `Haber ${i + 1}`, domain: 'news.example' } })),
+        groundingSupports: lines.map((line, i) => ({ segment: { text: line }, groundingChunkIndices: [i] })),
+        searchEntryPoint: { renderedContent: '<div>suggestions</div>' },
+      },
+    },
+  ],
+});
 
 const json = (method: string, body: unknown): RequestInit => ({
   method,
@@ -345,15 +375,84 @@ test('uploaded SVGs are served sandboxed so their scripts cannot act as the app'
 test('Gemini routes answer with a key error when GEMINI_API_KEY is missing', async () => {
   const h = await startApp();
   try {
-    const brand = h.db.getBrand(SEED_BRANDS[0].id)!;
+    const stored = h.db.getBrand(SEED_BRANDS[0].id)!;
+    const brand = h.db.saveBrand({ ...stored, customMetadata: { ...stored.customMetadata, trendKeywords: 'konut' } });
     for (const [route, body] of [
       ['/api/gemini/ideas', { brandId: brand.id }],
+      ['/api/gemini/trend-ideas', { brandId: brand.id }],
       ['/api/gemini/generate-pack', { brand, formats: { xPost: true, carousel: false, reels: false }, textInput: 'A note.' }],
     ] as const) {
       const res = await fetch(`${h.base}${route}`, json('POST', body));
       assert.equal(res.status, 400, route);
       assert.match((await res.json()).error, /GEMINI_API_KEY/, route);
     }
+  } finally {
+    await h.close();
+  }
+});
+
+test('trend ideas need trend topics on the stored brand', async () => {
+  const h = await startApp({ aiClient: fakeAi([]).client });
+  try {
+    const res = await fetch(`${h.base}/api/gemini/trend-ideas`, json('POST', { brandId: SEED_BRANDS[0].id }));
+    assert.equal(res.status, 400);
+    assert.equal((await res.json()).code, 'trend_keywords_missing');
+    const missing = await fetch(`${h.base}/api/gemini/trend-ideas`, json('POST', { brandId: 'nope' }));
+    assert.equal(missing.status, 404);
+  } finally {
+    await h.close();
+  }
+});
+
+test('trend ideas search Google, cite each idea and skip news another brand used', async () => {
+  const ai = fakeAi([
+    groundedResponse(['Konut kredisi faizleri yüzde iki düştü', 'Yeni tapu harcı düzenlemesi açıklandı']),
+    { text: JSON.stringify({ ideas: [{ angle: 'how-to', core: 'Tapu harcını müşteriye anlat', item: 2 }, { angle: 'myth', core: 'Faiz fikri', item: 1 }] }) },
+  ]);
+  const h = await startApp({ aiClient: ai.client });
+  try {
+    const [brand, other] = [h.db.getBrand(SEED_BRANDS[0].id)!, h.db.getBrand(SEED_BRANDS[1].id)!];
+    h.db.saveBrand({ ...brand, customMetadata: { ...brand.customMetadata, trendKeywords: 'konut, tapu' } });
+    h.db.savePack({
+      ...SEED_PACKS[0],
+      id: 'pack-other-trend',
+      brandId: other.id,
+      createdAt: new Date().toISOString(),
+      trendSource: { topic: 'Konut kredisi faizleri yüzde iki düştü', title: 'Eski', url: 'https://old.example/a' },
+    });
+
+    const res = await fetch(`${h.base}/api/gemini/trend-ideas`, json('POST', { brandId: brand.id, brand: { ...brand, customMetadata: {} } }));
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.deepEqual(body.ideas, [
+      {
+        angle: 'how-to',
+        core: 'Tapu harcını müşteriye anlat',
+        source: { title: 'Haber 2', url: 'https://news.example/2', domain: 'news.example', topic: 'Yeni tapu harcı düzenlemesi açıklandı' },
+      },
+    ]);
+    assert.equal(body.searchSuggestionsHtml, '<div>suggestions</div>');
+    assert.deepEqual(ai.requests[0].config?.tools, [{ googleSearch: {} }]);
+    assert.equal(ai.requests[1].config?.tools, undefined);
+  } finally {
+    await h.close();
+  }
+});
+
+test('trend ideas report an empty day and a key without Google search', async () => {
+  const ai = fakeAi([{ text: 'NONE', candidates: [{ groundingMetadata: {} }] }, new Error('google_search is not supported for this API key tier')]);
+  const h = await startApp({ aiClient: ai.client });
+  try {
+    const brand = h.db.getBrand(SEED_BRANDS[0].id)!;
+    h.db.saveBrand({ ...brand, customMetadata: { ...brand.customMetadata, trendKeywords: 'konut' } });
+    const empty = await fetch(`${h.base}/api/gemini/trend-ideas`, json('POST', { brandId: brand.id }));
+    assert.equal(empty.status, 200);
+    assert.deepEqual(await empty.json(), { ideas: [], code: 'no_trends', searchSuggestionsHtml: '' });
+    assert.equal(ai.requests.length, 1, 'no ideas call without news');
+
+    const blocked = await fetch(`${h.base}/api/gemini/trend-ideas`, json('POST', { brandId: brand.id }));
+    assert.equal(blocked.status, 400);
+    assert.equal((await blocked.json()).code, 'grounding_unavailable');
   } finally {
     await h.close();
   }
