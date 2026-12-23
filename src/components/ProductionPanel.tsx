@@ -382,7 +382,7 @@ export function ProductionPanel({ pack, brand, onUpdatePack, onPatchPack, onFlus
             <SectionTitle>{t.production.clipsTitle}</SectionTitle>
             {production.clips.map((clip) => {
               const prompt = buildClipPrompt(clip, plan, cast);
-              const clipIssues = lintClip(clip, plan, cast);
+              const clipIssues = lintClip(clip, plan);
               return (
                 <div key={clip.n} className="space-y-2 rounded-lg border border-[#EAEAEA] p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">

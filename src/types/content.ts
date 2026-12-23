@@ -131,6 +131,7 @@ export interface ShotPlan {
   ending: 'cliffhanger' | 'payoff';
   episode?: EpisodeInfo;
   characters: { slot: string; castId?: string; description: string }[];
+  scene?: string; // English: the opening moment for the scene start image
   shots: Shot[];
 }
 

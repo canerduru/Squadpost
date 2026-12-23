@@ -1,9 +1,9 @@
 import type { CastMember, ContentPack, FlowClip, Shot, ShotPlan } from '../types/content';
-import { LITE_CLIP_SEC, OMNI_MAX_CLIP_SEC, dialogueWords, groupShots, maxWords } from './episodeRules';
+import { dialogueWords, maxWords, shotLengthOk } from './episodeRules';
 
 // Flow credits, Google AI Pro. Source: support.google.com/flow/answer/16526234 (checked 2026-12-23, subject to change).
 export const LITE_CREDITS_PER_CLIP = 10;
-export const OMNI_720_CREDITS_PER_SEC = 3; // first 10 s of a clip; we never go past 10 s
+export const OMNI_720_CREDITS_PER_SEC = 3; // first 10 s of a clip; our clips are at most 5 s
 export const OMNI_360_CREDITS_PER_SEC = 1;
 export const PRO_MONTHLY_CREDITS = 1000;
 export const DAILY_CREDITS = 50;
@@ -13,18 +13,14 @@ export type CastBySlot = Record<string, CastMember | undefined>;
 
 export function splitIntoClips(plan: ShotPlan, needsVoice: boolean): FlowClip[] {
   const model = needsVoice ? 'omni-1.2' : 'veo-3.1-lite';
-  return groupShots(plan.shots, needsVoice ? OMNI_MAX_CLIP_SEC : LITE_CLIP_SEC).map((group, i) => {
-    const startSec = group[0].startSec;
-    const endSec = group[group.length - 1].endSec;
-    return {
-      n: i + 1,
-      startSec,
-      endSec,
-      shotNumbers: group.map((s) => s.n),
-      model,
-      credits: needsVoice ? (endSec - startSec) * OMNI_720_CREDITS_PER_SEC : LITE_CREDITS_PER_CLIP,
-    };
-  });
+  return byTime(plan.shots).map((shot, i) => ({
+    n: i + 1,
+    startSec: shot.startSec,
+    endSec: shot.endSec,
+    shotNumbers: [shot.n],
+    model,
+    credits: needsVoice ? (shot.endSec - shot.startSec) * OMNI_720_CREDITS_PER_SEC : LITE_CREDITS_PER_CLIP,
+  }));
 }
 
 export const episodeCredits = (clips: FlowClip[]) => clips.reduce((sum, c) => sum + c.credits, 0);
@@ -42,21 +38,36 @@ export function buildReferencePrompt(description: string, style: string): string
 
 const mmss = (sec: number) => `00:${String(sec).padStart(2, '0')}`;
 
+const byTime = (shots: Shot[]) => [...shots].sort((a, b) => a.startSec - b.startSec);
+
 function shotsInClip(clip: FlowClip, plan: ShotPlan): Shot[] {
-  return plan.shots.filter((s) => clip.shotNumbers.includes(s.n)).sort((a, b) => a.startSec - b.startSec);
+  return byTime(plan.shots.filter((s) => clip.shotNumbers.includes(s.n)));
 }
 
-function slotsInClip(clip: FlowClip, plan: ShotPlan): string[] {
-  return [...new Set(shotsInClip(clip, plan).flatMap((s) => [...s.characterSlots, ...s.dialogue.map((d) => d.slot)]))];
-}
+const slotsIn = (shots: Shot[]) => [...new Set(shots.flatMap((s) => [...s.characterSlots, ...s.dialogue.map((d) => d.slot)]))];
 
 function handle(slot: string, cast: CastBySlot): string {
   return `@${cast[slot]?.name || slot}`;
 }
 
-export function buildClipPrompt(clip: FlowClip, plan: ShotPlan, cast: CastBySlot): string {
-  const slots = slotsInClip(clip, plan);
-  const lines = [`Vertical 9:16 video, ${clip.endSec - clip.startSec} seconds.`];
+const named = (text: string, cast: CastBySlot) => text.replace(/\b[Cc]haracter ([A-Z])\b/g, (_, slot: string) => handle(slot, cast));
+
+const sentences = (parts: string[]) => `${parts.map((p) => p.trim().replace(/\.$/, '')).filter(Boolean).join('. ')}.`;
+
+function sceneSlots(plan: ShotPlan): string[] {
+  const first = byTime(plan.shots)[0];
+  const slots = first ? slotsIn([first]) : [];
+  return slots.length ? slots : plan.characters.map((c) => c.slot);
+}
+
+function sceneText(plan: ShotPlan): string {
+  const first = byTime(plan.shots)[0];
+  return plan.scene?.trim() || (first ? sentences([first.camera, first.action]) : '');
+}
+
+export function buildScenePrompt(plan: ShotPlan, cast: CastBySlot): string {
+  const slots = sceneSlots(plan);
+  const lines = ['Vertical 9:16 still image.'];
   if (slots.length) {
     lines.push(`Using the provided images for ${slots.map((s) => handle(s, cast)).join(' and ')}.`);
     for (const slot of slots) {
@@ -64,29 +75,46 @@ export function buildClipPrompt(clip: FlowClip, plan: ShotPlan, cast: CastBySlot
       lines.push(`${handle(slot, cast)}: ${description}`);
     }
   }
-  for (const shot of shotsInClip(clip, plan)) {
+  lines.push(`Scene: ${named(sceneText(plan), cast)}`, 'Keep every character exactly as in the reference images.');
+  return lines.join('\n');
+}
+
+export function buildClipPrompt(clip: FlowClip, plan: ShotPlan, cast: CastBySlot): string {
+  const shots = shotsInClip(clip, plan);
+  const slots = slotsIn(shots);
+  const lines = [
+    `Vertical 9:16 video, ${clip.endSec - clip.startSec} seconds.`,
+    clip.n === 1 ? 'Start from the provided scene image.' : `Start from the last frame of clip ${clip.n - 1}.`,
+  ];
+  if (slots.length) lines.push(`Characters: ${slots.map((s) => handle(s, cast)).join(', ')}.`);
+  for (const shot of shots) {
     const said = shot.dialogue.map((d) => `${cast[d.slot]?.name || d.slot} says: ${d.line.replace(/["“”]/g, '')}`).join(' ');
-    const named = (text: string) => text.replace(/\b[Cc]haracter ([A-Z])\b/g, (_, slot: string) => handle(slot, cast));
-    const parts = [named(shot.camera), named(shot.action), said, shot.sfx ? `SFX: ${named(shot.sfx)}` : ''].filter(Boolean).map((p) => p.trim().replace(/\.$/, ''));
-    lines.push(`[${mmss(shot.startSec - clip.startSec)}-${mmss(shot.endSec - clip.startSec)}] ${parts.join('. ')}.`);
+    const line = sentences([named(shot.camera, cast), named(shot.action, cast), said, shot.sfx ? `SFX: ${named(shot.sfx, cast)}` : '']);
+    // Packs planned before one-clip-per-shot keep several shots in one clip; they need the timing.
+    lines.push(shots.length > 1 ? `[${mmss(shot.startSec - clip.startSec)}-${mmss(shot.endSec - clip.startSec)}] ${line}` : line);
   }
   return lines.join('\n');
 }
 
 const NEGATIVE = /\b(no|not|never|without|nobody|nothing|nowhere|none|cannot|avoid)\b|n['’]t\b/i;
 
-export function lintClip(clip: FlowClip, plan: ShotPlan, cast: CastBySlot): ClipIssue[] {
+export function lintScene(plan: ShotPlan, cast: CastBySlot): ClipIssue[] {
   const issues = new Set<ClipIssue>();
-  const slots = slotsInClip(clip, plan);
-  for (const slot of slots) {
+  for (const slot of sceneSlots(plan)) {
     const member = cast[slot];
     if (!member || member.references.length === 0) issues.add('missing_reference');
     else if (!member.look.trim()) issues.add('missing_look');
   }
+  if (NEGATIVE.test(sceneText(plan))) issues.add('negative_phrasing');
+  return [...issues];
+}
+
+export function lintClip(clip: FlowClip, plan: ShotPlan): ClipIssue[] {
+  const issues = new Set<ClipIssue>();
   const shots = shotsInClip(clip, plan);
-  if (dialogueWords(shots) > maxWords(clip.endSec - clip.startSec)) issues.add('too_many_words');
-  if (clip.model === 'veo-3.1-lite' && slots.length > 0 && clip.endSec - clip.startSec !== LITE_CLIP_SEC) issues.add('lite_length');
-  if (clip.model === 'omni-1.2' && clip.endSec - clip.startSec > OMNI_MAX_CLIP_SEC) issues.add('omni_length');
+  const sec = clip.endSec - clip.startSec;
+  if (dialogueWords(shots) > maxWords(sec)) issues.add('too_many_words');
+  if (!shotLengthOk(sec, clip.model === 'omni-1.2')) issues.add(clip.model === 'omni-1.2' ? 'omni_length' : 'lite_length');
   if (shots.some((s) => [s.camera, s.action, s.sfx].some((f) => NEGATIVE.test(f)))) issues.add('negative_phrasing');
   return [...issues];
 }

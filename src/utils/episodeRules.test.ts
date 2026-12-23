@@ -5,7 +5,6 @@ import {
   countWords,
   dialogueWords,
   durationForTurns,
-  groupShots,
   maxWords,
   nextEpisodeNumber,
   planToReels,
@@ -28,8 +27,8 @@ const shot = (n: number, startSec: number, endSec: number, extra: Partial<Shot> 
 });
 
 const validShots = (): Shot[] => [
-  shot(1, 0, 3, { dialogue: [{ slot: 'A', line: 'Bugün kapı açık.' }] }),
-  shot(2, 3, 8, { characterSlots: ['A', 'B'], dialogue: [{ slot: 'B', line: 'Neden?' }] }),
+  shot(1, 0, 4, { dialogue: [{ slot: 'A', line: 'Bugün kapı açık.' }] }),
+  shot(2, 4, 8, { characterSlots: ['A', 'B'], dialogue: [{ slot: 'B', line: 'Neden?' }] }),
   shot(3, 8, 12, { characterSlots: ['B'] }),
   shot(4, 12, 16, { characterSlots: ['A'], dialogue: [{ slot: 'A', line: 'Devam.' }] }),
 ];
@@ -91,19 +90,22 @@ test('end_mismatch when last shot does not end at duration', () => {
   assert.ok(validateShotPlan(basePlan({ shots }), false).includes('end_mismatch'));
 });
 
-test('shot_too_long for a 9 s shot without voice', () => {
-  const shots = [shot(1, 0, 9), shot(2, 9, 16)];
-  assert.ok(validateShotPlan(basePlan({ shots }), false).includes('shot_too_long'));
+test('shot_length: lite shots must be exactly 4 s', () => {
+  const shots = [shot(1, 0, 3), shot(2, 3, 8), shot(3, 8, 12), shot(4, 12, 16)];
+  assert.deepEqual(validateShotPlan(basePlan({ shots }), false), ['shot_length']);
+  const eight = basePlan({ durationSec: 8, turns: 1, shots: [shot(1, 0, 8)] });
+  assert.deepEqual(validateShotPlan(eight, false), ['shot_length']);
 });
 
-test('shot_too_long for an 11 s shot with voice', () => {
-  const shots = [shot(1, 0, 11), shot(2, 11, 16)];
-  assert.ok(validateShotPlan(basePlan({ shots }), true).includes('shot_too_long'));
+test('shot_length: voice shots must be 3-5 s', () => {
+  assert.deepEqual(validateShotPlan(basePlan({ shots: [shot(1, 0, 3), shot(2, 3, 8), shot(3, 8, 12), shot(4, 12, 16)] }), true), []);
+  assert.deepEqual(validateShotPlan(basePlan({ shots: [shot(1, 0, 6), shot(2, 6, 10), shot(3, 10, 16)] }), true), ['shot_length']);
+  assert.deepEqual(validateShotPlan(basePlan({ durationSec: 12, shots: [shot(1, 0, 2), shot(2, 2, 7), shot(3, 7, 12)] }), true), ['shot_length']);
 });
 
-test('clip_boundary when no shot ends at 8 s in a 16 s lite plan', () => {
-  const shots = [shot(1, 0, 5), shot(2, 5, 10), shot(3, 10, 16)];
-  assert.deepEqual(validateShotPlan(basePlan({ shots }), false), ['clip_boundary']);
+test('too_many_shots for more than 4 shots', () => {
+  const shots = [shot(1, 0, 3), shot(2, 3, 6), shot(3, 6, 9), shot(4, 9, 12), shot(5, 12, 15)];
+  assert.deepEqual(validateShotPlan(basePlan({ durationSec: 15, shots }), true), ['too_many_shots']);
 });
 
 test('too_many_words when dialogue exceeds the word budget', () => {
@@ -141,7 +143,7 @@ test('planToReels maps shots to scenes', () => {
     id: 'scene-1',
     sceneNumber: 1,
     startSec: 0,
-    endSec: 3,
+    endSec: 4,
     type: 'kinetic_title',
     onScreenText: 'text 1',
     voiceover: 'Bugün kapı açık.',
@@ -178,20 +180,11 @@ test('valid 8 s lite plan, 15 s and 20 s omni plans have no issues', () => {
   assert.deepEqual(validateShotPlan(basePlan({ durationSec: 8, turns: 1, characters: one, shots: [shot(1, 0, 4), shot(2, 4, 8)] }), false), []);
   assert.deepEqual(validateShotPlan(basePlan({ durationSec: 15, shots: [shot(1, 0, 5), shot(2, 5, 10), shot(3, 10, 15)] }), true), []);
   assert.deepEqual(validateShotPlan(basePlan({ durationSec: 20, turns: 3, shots: [shot(1, 0, 5), shot(2, 5, 10), shot(3, 10, 15), shot(4, 15, 20)] }), true), []);
-});
-
-test('groupShots: lite groups are 8 s and omni groups at most 10 s for valid plans', () => {
-  assert.ok(groupShots(validShots(), 8).every((g) => g[g.length - 1].endSec - g[0].startSec === 8));
-  const plans = [
-    [shot(1, 0, 4), shot(2, 4, 9), shot(3, 9, 13), shot(4, 13, 17), shot(5, 17, 20)],
-    [shot(1, 0, 5), shot(2, 5, 10), shot(3, 10, 15)],
-  ];
-  for (const shots of plans) assert.ok(groupShots(shots, 10).every((g) => g[g.length - 1].endSec - g[0].startSec <= 10));
-  assert.deepEqual(groupShots([shot(2, 4, 8), shot(1, 0, 4)], 8).map((g) => g.map((s) => s.n)), [[1, 2]]);
+  assert.deepEqual(validateShotPlan(basePlan({ durationSec: 12, shots: [shot(1, 0, 4), shot(2, 4, 8), shot(3, 8, 12)] }), true), []);
 });
 
 test('non_integer_time on a 3.5 s boundary', () => {
-  const shots = [shot(1, 0, 3.5), shot(2, 3.5, 8), shot(3, 8, 12), shot(4, 12, 16)];
+  const shots = [shot(1, 0, 4.5), shot(2, 4.5, 8), shot(3, 8, 12), shot(4, 12, 16)];
   assert.ok(validateShotPlan(basePlan({ shots }), false).includes('non_integer_time'));
 });
 
@@ -205,12 +198,12 @@ test('bad_turns when turns is 4', () => {
   assert.ok(validateShotPlan(basePlan({ turns: 4 }), false).includes('bad_turns'));
 });
 
-test('too_many_words per clip: 30 words in the first 8 s of a 16 s lite plan', () => {
-  const shots = validShots();
-  shots[0] = { ...shots[0], dialogue: [{ slot: 'A', line: Array(30).fill('kelime').join(' ') }] };
-  shots[1] = { ...shots[1], dialogue: [] };
-  shots[3] = { ...shots[3], dialogue: [] };
-  assert.ok(validateShotPlan(basePlan({ shots }), false).includes('too_many_words'));
+test('too_many_words per shot: 10 words in one 4 s shot of a 16 s plan', () => {
+  const shots: Shot[] = validShots().map((s) => ({ ...s, dialogue: [] }));
+  shots[0] = { ...shots[0], dialogue: [{ slot: 'A', line: Array(10).fill('kelime').join(' ') }] };
+  assert.deepEqual(validateShotPlan(basePlan({ shots }), false), ['too_many_words']);
+  shots[0] = { ...shots[0], dialogue: [{ slot: 'A', line: Array(9).fill('kelime').join(' ') }] };
+  assert.deepEqual(validateShotPlan(basePlan({ shots }), false), []);
 });
 
 test('countWords and dialogueWords', () => {

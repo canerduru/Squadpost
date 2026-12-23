@@ -32,7 +32,7 @@ const validPlan = (): ShotPlan => ({
   durationSec: 16, turns: 2, language: 'TR', hook: 'Kapı açık', ending: 'cliffhanger',
   episode: { series: 'Kayıp Anahtar', n: 3, summary: 's', cliffhanger: 'c' },
   characters: [{ slot: 'A', castId: 'c1', description: 'Mira' }],
-  shots: [shot(1, 0, 8), shot(2, 8, 16)],
+  shots: [shot(1, 0, 4), shot(2, 4, 8), shot(3, 8, 12), shot(4, 12, 16)],
 });
 const respond = (plan: object, extra: object = {}) => ({ text: JSON.stringify({ ...plan, title: 'T', caption: 'C', ...extra }) });
 
@@ -98,12 +98,13 @@ test('normalizes the plan before validating', async () => {
   raw.language = 'EN';
   raw.characters = [{ slot: 'A', castId: 'ghost', description: 'x' }];
   raw.shots = [
-    { n: 9, startSec: 8, endSec: 16, camera: 'c', action: 'a', onScreenText: '' },
-    { n: 7, startSec: 0, endSec: 8, camera: 'c', action: 'a', onScreenText: '' },
+    { n: 9, startSec: 4, endSec: 8, camera: 'c', action: 'a', onScreenText: '' },
+    { n: 7, startSec: 0, endSec: 4, camera: 'c', action: 'a', onScreenText: '' },
   ];
+  raw.durationSec = 8;
   const { ai } = fakeAi([respond(raw)]);
   const { plan } = await generateEpisodePlan(ai, 'm', brand, input);
-  assert.deepEqual(plan.shots.map((s) => [s.n, s.startSec]), [[1, 0], [2, 8]]);
+  assert.deepEqual(plan.shots.map((s) => [s.n, s.startSec]), [[1, 0], [2, 4]]);
   assert.equal(plan.shots[0].sfx, '');
   assert.equal(plan.shots[0].transition, '');
   assert.deepEqual(plan.shots[0].dialogue, []);

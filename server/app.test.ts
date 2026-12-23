@@ -473,7 +473,7 @@ const epShot = (n: number, startSec: number, endSec: number) => ({
 const epPlan = (episode: object | undefined = { series: 'S', n: 7, summary: 's', cliffhanger: 'c' }) => ({
   durationSec: 16, turns: 2, language: 'TR', hook: 'Kapı açık', ending: 'cliffhanger', episode,
   characters: [{ slot: 'A', castId: 'c1', description: 'Mira' }],
-  shots: [epShot(1, 0, 8), epShot(2, 8, 16)],
+  shots: [epShot(1, 0, 4), epShot(2, 4, 8), epShot(3, 8, 12), epShot(4, 12, 16)],
 });
 const planResponse = (plan: object) => ({ text: JSON.stringify({ ...plan, title: 'T', caption: 'C' }) });
 const withCast = (h: Harness, outputLanguage: 'TR' | 'EN' = 'TR') =>
@@ -984,7 +984,7 @@ test('POST /api/episodes/:packId/export-blender writes the shot plan and brief',
     assert.equal(shotPlan.width, 1080);
     assert.equal(shotPlan.height, 1920);
     assert.deepEqual(shotPlan.cast, [{ slot: 'A', name: 'Mira', look: 'woman, red coat', references: ['renders/uploads/mira.png'] }]);
-    assert.equal(shotPlan.plan.shots.length, 2);
+    assert.equal(shotPlan.plan.shots.length, 4);
 
     const brief = fs.readFileSync(path.join(dir, 'brief.md'), 'utf8');
     for (const bit of ['Kayıp Anahtar', 'Mira', 'woman, red coat', 'renders/uploads/mira.png', 'close up', 'Kim var?', '1080×1920', 'Her sahneyi 1080×1920, 30 fps render edip']) {
