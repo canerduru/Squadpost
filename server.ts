@@ -55,7 +55,9 @@ import {
 } from './server/promptRules.ts';
 import { buildCriticPrompt, buildRevisionNotes, parseCriticResponse, runQualityGate, type CriticScores } from './server/packCritic.ts';
 import { POST_ANGLES } from './src/utils/postAngles.ts';
-import { describeLook, generateEpisodePlan, PlanInvalidError, recentEpisodes } from './server/episodeService.ts';
+import { analyzeShort, describeLook, generateEpisodePlan, PlanInvalidError, recentEpisodes, suggestEpisodes } from './server/episodeService.ts';
+import { fetchShortCandidates, YouTubeQuotaError } from './server/youtubeTrends.ts';
+import { rankShorts, type ShortCandidate } from './src/utils/trendScore.ts';
 import { nextEpisodeNumber, planToReels } from './src/utils/episodeRules.ts';
 import { castBySlot, splitIntoClips } from './src/utils/flowClips.ts';
 import { packRenderSlug } from './src/utils/contentGuardrails.ts';
@@ -554,6 +556,7 @@ export function createApp({
   telegramBridge,
   zernioClient = zernioClientFromEnv,
   aiClient = getAiClient,
+  youtubeFetch = fetch,
 }: {
   db: BrandDb;
   rootDir: string;
@@ -561,6 +564,7 @@ export function createApp({
   telegramBridge: Pick<TelegramBridge, 'getStatus'>;
   zernioClient?: () => ZernioClient | null;
   aiClient?: () => Pick<GoogleGenAI, 'models'>;
+  youtubeFetch?: typeof fetch;
 }): express.Express {
   const app = express();
   const generatePackWithPlates = createPackGenerator(db);
@@ -1666,6 +1670,71 @@ export function createApp({
     } catch (err) {
       if (err instanceof PlanInvalidError) {
         res.status(502).json({ error: 'Gemini returned an invalid episode plan. Please try again.', code: 'plan_invalid', issues: err.issues });
+        return;
+      }
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.post('/api/episodes/suggestions', async (req: Request, res: Response) => {
+    const { brandId, refresh } = (req.body ?? {}) as Record<string, unknown>;
+    const brand = typeof brandId === 'string' && brandId ? db.getBrand(brandId) : null;
+    if (!brand) {
+      res.status(404).json({ error: 'Brand not found.', code: 'brand_not_found' });
+      return;
+    }
+    const key = process.env.YOUTUBE_API_KEY ?? '';
+    if (!key) {
+      res.status(400).json({ error: 'Set YOUTUBE_API_KEY in .env.local first.', code: 'youtube_key_missing' });
+      return;
+    }
+    const keywords = parseTrendKeywords(brand.customMetadata?.trendKeywords).slice(0, 8);
+    if (keywords.length === 0) {
+      res.status(400).json({ error: 'Add trend topics to this brand first.', code: 'trend_keywords_missing' });
+      return;
+    }
+    if (!brand.cast?.length) {
+      res.status(400).json({ error: 'Add characters to this brand first.', code: 'cast_missing' });
+      return;
+    }
+    const cached = db.getEpisodeSuggestions(brand.id);
+    if (cached && refresh !== true && new Date(cached.createdAt).toDateString() === new Date().toDateString()) {
+      res.json({ ...cached, cached: true });
+      return;
+    }
+    try {
+      const region = brand.outputLanguage === 'TR' ? { regionCode: 'TR', relevanceLanguage: 'tr' } : {};
+      const pool = new Map<string, ShortCandidate>();
+      for (const keyword of keywords) {
+        for (const short of await fetchShortCandidates(key, keyword, { days: 14, fetchImpl: youtubeFetch, ...region })) {
+          pool.set(short.videoId, short);
+        }
+      }
+      const ai = aiClient();
+      const items = [];
+      for (const short of rankShorts([...pool.values()], 3)) {
+        const url = `https://www.youtube.com/shorts/${short.videoId}`;
+        const analysis = await analyzeShort(ai, GEMINI_MODEL, url);
+        if (!analysis) continue;
+        items.push({
+          analysis,
+          evidence: { url, title: short.title, channel: short.channelTitle, publishedAt: short.publishedAt, views: short.views, subscribers: short.subscribers },
+        });
+      }
+      const suggestions = await suggestEpisodes(ai, GEMINI_LITE_MODEL, brand, items);
+      if (suggestions.length === 0) {
+        res.json({ suggestions: [], createdAt: null, cached: false });
+        return;
+      }
+      res.json({ suggestions, createdAt: db.saveEpisodeSuggestions(brand.id, suggestions), cached: false });
+    } catch (err) {
+      if (err instanceof YouTubeQuotaError) {
+        res.status(429).json({ error: 'YouTube API daily quota reached. Try again tomorrow.', code: 'youtube_quota' });
+        return;
+      }
+      if (err instanceof Error && err.message.startsWith('youtube_http_')) {
+        res.status(502).json({ error: 'YouTube search failed. Please try again.', code: 'youtube_failed' });
         return;
       }
       const formatted = formatGeminiError(err);
