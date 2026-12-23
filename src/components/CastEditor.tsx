@@ -236,7 +236,7 @@ export function CastEditor({ brandId, cast, onChange, onCommit }: CastEditorProp
                     <div className="relative">
                       <img
                         src={ref.publicUrl}
-                        alt={`${member.name || `Character ${memberIndex + 1}`} – ${t.brands.castRefView[ref.view]}`}
+                        alt={`@${member.name} – ${t.brands.castRefView[ref.view]}`}
                         className="h-24 w-24 rounded-lg border border-[#EAEAEA] object-cover"
                       />
                       <button

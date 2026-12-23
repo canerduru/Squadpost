@@ -370,7 +370,7 @@ export function CreateStudio({
         formats: { xPost: false, carousel: false, reels: true },
         reels: result.reels,
         production: { path: activeBrand.productionPath ?? 'flow', plan: result.plan, needsVoice, clips: result.clips },
-        aiImagery: (activeBrand.productionPath ?? 'flow') === 'flow',
+        ...((activeBrand.productionPath ?? 'flow') === 'flow' ? { aiImagery: true } : {}),
       });
     } catch (err) {
       const e = err as Error & { code?: string; issues?: string[] };
