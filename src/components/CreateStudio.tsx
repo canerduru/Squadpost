@@ -766,6 +766,7 @@ export function CreateStudio({
                   value={episodeIdea}
                   onChange={(e) => {
                     setEpisodeIdea(e.target.value);
+                    if (e.target.value.trim() === '') setKeptEvidence([]);
                     if (formError) setFormError(null);
                   }}
                   onKeyDown={(e) => {
@@ -780,6 +781,18 @@ export function CreateStudio({
                 <div className="text-right font-mono text-xs tabular-nums text-[#666666]">
                   {episodeIdea.length}/{EPISODE_IDEA_MAX}
                 </div>
+                {keptEvidence.length > 0 && (
+                  <p className="flex items-center gap-2 text-xs text-[#666666]">
+                    <span>{fmt(t.create.episodeEvidenceAttached, { title: keptEvidence[0].title })}</span>
+                    <button
+                      type="button"
+                      onClick={() => setKeptEvidence([])}
+                      className="text-[11.5px] text-[#3B82F6] hover:underline"
+                    >
+                      {t.create.episodeEvidenceRemove}
+                    </button>
+                  </p>
+                )}
               </div>
 
               <div className="space-y-2" data-testid="episode-suggestions">
