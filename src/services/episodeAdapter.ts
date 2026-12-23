@@ -43,8 +43,8 @@ export async function describeLook(brandId: string, castId: string): Promise<str
   return data.look;
 }
 
-export function exportBlender(packId: string): Promise<{ relativeDir: string }> {
-  return request<{ relativeDir: string }>(`/api/episodes/${encodeURIComponent(packId)}/export-blender`, {
+export function exportBlender(packId: string): Promise<{ relativeDir: string; exportedAt: string }> {
+  return request<{ relativeDir: string; exportedAt: string }>(`/api/episodes/${encodeURIComponent(packId)}/export-blender`, {
     method: 'POST',
   });
 }

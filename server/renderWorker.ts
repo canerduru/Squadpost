@@ -755,6 +755,8 @@ export class RenderBusyError extends Error {}
 // same slug share it too.
 const reelsRendersInProgress = new Set<string>();
 
+export const isReelsRenderBusy = (workDir: string) => reelsRendersInProgress.has(path.resolve(workDir));
+
 type ReelsRenderOptions = {
   rootDir?: string;
   includeFal?: boolean;

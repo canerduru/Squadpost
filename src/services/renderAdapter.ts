@@ -92,6 +92,7 @@ export interface ReelsRenderResult {
   usedAssetIds?: string[];
   renderedAt: string;
   durationMs: number;
+  external?: boolean;
 }
 
 export interface XCardRenderResult {

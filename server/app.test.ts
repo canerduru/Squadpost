@@ -506,9 +506,9 @@ test('POST /api/episodes/plan returns plan, reels and clips', async () => {
     const res = await fetch(`${h.base}/api/episodes/plan`, json('POST', { brandId: SEED_BRANDS[0].id, idea: 'Mira finds a door' }));
     assert.equal(res.status, 200);
     const body = await res.json();
-    assert.equal(body.title, 'S · Bölüm 1');
+    assert.equal(body.title, 'T');
     assert.equal(body.caption, 'C');
-    assert.equal(body.plan.episode.n, 1);
+    assert.equal(body.plan.episode.n, 7);
     assert.equal(body.reels.scenes.length, body.plan.shots.length);
     assert.deepEqual(body.clips, splitIntoClips(body.plan, false));
     assert.equal(ai.requests.length, 1);
@@ -537,6 +537,58 @@ test('POST /api/episodes/plan continues the series numbering per brand language'
     } finally {
       await h.close();
     }
+  }
+});
+
+test('POST /api/episodes/plan forces the previous series on continuation', async () => {
+  const ai = fakeAi([planResponse(epPlan({ series: 'Renamed', n: 1, summary: 's', cliffhanger: 'c' }))]);
+  const h = await startApp({ aiClient: ai.client });
+  try {
+    withCast(h);
+    h.db.savePack({
+      ...xPack({ id: 'pack-ep-prev' }),
+      production: { path: 'flow', plan: epPlan({ series: 'S', n: 4, summary: 's', cliffhanger: 'c' }) as never, needsVoice: false, clips: [] },
+    });
+    const res = await fetch(`${h.base}/api/episodes/plan`, json('POST', { brandId: SEED_BRANDS[0].id, idea: 'next', continueSeries: true }));
+    const body = await res.json();
+    assert.equal(body.plan.episode.series, 'S');
+    assert.equal(body.plan.episode.n, 5);
+    assert.equal(body.title, 'S · Bölüm 5');
+  } finally {
+    await h.close();
+  }
+});
+
+test('POST /api/episodes/plan: continueSeries without earlier episodes keeps Gemini numbering', async () => {
+  const ai = fakeAi([planResponse(epPlan())]);
+  const h = await startApp({ aiClient: ai.client });
+  try {
+    withCast(h);
+    const res = await fetch(`${h.base}/api/episodes/plan`, json('POST', { brandId: SEED_BRANDS[0].id, idea: 'x', continueSeries: true }));
+    const body = await res.json();
+    assert.equal(body.title, 'T');
+    assert.equal(body.plan.episode.n, 7);
+  } finally {
+    await h.close();
+  }
+});
+
+test('POST /api/episodes/plan: idea length cap, title fallback and the voice path', async () => {
+  const noTitle = { text: JSON.stringify({ ...epPlan(undefined), title: '  ', caption: 'C' }) };
+  const ai = fakeAi([noTitle, planResponse(epPlan())]);
+  const h = await startApp({ aiClient: ai.client });
+  try {
+    withCast(h);
+    const post = (body: object) => fetch(`${h.base}/api/episodes/plan`, json('POST', { brandId: SEED_BRANDS[0].id, ...body }));
+    const long = await post({ idea: 'x'.repeat(2001) });
+    assert.equal(long.status, 400);
+    assert.equal((await long.json()).code, 'idea_too_long');
+    const idea = 'Mira bulduğu kapıyı açar '.repeat(5);
+    assert.equal((await (await post({ idea })).json()).title, idea.trim().slice(0, 60));
+    const voice = await (await post({ idea: 'x', needsVoice: true })).json();
+    assert.ok(voice.clips.length > 0 && voice.clips.every((c: { model: string }) => c.model === 'omni-1.2'));
+  } finally {
+    await h.close();
   }
 });
 
@@ -579,6 +631,15 @@ test('POST /api/episodes/look validates the character and its reference files', 
     assert.equal((await noMember.json()).code, 'cast_not_found');
     const member = (references: { path: string; publicUrl: string; view: 'front' }[]) =>
       h.db.saveBrand({ ...SEED_BRANDS[0], cast: [{ ...episodeCast[0], references }] });
+    const five = Array.from({ length: 5 }, () => ({ path: 'renders/uploads/a.png', publicUrl: '', view: 'front' as const }));
+    member(five);
+    const many = await look({ brandId, castId: 'c1' });
+    assert.equal(many.status, 400);
+    assert.equal((await many.json()).code, 'too_many_references');
+    member([{ path: 5 as never, publicUrl: '', view: 'front' }]);
+    const notString = await look({ brandId, castId: 'c1' });
+    assert.equal(notString.status, 400);
+    assert.equal((await notString.json()).code, 'bad_reference');
     member([]);
     const empty = await look({ brandId, castId: 'c1' });
     assert.equal(empty.status, 400);
@@ -587,6 +648,9 @@ test('POST /api/episodes/look validates the character and its reference files', 
     const outside = await look({ brandId, castId: 'c1' });
     assert.equal(outside.status, 403);
     assert.equal((await outside.json()).code, 'path_outside_renders');
+    fs.mkdirSync(path.join(h.rootDir, 'renders', 'uploads', 'folder.png'), { recursive: true });
+    member([{ path: 'renders/uploads/folder.png', publicUrl: '', view: 'front' }]);
+    assert.equal((await look({ brandId, castId: 'c1' })).status, 404);
     member([{ path: 'renders/uploads/gone.png', publicUrl: '', view: 'front' }]);
     const gone = await look({ brandId, castId: 'c1' });
     assert.equal(gone.status, 404);
@@ -650,7 +714,8 @@ test('POST /api/episodes/:packId/export-blender writes the shot plan and brief',
     h.db.savePack(pack);
     const res = await exportBlender(pack.id);
     assert.equal(res.status, 200);
-    const { relativeDir } = await res.json();
+    const { relativeDir, exportedAt } = await res.json();
+    assert.equal(h.db.getPack(pack.id)!.production!.exportedAt, exportedAt);
     const slug = packRenderSlug(brand, pack);
     assert.equal(relativeDir, `renders/${brand.id}/${slug}`);
     const dir = path.join(h.rootDir, relativeDir);
@@ -717,6 +782,51 @@ test('POST /api/episodes/:packId/video accepts a pack without production', async
     const res = await postMp4(h, 'pack-ep-bare', fakeMp4());
     assert.equal(res.status, 200);
     assert.equal((await res.json()).durationSec, 0);
+  } finally {
+    await h.close();
+  }
+});
+
+test('episode folders never leave renders/ and brief fields cannot break the line format', async () => {
+  const h = await startApp();
+  try {
+    const evil = h.db.saveBrand({ ...SEED_BRANDS[0], id: '../../x', name: 'Evil', cast: episodeCast });
+    const pack = { ...productionPack('pack-ep-evil'), brandId: evil.id };
+    h.db.savePack(pack);
+    const exported = await fetch(`${h.base}/api/episodes/${pack.id}/export-blender`, { method: 'POST' });
+    assert.equal(exported.status, 400);
+    assert.equal((await exported.json()).code, 'bad_brand_id');
+    const uploaded = await postMp4(h, pack.id, fakeMp4());
+    assert.equal(uploaded.status, 400);
+    assert.equal((await uploaded.json()).code, 'bad_brand_id');
+    assert.ok(!fs.existsSync(path.resolve(h.rootDir, '..', 'x')));
+    assert.ok(!fs.existsSync(path.resolve(h.rootDir, 'x')));
+
+    const plan = epPlan() as never as { shots: { action: string; onScreenText: string }[] };
+    plan.shots[0].action = 'door | opens\nslowly';
+    plan.shots[0].onScreenText = 'a|b';
+    const good = { ...productionPack('pack-ep-pipe'), production: { ...productionPack().production!, plan: plan as never } };
+    h.db.savePack(good);
+    const res = await fetch(`${h.base}/api/episodes/${good.id}/export-blender`, { method: 'POST' });
+    const brief = fs.readFileSync(path.join(h.rootDir, (await res.json()).relativeDir, 'brief.md'), 'utf8');
+    const line = brief.split('\n').find((l) => l.startsWith('1. '))!;
+    assert.ok(line.includes('door   opens slowly'));
+    assert.equal(line.split(' | ').length, 4);
+  } finally {
+    await h.close();
+  }
+});
+
+test('POST /api/episodes/:packId/video: empty body is not_mp4 and no temp file stays behind', async () => {
+  const h = await startApp();
+  try {
+    const pack = productionPack('pack-ep-empty');
+    h.db.savePack(pack);
+    const empty = await postMp4(h, pack.id, Buffer.alloc(0));
+    assert.equal(empty.status, 400);
+    assert.equal((await empty.json()).code, 'not_mp4');
+    const ok = await (await postMp4(h, pack.id, fakeMp4())).json();
+    assert.deepEqual(fs.readdirSync(path.dirname(path.join(h.rootDir, ok.outputFile))), ['reel-1080p.mp4']);
   } finally {
     await h.close();
   }

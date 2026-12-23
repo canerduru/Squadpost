@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, Type } from '@google/genai';
-import type { Request, Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import { createBrandDb, VALID_QUEUE_STATUSES, type BrandDb } from './server/db.ts';
 import { backupBeforeReset, dailyBackup, DEFAULT_BACKUP_DIR } from './server/backup.ts';
 import { localRequestGuard } from './server/localGuard.ts';
@@ -13,6 +13,7 @@ import { GEMINI_TIMEOUT_MS, installModelFallback, isGeminiTimeout } from './serv
 import {
   closeSharedBrowser,
   detectRenderCapabilities,
+  isReelsRenderBusy,
   removableXCardDir,
   renderCarouselToJpegs,
   RenderBusyError,
@@ -569,6 +570,7 @@ export function createApp({
 
   const rendersDir = path.resolve(rootDir, 'renders');
   fs.mkdirSync(rendersDir, { recursive: true });
+  const isInsideRenders = (abs: string) => abs.startsWith(rendersDir + path.sep);
   app.use(
     '/renders',
     express.static(rendersDir, {
@@ -1635,6 +1637,10 @@ export function createApp({
       res.status(400).json({ error: 'Idea is required.', code: 'idea_missing' });
       return;
     }
+    if (ideaText.length > 2000) {
+      res.status(400).json({ error: 'Idea is too long (2000 characters max).', code: 'idea_too_long' });
+      return;
+    }
     if (!brand.cast?.length) {
       res.status(400).json({ error: 'Add characters to this brand first.', code: 'cast_missing' });
       return;
@@ -1649,11 +1655,13 @@ export function createApp({
         needsVoice: voice,
         recent,
       });
-      let title = generatedTitle;
-      if (plan.episode) {
+      let title = generatedTitle.trim();
+      if (plan.episode && recent.length > 0) {
+        plan.episode.series = recent[0].series;
         plan.episode.n = nextEpisodeNumber(packs, brand.id, plan.episode.series);
         title = `${plan.episode.series} · ${brand.outputLanguage === 'TR' ? 'Bölüm' : 'Part'} ${plan.episode.n}`;
       }
+      if (!title) title = ideaText.slice(0, 60);
       res.json({ plan, title, caption, reels: planToReels(plan, caption), clips: splitIntoClips(plan, voice) });
     } catch (err) {
       if (err instanceof PlanInvalidError) {
@@ -1683,14 +1691,22 @@ export function createApp({
       res.status(400).json({ error: 'Add reference images to this character first.', code: 'references_missing' });
       return;
     }
+    if (member.references.length > 4) {
+      res.status(400).json({ error: 'A character can have at most 4 reference images.', code: 'too_many_references' });
+      return;
+    }
     const files: { abs: string; mimeType: string }[] = [];
     for (const ref of member.references) {
+      if (typeof ref?.path !== 'string') {
+        res.status(400).json({ error: 'Reference has no file path.', code: 'bad_reference' });
+        return;
+      }
       const abs = path.resolve(rootDir, ref.path);
-      if (!abs.startsWith(rendersDir + path.sep)) {
+      if (!isInsideRenders(abs)) {
         res.status(403).json({ error: 'Reference path is outside the renders folder.', code: 'path_outside_renders' });
         return;
       }
-      if (!fs.existsSync(abs)) {
+      if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
         res.status(404).json({ error: 'Reference file not found.', code: 'reference_file_missing' });
         return;
       }
@@ -1710,20 +1726,25 @@ export function createApp({
     }
   });
 
-  const episodeFolder = (packId: string) => {
+  const episodeFolder = (packId: string, res: Response) => {
     const pack = db.getPack(packId);
     const brand = pack ? db.getBrand(pack.brandId) : null;
-    if (!pack || !brand) return null;
+    if (!pack || !brand) {
+      res.status(404).json({ error: 'Pack not found.', code: 'pack_not_found' });
+      return null;
+    }
     const relativeDir = `renders/${brand.id}/${packRenderSlug(brand, pack)}`;
-    return { pack, brand, relativeDir, dir: path.resolve(rootDir, relativeDir) };
+    const dir = path.resolve(rootDir, relativeDir);
+    if (!isInsideRenders(dir)) {
+      res.status(400).json({ error: 'Brand id is not safe to use as a folder name.', code: 'bad_brand_id' });
+      return null;
+    }
+    return { pack, brand, relativeDir, dir };
   };
 
   app.post('/api/episodes/:packId/export-blender', (req: Request, res: Response) => {
-    const found = episodeFolder(req.params.packId);
-    if (!found) {
-      res.status(404).json({ error: 'Pack not found.', code: 'pack_not_found' });
-      return;
-    }
+    const found = episodeFolder(req.params.packId, res);
+    if (!found) return;
     const { pack, brand, relativeDir, dir } = found;
     const { production } = pack;
     if (!production) {
@@ -1739,6 +1760,7 @@ export function createApp({
     });
     const nameOf = (slot: string) => cast.find((c) => c.slot === slot)?.name ?? slot;
     const range = (a: number, b: number) => `${a}-${b} s`;
+    const clean = (text: string) => text.replace(/[|\r\n]/g, ' ');
     const brief = [
       `# ${pack.title}`,
       '',
@@ -1752,9 +1774,9 @@ export function createApp({
       tr ? '## Sahneler' : '## Shots',
       ...[...plan.shots].sort((a, b) => a.startSec - b.startSec).map((shot) =>
         [
-          `${shot.n}. ${range(shot.startSec, shot.endSec)} | ${shot.camera} | ${shot.action}`,
-          ...shot.dialogue.map((d) => `${nameOf(d.slot)}: ${d.line}`),
-          shot.onScreenText ? `${tr ? 'Ekran yazısı' : 'On-screen text'}: ${shot.onScreenText}` : '',
+          `${shot.n}. ${range(shot.startSec, shot.endSec)} | ${clean(shot.camera)} | ${clean(shot.action)}`,
+          ...shot.dialogue.map((d) => `${clean(nameOf(d.slot))}: ${clean(d.line)}`),
+          shot.onScreenText ? `${tr ? 'Ekran yazısı' : 'On-screen text'}: ${clean(shot.onScreenText)}` : '',
         ].filter(Boolean).join(' | '),
       ),
       '',
@@ -1766,42 +1788,61 @@ export function createApp({
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'shot-plan.json'), JSON.stringify({ plan, cast, fps: 30, width: 1080, height: 1920 }, null, 2));
     fs.writeFileSync(path.join(dir, 'brief.md'), brief);
-    db.savePack({ ...pack, production: { ...production, exportedAt: new Date().toISOString() } });
-    res.json({ relativeDir });
+    const exportedAt = new Date().toISOString();
+    db.savePack({ ...pack, production: { ...production, exportedAt } });
+    res.json({ relativeDir, exportedAt });
   });
 
-  app.post('/api/episodes/:packId/video', express.raw({ type: 'video/mp4', limit: '200mb' }), (req: Request, res: Response) => {
-    if (!req.is('video/mp4') || !Buffer.isBuffer(req.body)) {
-      res.status(415).json({ error: 'Send the video as video/mp4.', code: 'unsupported_media_type' });
-      return;
-    }
-    const found = episodeFolder(req.params.packId);
-    if (!found) {
-      res.status(404).json({ error: 'Pack not found.', code: 'pack_not_found' });
-      return;
-    }
-    if (req.body.subarray(4, 8).toString('latin1') !== 'ftyp') {
-      res.status(400).json({ error: 'The file is not an MP4 video.', code: 'not_mp4' });
-      return;
-    }
-    const { pack, relativeDir, dir } = found;
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, 'reel-1080p.mp4'), req.body);
-    const artifact = {
-      status: 'completed',
-      packId: pack.id,
-      outputFile: `${relativeDir}/reel-1080p.mp4`,
-      publicUrl: `/${relativeDir}/reel-1080p.mp4`,
-      durationSec: pack.production?.plan.durationSec ?? 0,
-      falUsed: false,
-      falWarnings: [],
-      renderedAt: new Date().toISOString(),
-      durationMs: 0,
-      external: true,
-    };
-    db.saveRenderArtifact(pack.id, 'reels', artifact);
-    res.json(artifact);
-  });
+  app.post(
+    '/api/episodes/:packId/video',
+    (req: Request, res: Response, next: NextFunction) => {
+      const found = episodeFolder(req.params.packId, res);
+      if (!found) return;
+      if (!req.is('video/mp4')) {
+        res.status(415).json({ error: 'Send the video as video/mp4.', code: 'unsupported_media_type' });
+        return;
+      }
+      res.locals.episode = found;
+      next();
+    },
+    express.raw({ type: 'video/mp4', limit: '200mb' }),
+    (err: { type?: string }, _req: Request, res: Response, next: NextFunction) => {
+      if (err?.type === 'entity.too.large') {
+        res.status(413).json({ error: 'The video is larger than 200 MB.', code: 'video_too_large' });
+        return;
+      }
+      next(err);
+    },
+    (req: Request, res: Response) => {
+      const { pack, relativeDir, dir } = res.locals.episode as NonNullable<ReturnType<typeof episodeFolder>>;
+      if (!Buffer.isBuffer(req.body) || req.body.subarray(4, 8).toString('latin1') !== 'ftyp') {
+        res.status(400).json({ error: 'The file is not an MP4 video.', code: 'not_mp4' });
+        return;
+      }
+      if (isReelsRenderBusy(dir)) {
+        res.status(409).json({ error: 'A Reels render of this pack is running. Wait for it to finish.', code: 'render_busy' });
+        return;
+      }
+      fs.mkdirSync(dir, { recursive: true });
+      const target = path.join(dir, 'reel-1080p.mp4');
+      fs.writeFileSync(`${target}.tmp`, req.body);
+      fs.renameSync(`${target}.tmp`, target);
+      const artifact = {
+        status: 'completed',
+        packId: pack.id,
+        outputFile: `${relativeDir}/reel-1080p.mp4`,
+        publicUrl: `/${relativeDir}/reel-1080p.mp4`,
+        durationSec: pack.production?.plan.durationSec ?? 0,
+        falUsed: false,
+        falWarnings: [],
+        renderedAt: new Date().toISOString(),
+        durationMs: 0,
+        external: true,
+      };
+      db.saveRenderArtifact(pack.id, 'reels', artifact);
+      res.json(artifact);
+    },
+  );
 
   app.post('/api/gemini/trend-ideas', async (req: Request, res: Response) => {
     const brandId = typeof req.body?.brandId === 'string' ? req.body.brandId : '';
