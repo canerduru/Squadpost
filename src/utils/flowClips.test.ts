@@ -154,21 +154,50 @@ test('lintScene: references, looks and negative phrasing', () => {
 });
 
 test('lintClip', () => {
-  assert.deepEqual(lintClip(clipOf(), plan8), [], 'references and looks are checked on the scene, not on clips');
+  assert.deepEqual(lintClip(clipOf(), plan8, bySlot), [], 'characters already in the scene are not re-checked');
 
   const long = planOf(4, [shot(1, 0, 4, { dialogue: [{ slot: 'A', line: Array(10).fill('word').join(' ') }] })]);
-  assert.deepEqual(lintClip(clipOf(), long), ['too_many_words']);
+  assert.deepEqual(lintClip(clipOf(), long, bySlot), ['too_many_words']);
 
   const old = planOf(8, [shot(1, 0, 8)]);
-  assert.deepEqual(lintClip(clipOf({ endSec: 8 }), old), ['lite_length']);
-  assert.deepEqual(lintClip(clipOf({ endSec: 8 }), planOf(8, [shot(1, 0, 8, { characterSlots: [] })])), ['lite_length']);
+  assert.deepEqual(lintClip(clipOf({ endSec: 8 }), old, bySlot), ['lite_length']);
+  assert.deepEqual(lintClip(clipOf({ endSec: 8 }), planOf(8, [shot(1, 0, 8, { characterSlots: [] })]), bySlot), ['lite_length']);
 
   const neg = planOf(4, [shot(1, 0, 4, { action: 'Ada does not blink' })]);
-  assert.deepEqual(lintClip(clipOf(), neg), ['negative_phrasing']);
+  assert.deepEqual(lintClip(clipOf(), neg, bySlot), ['negative_phrasing']);
+});
+
+const lateB = planOf(8, [shot(1, 0, 4), shot(2, 4, 8, { characterSlots: ['A', 'B'] })]);
+const clip2 = clipOf({ n: 2, startSec: 4, endSec: 8, shotNumbers: [2] });
+
+test('lintClip: a character new in this clip needs references and a look', () => {
+  assert.deepEqual(lintClip(clip2, lateB, { A: ada }), ['missing_reference']);
+  assert.deepEqual(lintClip(clip2, lateB, { A: ada, B: member('b', 'Bo', { references: [] }) }), ['missing_reference']);
+  assert.deepEqual(lintClip(clip2, lateB, { A: ada, B: member('b', 'Bo', { look: ' ' }) }), ['missing_look']);
+  assert.deepEqual(lintClip(clip2, lateB, bySlot), []);
+  assert.deepEqual(lintClip(clipOf(), lateB, { A: ada }), [], 'clip 1 has only A, which is in the scene');
+  assert.deepEqual(lintClip(clip2, planOf(8, [shot(1, 0, 4, { characterSlots: ['B'] }), shot(2, 4, 8, { characterSlots: ['B'] })]), { B: undefined }), [], 'already seen earlier');
+});
+
+test('lintClip: old multi-shot clips skip the length check', () => {
+  const plan = planOf(8, [shot(1, 0, 4), shot(2, 4, 8)]);
+  assert.deepEqual(lintClip(clipOf({ endSec: 8, shotNumbers: [1, 2] }), plan, bySlot), []);
+  const omniOld = planOf(8, [shot(1, 0, 3), shot(2, 3, 8)]);
+  assert.deepEqual(lintClip(clipOf({ model: 'omni-1.2', endSec: 8, shotNumbers: [1, 2] }), omniOld, bySlot), []);
+});
+
+test('buildScenePrompt: characters named in the scene text are included', () => {
+  const p = { ...plan8, scene: 'A kitchen; Character A stands, Character B sits.' };
+  const out = buildScenePrompt(p, bySlot);
+  assert.ok(out.includes('Using the provided images for @Ada and @Bo.'), out);
+  assert.ok(out.includes('@Bo: Bo look'));
+  assert.deepEqual(lintScene(p, { A: ada }), ['missing_reference']);
+  const unknown = buildScenePrompt({ ...plan8, scene: 'Character Z waits.' }, bySlot);
+  assert.ok(unknown.includes('Using the provided images for @Ada.'), unknown);
 });
 
 test('lintClip: omni_length outside 3-5 s', () => {
-  const omni = (endSec: number) => lintClip(clipOf({ model: 'omni-1.2', endSec, credits: endSec * 3 }), planOf(endSec, [shot(1, 0, endSec)]));
+  const omni = (endSec: number) => lintClip(clipOf({ model: 'omni-1.2', endSec, credits: endSec * 3 }), planOf(endSec, [shot(1, 0, endSec)]), bySlot);
   assert.deepEqual(omni(3), []);
   assert.deepEqual(omni(5), []);
   assert.deepEqual(omni(2), ['omni_length']);
@@ -202,7 +231,7 @@ test('monthlyCreditEstimate counts producedAt in the local month', () => {
 });
 
 test('lintClip: negative phrasing catches contractions and negations, ignores substrings', () => {
-  const issues = (action: string) => lintClip(clipOf(), planOf(4, [shot(1, 0, 4, { action })]));
+  const issues = (action: string) => lintClip(clipOf(), planOf(4, [shot(1, 0, 4, { action })]), bySlot);
   for (const action of ['Ada doesn’t blink', 'Ada isn\'t sad', 'Ada cannot move', 'Ada sees nothing', 'Ada tries to avoid it']) {
     assert.deepEqual(issues(action), ['negative_phrasing'], action);
   }

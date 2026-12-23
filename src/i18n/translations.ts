@@ -109,8 +109,8 @@ export const translations = {
         duplicate_shot: 'Two shots have the same number.',
       },
       clipIssue: {
-        missing_reference: 'A character in this scene has no reference image.',
-        missing_look: 'A character in this scene has no look description.',
+        missing_reference: 'A character in this scene or clip has no reference image.',
+        missing_look: 'A character in this scene or clip has no look description.',
         too_many_words: 'Too many spoken words for this clip.',
         lite_length: 'Veo 3.1 Lite clips should be exactly 4 s.',
         omni_length: 'Omni clips should be 3–5 s.',
@@ -987,8 +987,8 @@ export const translations = {
         duplicate_shot: 'İki çekim aynı numarayı taşıyor.',
       },
       clipIssue: {
-        missing_reference: 'Bu sahnedeki bir karakterin referans görseli yok.',
-        missing_look: 'Bu sahnedeki bir karakterin görünüm tarifi yok.',
+        missing_reference: 'Bu sahnedeki veya klipteki bir karakterin referans görseli yok.',
+        missing_look: 'Bu sahnedeki veya klipteki bir karakterin görünüm tarifi yok.',
         too_many_words: 'Bu klip için çok fazla konuşma var.',
         lite_length: 'Veo 3.1 Lite klipleri tam 4 sn olmalı.',
         omni_length: 'Omni klipleri 3–5 sn olmalı.',

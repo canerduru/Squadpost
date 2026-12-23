@@ -57,7 +57,15 @@ const sentences = (parts: string[]) => `${parts.map((p) => p.trim().replace(/\.$
 function sceneSlots(plan: ShotPlan): string[] {
   const first = byTime(plan.shots)[0];
   const slots = first ? slotsIn([first]) : [];
-  return slots.length ? slots : plan.characters.map((c) => c.slot);
+  if (!slots.length) return plan.characters.map((c) => c.slot);
+  const known = new Set(plan.characters.map((c) => c.slot));
+  const mentioned = [...(plan.scene ?? '').matchAll(/\b[Cc]haracter ([A-Z])\b/g)].map((m) => m[1]).filter((s) => known.has(s));
+  return [...new Set([...slots, ...mentioned])];
+}
+
+function newSlots(clip: FlowClip, plan: ShotPlan): string[] {
+  const seen = new Set([...sceneSlots(plan), ...slotsIn(plan.shots.filter((s) => s.endSec <= clip.startSec))]);
+  return slotsIn(shotsInClip(clip, plan)).filter((s) => !seen.has(s));
 }
 
 function sceneText(plan: ShotPlan): string {
@@ -87,8 +95,7 @@ export function buildClipPrompt(clip: FlowClip, plan: ShotPlan, cast: CastBySlot
     clip.n === 1 ? 'Start from the provided scene image.' : `Start from the last frame of clip ${clip.n - 1}.`,
   ];
   if (slots.length) lines.push(`Characters: ${slots.map((s) => handle(s, cast)).join(', ')}.`);
-  const seen = new Set([...sceneSlots(plan), ...slotsIn(plan.shots.filter((s) => s.endSec <= clip.startSec))]);
-  for (const slot of slots.filter((s) => !seen.has(s))) {
+  for (const slot of newSlots(clip, plan)) {
     const description = cast[slot]?.look || plan.characters.find((c) => c.slot === slot)?.description || '';
     lines.push(`Using the provided image for ${handle(slot, cast)}.`, `${handle(slot, cast)}: ${description}`);
   }
@@ -103,23 +110,29 @@ export function buildClipPrompt(clip: FlowClip, plan: ShotPlan, cast: CastBySlot
 
 const NEGATIVE = /\b(no|not|never|without|nobody|nothing|nowhere|none|cannot|avoid)\b|n['’]t\b/i;
 
-export function lintScene(plan: ShotPlan, cast: CastBySlot): ClipIssue[] {
-  const issues = new Set<ClipIssue>();
-  for (const slot of sceneSlots(plan)) {
+function lintCharacters(slots: string[], cast: CastBySlot, issues: Set<ClipIssue>) {
+  for (const slot of slots) {
     const member = cast[slot];
     if (!member || member.references.length === 0) issues.add('missing_reference');
     else if (!member.look.trim()) issues.add('missing_look');
   }
+}
+
+export function lintScene(plan: ShotPlan, cast: CastBySlot): ClipIssue[] {
+  const issues = new Set<ClipIssue>();
+  lintCharacters(sceneSlots(plan), cast, issues);
   if (NEGATIVE.test(sceneText(plan))) issues.add('negative_phrasing');
   return [...issues];
 }
 
-export function lintClip(clip: FlowClip, plan: ShotPlan): ClipIssue[] {
+export function lintClip(clip: FlowClip, plan: ShotPlan, cast: CastBySlot): ClipIssue[] {
   const issues = new Set<ClipIssue>();
+  lintCharacters(newSlots(clip, plan), cast, issues);
   const shots = shotsInClip(clip, plan);
   const sec = clip.endSec - clip.startSec;
   if (dialogueWords(shots) > maxWords(sec)) issues.add('too_many_words');
-  if (!shotLengthOk(sec, clip.model === 'omni-1.2')) issues.add(clip.model === 'omni-1.2' ? 'omni_length' : 'lite_length');
+  // Packs planned before one-clip-per-shot have multi-shot clips; the panel cannot fix their length.
+  if (clip.shotNumbers.length === 1 && !shotLengthOk(sec, clip.model === 'omni-1.2')) issues.add(clip.model === 'omni-1.2' ? 'omni_length' : 'lite_length');
   if (shots.some((s) => [s.camera, s.action, s.sfx].some((f) => NEGATIVE.test(f)))) issues.add('negative_phrasing');
   return [...issues];
 }

@@ -121,7 +121,11 @@ export function ProductionPanel({ pack, brand, onUpdatePack, onPatchPack, onFlus
 
   const plan = production?.plan;
   const needsVoice = production?.needsVoice ?? false;
-  const issues = useMemo(() => (plan ? validateShotPlan(plan, needsVoice) : []), [plan, needsVoice]);
+  const hasOldClips = production?.clips.some((c) => c.shotNumbers.length > 1) ?? false;
+  const issues = useMemo(
+    () => (plan ? validateShotPlan(plan, needsVoice).filter((code) => !(hasOldClips && code === 'shot_length')) : []),
+    [plan, needsVoice, hasOldClips],
+  );
   const cast = useMemo(() => (plan ? castBySlot(plan, brand.cast) : {}), [plan, brand.cast]);
 
   if (!production || !plan) return null;
@@ -410,7 +414,7 @@ export function ProductionPanel({ pack, brand, onUpdatePack, onPatchPack, onFlus
             <SectionTitle>{t.production.clipsTitle}</SectionTitle>
             {production.clips.map((clip) => {
               const prompt = buildClipPrompt(clip, plan, cast);
-              const clipIssues = lintClip(clip, plan);
+              const clipIssues = lintClip(clip, plan, cast);
               return (
                 <div key={clip.n} className="space-y-2 rounded-lg border border-[#EAEAEA] p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
