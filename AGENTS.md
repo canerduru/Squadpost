@@ -121,8 +121,8 @@ Stack: **Node 24 (`engines`) + React 19 + TypeScript + Vite 8 + Tailwind CSS v4 
 - **F — Zernio auto-post + performance loop**: auto-post readiness done 2026-12-23 at the founder's request (`docs/superpowers/plans/2026-12-23-auto-post-ready.md`); Zernio is still not connected. Publishing stays manual until the founder sets `ZERNIO_API_KEY`: `/api/publish/schedule` only marks the pack scheduled in SQLite (`local-schedule-only`) and the founder posts using the copy buttons, rendered JPEGs/MP4 and `alt-text.md`, then marks the pack `posted` and pastes the post links. To switch on: connect accounts in Zernio (2 free), add X prepaid balance, set the key, pick accounts in Brand Manager, run one dry-run preview and one real test. The performance loop is not started; do not start it unasked.
 
 ### Trend Radar (`docs/superpowers/specs/2026-12-23-trend-radar-skeleton-design.md`, `docs/superpowers/plans/2026-12-23-episode-studio.md`, local only)
-- **Slice 1a — Episode Studio** (Done on `feat/episode-studio`): character sets, episode plans, Flow/Blender production steps, MP4 upload, credit estimate.
-- **Slice 1b — trend-based episode suggestions** (Done on `feat/episode-studio`; first live run with a real `YOUTUBE_API_KEY` pending).
+- **Slice 1a — Episode Studio** (Done, merged 2026-12-24): character sets, episode plans, Flow/Blender production steps, MP4 upload, credit estimate.
+- **Slice 1b — trend-based episode suggestions** (Done, merged 2026-12-24; first live run with a real `YOUTUBE_API_KEY` pending).
 - Later slices (popular video breakdown, trend panel, weekly suggestions, Blender automation, feedback loop) start only when the founder asks.
 
 The founder does not use the Telegram bridge: it stays inactive (no `TELEGRAM_*` env); do not propose setting it up or build Telegram-specific features.
