@@ -54,7 +54,7 @@ import {
 } from './server/promptRules.ts';
 import { buildCriticPrompt, buildRevisionNotes, parseCriticResponse, runQualityGate, type CriticScores } from './server/packCritic.ts';
 import { POST_ANGLES } from './src/utils/postAngles.ts';
-import { generateEpisodePlan, PlanInvalidError, recentEpisodes } from './server/episodeService.ts';
+import { describeLook, generateEpisodePlan, PlanInvalidError, recentEpisodes } from './server/episodeService.ts';
 import { nextEpisodeNumber, planToReels } from './src/utils/episodeRules.ts';
 import { splitIntoClips } from './src/utils/flowClips.ts';
 import { evaluateScheduleGate } from './src/utils/publishRisk.ts';
@@ -1659,6 +1659,51 @@ export function createApp({
         res.status(502).json({ error: 'Gemini returned an invalid episode plan. Please try again.', code: 'plan_invalid', issues: err.issues });
         return;
       }
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  const IMAGE_MIME: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
+
+  app.post('/api/episodes/look', async (req: Request, res: Response) => {
+    const { brandId, castId } = (req.body ?? {}) as Record<string, unknown>;
+    const brand = typeof brandId === 'string' && brandId ? db.getBrand(brandId) : null;
+    if (!brand) {
+      res.status(404).json({ error: 'Brand not found.', code: 'brand_not_found' });
+      return;
+    }
+    const member = brand.cast?.find((m) => m.id === castId);
+    if (!member) {
+      res.status(404).json({ error: 'Character not found.', code: 'cast_not_found' });
+      return;
+    }
+    if (member.references.length === 0) {
+      res.status(400).json({ error: 'Add reference images to this character first.', code: 'references_missing' });
+      return;
+    }
+    const files: { abs: string; mimeType: string }[] = [];
+    for (const ref of member.references) {
+      const abs = path.resolve(rootDir, ref.path);
+      if (!abs.startsWith(rendersDir + path.sep)) {
+        res.status(403).json({ error: 'Reference path is outside the renders folder.', code: 'path_outside_renders' });
+        return;
+      }
+      if (!fs.existsSync(abs)) {
+        res.status(404).json({ error: 'Reference file not found.', code: 'reference_file_missing' });
+        return;
+      }
+      const mimeType = IMAGE_MIME[path.extname(abs).toLowerCase()];
+      if (!mimeType) {
+        res.status(400).json({ error: 'Reference must be a PNG, JPEG or WebP image.', code: 'unsupported_image' });
+        return;
+      }
+      files.push({ abs, mimeType });
+    }
+    try {
+      const images = files.map((f) => ({ mimeType: f.mimeType, data: fs.readFileSync(f.abs).toString('base64') }));
+      res.json({ look: await describeLook(aiClient(), GEMINI_LITE_MODEL, images) });
+    } catch (err) {
       const formatted = formatGeminiError(err);
       res.status(formatted.status).json({ error: formatted.message });
     }

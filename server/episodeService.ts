@@ -211,3 +211,16 @@ export async function generateEpisodePlan(
   }
   throw new PlanInvalidError(issues);
 }
+
+const LOOK_PROMPT =
+  'Describe this character for a video model in one English paragraph of at most 60 words: body or species, face, hair, outfit, colors, art style. Describe only what is visible. No names, no story.';
+
+export async function describeLook(ai: GenAiLike, model: string, images: { mimeType: string; data: string }[]): Promise<string> {
+  const response = await ai.models.generateContent({
+    model,
+    contents: [{ role: 'user', parts: [...images.map((i) => ({ inlineData: i })), { text: LOOK_PROMPT }] }],
+  });
+  const look = (response.text ?? '').trim();
+  if (!look) throw new Error('Gemini returned no look description.');
+  return look;
+}

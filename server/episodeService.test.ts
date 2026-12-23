@@ -7,6 +7,7 @@ import {
   EPISODE_PLAN_SCHEMA,
   PlanInvalidError,
   buildEpisodePlanPrompt,
+  describeLook,
   generateEpisodePlan,
   recentEpisodes,
   type GenAiLike,
@@ -146,4 +147,16 @@ test('recentEpisodes: newest first, max 3, own brand, with episode only', () => 
     mk('d', 'b1', '2026-01-04', 4), mk('e', 'b2', '2026-01-05', 9), mk('f', 'b1', '2026-01-06'),
   ];
   assert.deepEqual(recentEpisodes(packs, 'b1').map((e) => e.n), [4, 3, 2]);
+});
+
+test('describeLook sends one image part per reference plus the prompt and trims the answer', async () => {
+  const { ai, requests } = fakeAi([{ text: '  A small yellow robot.\n' }]);
+  const images = [{ mimeType: 'image/png', data: 'AAA' }, { mimeType: 'image/jpeg', data: 'BBB' }];
+  assert.equal(await describeLook(ai, 'lite', images), 'A small yellow robot.');
+  const parts = requests[0].contents[0].parts;
+  assert.equal(requests[0].model, 'lite');
+  assert.deepEqual(parts.slice(0, 2), images.map((i) => ({ inlineData: i })));
+  assert.equal(parts.length, 3);
+  assert.ok(parts[2].text.includes('at most 60 words'));
+  await assert.rejects(describeLook(fakeAi([{ text: ' ' }]).ai, 'lite', images));
 });

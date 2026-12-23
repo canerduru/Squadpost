@@ -564,3 +564,58 @@ test('POST /api/episodes/plan maps a Gemini timeout to 504', async () => {
     await h.close();
   }
 });
+
+test('POST /api/episodes/look validates the character and its reference files', async () => {
+  const h = await startApp({ aiClient: fakeAi([]).client });
+  try {
+    const look = (body: unknown) => fetch(`${h.base}/api/episodes/look`, json('POST', body));
+    const brandId = SEED_BRANDS[0].id;
+    assert.equal((await look({ brandId: 'nope', castId: 'c1' })).status, 404);
+    const noMember = await look({ brandId, castId: 'c1' });
+    assert.equal(noMember.status, 404);
+    assert.equal((await noMember.json()).code, 'cast_not_found');
+    const member = (references: { path: string; publicUrl: string; view: 'front' }[]) =>
+      h.db.saveBrand({ ...SEED_BRANDS[0], cast: [{ ...episodeCast[0], references }] });
+    member([]);
+    const empty = await look({ brandId, castId: 'c1' });
+    assert.equal(empty.status, 400);
+    assert.equal((await empty.json()).code, 'references_missing');
+    member([{ path: 'renders/../../etc/passwd', publicUrl: '', view: 'front' }]);
+    const outside = await look({ brandId, castId: 'c1' });
+    assert.equal(outside.status, 403);
+    assert.equal((await outside.json()).code, 'path_outside_renders');
+    member([{ path: 'renders/uploads/gone.png', publicUrl: '', view: 'front' }]);
+    const gone = await look({ brandId, castId: 'c1' });
+    assert.equal(gone.status, 404);
+    assert.equal((await gone.json()).code, 'reference_file_missing');
+    fs.mkdirSync(path.join(h.rootDir, 'renders', 'uploads'), { recursive: true });
+    fs.writeFileSync(path.join(h.rootDir, 'renders', 'uploads', 'notes.txt'), 'x');
+    member([{ path: 'renders/uploads/notes.txt', publicUrl: '', view: 'front' }]);
+    const text = await look({ brandId, castId: 'c1' });
+    assert.equal(text.status, 400);
+    assert.equal((await text.json()).code, 'unsupported_image');
+  } finally {
+    await h.close();
+  }
+});
+
+test('POST /api/episodes/look describes the references with the lite model', async () => {
+  const ai = fakeAi([{ text: ' A woman in a red coat. ' }]);
+  const h = await startApp({ aiClient: ai.client });
+  try {
+    const bytes = Buffer.from('iVBORw0KGgo=', 'base64');
+    fs.mkdirSync(path.join(h.rootDir, 'renders', 'uploads'), { recursive: true });
+    fs.writeFileSync(path.join(h.rootDir, 'renders', 'uploads', 'mira.png'), bytes);
+    h.db.saveBrand({
+      ...SEED_BRANDS[0],
+      cast: [{ ...episodeCast[0], references: [{ path: 'renders/uploads/mira.png', publicUrl: '/renders/uploads/mira.png', view: 'front' }] }],
+    });
+    const res = await fetch(`${h.base}/api/episodes/look`, json('POST', { brandId: SEED_BRANDS[0].id, castId: 'c1' }));
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { look: 'A woman in a red coat.' });
+    const parts = (ai.requests[0].contents as { parts: { inlineData?: { mimeType: string; data: string } }[] }[])[0].parts;
+    assert.deepEqual(parts[0].inlineData, { mimeType: 'image/png', data: bytes.toString('base64') });
+  } finally {
+    await h.close();
+  }
+});
