@@ -15,6 +15,7 @@ import type {
   ContentPack,
   FormatSelection,
   OutputLanguage,
+  PlatformTab,
   QueueStatus,
   ReelsBlueprint,
   VisualWorld,
@@ -206,9 +207,32 @@ export interface BrandDb {
     response: unknown;
     createdAt: string;
   }>;
+  saveRemotePost(row: RemotePostInput): void;
+  listRemotePosts(packId?: string): RemotePost[];
+  getUploadedMediaUrl(sha256: string): string | null;
+  saveUploadedMediaUrl(sha256: string, url: string): void;
   resetDemoData(): { brands: BrandProfile[]; packs: ContentPack[] };
   close(): void;
 }
+
+export type RemotePostStatus = 'scheduled' | 'published' | 'failed' | 'cancelled';
+
+// One provider post per pack target; the provider holds the schedule, Squadpost mirrors its outcome.
+export interface RemotePost {
+  packId: string;
+  target: PlatformTab;
+  remoteId: string;
+  status: RemotePostStatus;
+  scheduledFor: string;
+  postUrl: string | null;
+  error: string | null;
+  updatedAt: string;
+}
+
+export type RemotePostInput = Omit<RemotePost, 'postUrl' | 'error' | 'updatedAt'> & {
+  postUrl?: string | null;
+  error?: string | null;
+};
 
 export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
   if (dbPath !== ':memory:') {
@@ -286,6 +310,24 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
     );
 
     CREATE INDEX IF NOT EXISTS idx_publish_logs_pack_id ON publish_logs(pack_id);
+
+    CREATE TABLE IF NOT EXISTS remote_posts (
+      pack_id TEXT NOT NULL,
+      target TEXT NOT NULL,
+      remote_id TEXT NOT NULL,
+      status TEXT NOT NULL,
+      scheduled_for TEXT NOT NULL,
+      post_url TEXT,
+      error TEXT,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (pack_id, target)
+    );
+
+    CREATE TABLE IF NOT EXISTS uploaded_media (
+      sha256 TEXT PRIMARY KEY,
+      url TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
   `);
 
   // Safe auto-migration for existing SQLite databases created before profile_ext_json
@@ -507,6 +549,7 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
         for (const row of packRows) {
           db.prepare('DELETE FROM render_artifacts WHERE pack_id = ?').run(row.id);
           db.prepare('DELETE FROM publish_logs WHERE pack_id = ?').run(row.id);
+          db.prepare('DELETE FROM remote_posts WHERE pack_id = ?').run(row.id);
         }
         db.prepare('DELETE FROM packs WHERE brand_id = ?').run(brandId);
         const result = db.prepare('DELETE FROM brands WHERE id = ?').run(brandId);
@@ -617,6 +660,7 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
       return runInTransaction(() => {
         db.prepare('DELETE FROM render_artifacts WHERE pack_id = ?').run(packId);
         db.prepare('DELETE FROM publish_logs WHERE pack_id = ?').run(packId);
+        db.prepare('DELETE FROM remote_posts WHERE pack_id = ?').run(packId);
         const result = db.prepare('DELETE FROM packs WHERE id = ?').run(packId);
         return Number(result.changes) > 0;
       });
@@ -705,9 +749,71 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
       }));
     },
 
+    saveRemotePost(row: RemotePostInput): void {
+      db.prepare(`
+        INSERT INTO remote_posts (pack_id, target, remote_id, status, scheduled_for, post_url, error, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(pack_id, target) DO UPDATE SET
+          remote_id = excluded.remote_id,
+          status = excluded.status,
+          scheduled_for = excluded.scheduled_for,
+          post_url = excluded.post_url,
+          error = excluded.error,
+          updated_at = excluded.updated_at
+      `).run(
+        row.packId,
+        row.target,
+        row.remoteId,
+        row.status,
+        row.scheduledFor,
+        row.postUrl ?? null,
+        row.error ?? null,
+        new Date().toISOString(),
+      );
+    },
+
+    listRemotePosts(packId?: string): RemotePost[] {
+      const select =
+        'SELECT pack_id, target, remote_id, status, scheduled_for, post_url, error, updated_at FROM remote_posts';
+      const rows = (packId
+        ? db.prepare(`${select} WHERE pack_id = ? ORDER BY target`).all(packId)
+        : db.prepare(`${select} ORDER BY pack_id, target`).all()) as Array<{
+        pack_id: string;
+        target: PlatformTab;
+        remote_id: string;
+        status: RemotePostStatus;
+        scheduled_for: string;
+        post_url: string | null;
+        error: string | null;
+        updated_at: string;
+      }>;
+      return rows.map((row) => ({
+        packId: row.pack_id,
+        target: row.target,
+        remoteId: row.remote_id,
+        status: row.status,
+        scheduledFor: row.scheduled_for,
+        postUrl: row.post_url,
+        error: row.error,
+        updatedAt: row.updated_at,
+      }));
+    },
+
+    getUploadedMediaUrl(sha256: string): string | null {
+      const row = db.prepare('SELECT url FROM uploaded_media WHERE sha256 = ?').get(sha256) as { url: string } | undefined;
+      return row?.url ?? null;
+    },
+
+    saveUploadedMediaUrl(sha256: string, url: string): void {
+      db.prepare(
+        'INSERT INTO uploaded_media (sha256, url, created_at) VALUES (?, ?, ?) ON CONFLICT(sha256) DO UPDATE SET url = excluded.url',
+      ).run(sha256, url, new Date().toISOString());
+    },
+
     resetDemoData(): { brands: BrandProfile[]; packs: ContentPack[] } {
       runInTransaction(() => {
         db.exec('DELETE FROM publish_logs;');
+        db.exec('DELETE FROM remote_posts;');
         db.exec('DELETE FROM render_artifacts;');
         db.exec('DELETE FROM packs;');
         db.exec('DELETE FROM brands;');

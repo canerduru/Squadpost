@@ -350,3 +350,49 @@ test('brand visualWorld persists in profile_ext_json', () => {
     db.close();
   }
 });
+
+test('remote posts are stored per pack target, updated in place and removed with the pack', () => {
+  const db = createBrandDb(':memory:');
+  try {
+    const pack = { ...SEED_PACKS[0], id: 'pack-remote', brandId: SEED_BRANDS[0].id };
+    db.savePack(pack);
+    const row = {
+      packId: 'pack-remote',
+      target: 'x' as const,
+      remoteId: 'post-1',
+      status: 'scheduled' as const,
+      scheduledFor: '2026-12-24T09:00:00.000Z',
+    };
+    db.saveRemotePost(row);
+    db.saveRemotePost({ ...row, target: 'carousel', remoteId: 'post-2' });
+    db.saveRemotePost({ ...row, status: 'published', postUrl: 'https://x.com/a/status/1' });
+
+    const rows = db.listRemotePosts('pack-remote');
+    assert.deepEqual(
+      rows.map((r) => [r.target, r.remoteId, r.status, r.postUrl, r.error]),
+      [
+        ['carousel', 'post-2', 'scheduled', null, null],
+        ['x', 'post-1', 'published', 'https://x.com/a/status/1', null],
+      ],
+    );
+    assert.equal(db.listRemotePosts().length, 2);
+    assert.ok(rows[0].updatedAt);
+
+    db.deletePack('pack-remote');
+    assert.deepEqual(db.listRemotePosts('pack-remote'), []);
+  } finally {
+    db.close();
+  }
+});
+
+test('uploaded media URLs are remembered by content hash', () => {
+  const db = createBrandDb(':memory:');
+  try {
+    assert.equal(db.getUploadedMediaUrl('abc'), null);
+    db.saveUploadedMediaUrl('abc', 'https://cdn.test/a.jpg');
+    db.saveUploadedMediaUrl('abc', 'https://cdn.test/b.jpg');
+    assert.equal(db.getUploadedMediaUrl('abc'), 'https://cdn.test/b.jpg');
+  } finally {
+    db.close();
+  }
+});
