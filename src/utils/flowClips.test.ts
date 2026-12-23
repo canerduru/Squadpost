@@ -213,3 +213,14 @@ test('buildClipPrompt: unsorted shots come out in time order', () => {
   assert.ok(lines[lines.length - 2].startsWith('[00:00-00:04]'));
   assert.ok(lines[lines.length - 1].startsWith('[00:04-00:08]'));
 });
+
+test('buildClipPrompt: "Character A" in shot text becomes the @handle', () => {
+  const slotted = planOf(8, [
+    shot(1, 0, 4, { camera: 'Character A in focus', action: "Character B takes a sip from Character A's top", characterSlots: ['A', 'B'], sfx: 'character B slurps' }),
+    shot(2, 4, 8, { camera: 'Wide', action: 'Character C waves like a character a bit sleepy', characterSlots: ['B'] }),
+  ]);
+  const out = buildClipPrompt(clipOf(), slotted, bySlot);
+  assert.ok(out.includes("[00:00-00:04] @Ada in focus. @Bo takes a sip from @Ada's top. SFX: @Bo slurps."), out);
+  assert.ok(out.includes('@C waves like a character a bit sleepy'), 'unknown slot keeps its letter; plain prose is untouched');
+  assert.ok(!/Character [A-Z]\b/.test(out));
+});

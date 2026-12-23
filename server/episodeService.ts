@@ -89,7 +89,7 @@ export function buildEpisodePlanPrompt(brand: BrandProfile, input: EpisodeInput)
     `- Write dialogue and onScreenText in ${language}.`,
     `- Set language to "${brand.outputLanguage === 'TR' ? 'TR' : 'EN'}".`,
     '',
-    'Characters: use the cast when possible. Give each plan character a slot (A, B, C...) and, for a cast member, that member\'s castId. A character outside the cast has no castId and a short English visual description. Refer to characters by slot in shots.',
+    'Characters: use the cast when possible. Give each plan character a slot (A, B, C...) and, for a cast member, that member\'s castId. A character outside the cast has no castId and a short English visual description. In camera, action and sfx, refer to characters only as "Character A", "Character B"... (never by name); Squadpost swaps in each character\'s handle.',
     '',
     `Also return title (short) and caption (Instagram caption in ${language}, at most 2 hashtags).`,
   ].join('\n');

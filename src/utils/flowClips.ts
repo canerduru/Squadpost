@@ -66,7 +66,8 @@ export function buildClipPrompt(clip: FlowClip, plan: ShotPlan, cast: CastBySlot
   }
   for (const shot of shotsInClip(clip, plan)) {
     const said = shot.dialogue.map((d) => `${cast[d.slot]?.name || d.slot} says: ${d.line.replace(/["“”]/g, '')}`).join(' ');
-    const parts = [shot.camera, shot.action, said, shot.sfx ? `SFX: ${shot.sfx}` : ''].filter(Boolean).map((p) => p.trim().replace(/\.$/, ''));
+    const named = (text: string) => text.replace(/\b[Cc]haracter ([A-Z])\b/g, (_, slot: string) => handle(slot, cast));
+    const parts = [named(shot.camera), named(shot.action), said, shot.sfx ? `SFX: ${named(shot.sfx)}` : ''].filter(Boolean).map((p) => p.trim().replace(/\.$/, ''));
     lines.push(`[${mmss(shot.startSec - clip.startSec)}-${mmss(shot.endSec - clip.startSec)}] ${parts.join('. ')}.`);
   }
   return lines.join('\n');
