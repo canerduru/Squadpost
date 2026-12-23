@@ -1,4 +1,4 @@
-import type { FlowClip, ReelsBlueprint, ShotPlan } from '../types/content';
+import type { EpisodeSuggestion, FlowClip, ReelsBlueprint, ShotPlan } from '../types/content';
 import type { ReelsRenderResult } from './renderAdapter';
 
 export interface EpisodePlanRequest {
@@ -36,6 +36,13 @@ const json = (body: unknown): RequestInit => ({
 
 export function planEpisode(body: EpisodePlanRequest): Promise<EpisodePlanResponse> {
   return request<EpisodePlanResponse>('/api/episodes/plan', json(body));
+}
+
+export function getEpisodeSuggestions(
+  brandId: string,
+  refresh: boolean,
+): Promise<{ suggestions: EpisodeSuggestion[]; createdAt: string | null; cached: boolean }> {
+  return request('/api/episodes/suggestions', json({ brandId, refresh }));
 }
 
 export async function describeLook(brandId: string, castId: string): Promise<string> {

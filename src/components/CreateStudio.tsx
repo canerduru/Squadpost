@@ -10,10 +10,19 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
-import { planEpisode } from '../services/episodeAdapter';
+import { getEpisodeSuggestions, planEpisode } from '../services/episodeAdapter';
 import { fileToAudioPayload, generateContentPack, generatePostIdeas, generateTrendIdeas } from '../services/geminiService';
 import type { AudioInputPayload } from '../services/geminiService';
-import type { BrandProfile, ContentPack, FormatSelection, PostAngle, PostIdea, TrendSource } from '../types/content';
+import type {
+  BrandProfile,
+  ContentPack,
+  EpisodeSuggestion,
+  FormatSelection,
+  PostAngle,
+  PostIdea,
+  TrendEvidence,
+  TrendSource,
+} from '../types/content';
 import { isHttpUrl } from '../utils/posting';
 import { POST_ANGLES, postAngleLabel } from '../utils/postAngles';
 import { FORMAT_KEYS, applySuggestion, suggestFormats } from '../utils/formatRouter';
@@ -53,6 +62,14 @@ export function CreateStudio({
 
   const [mode, setMode] = useState<'post' | 'episode'>('post');
   const [episodeIdea, setEpisodeIdea] = useState('');
+  const [suggestions, setSuggestions] = useState<{
+    items: EpisodeSuggestion[];
+    createdAt: string | null;
+    cached: boolean;
+  } | null>(null);
+  const [isLoadingSuggestions, setIsLoadingSuggestions] = useState(false);
+  const [suggestionsError, setSuggestionsError] = useState<string | null>(null);
+  const [keptEvidence, setKeptEvidence] = useState<TrendEvidence[]>([]);
   const [continueSeries, setContinueSeries] = useState(hasEpisodes);
   const [needsVoice, setNeedsVoice] = useState(false);
   const cast = activeBrand?.cast ?? [];
@@ -63,6 +80,9 @@ export function CreateStudio({
   useEffect(() => {
     setContinueSeries(hasEpisodes);
     setEpisodeIdea('');
+    setSuggestions(null);
+    setKeptEvidence([]);
+    setSuggestionsError(null);
   }, [activeBrand?.id]);
 
   // Audio recording / upload state
@@ -345,6 +365,31 @@ export function CreateStudio({
     setTouchedFormats((prev) => new Set(prev).add(key));
   };
 
+  const handleEpisodeSuggestions = async (refresh: boolean) => {
+    if (!activeBrand) return;
+    const requestedBrandId = activeBrand.id;
+    setIsLoadingSuggestions(true);
+    setSuggestionsError(null);
+    try {
+      const result = await getEpisodeSuggestions(requestedBrandId, refresh);
+      if (activeBrandIdRef.current !== requestedBrandId) return;
+      setSuggestions({ items: result.suggestions.slice(0, 3), createdAt: result.createdAt, cached: result.cached });
+    } catch (err) {
+      if (activeBrandIdRef.current !== requestedBrandId) return;
+      const e = err as Error & { code?: string };
+      const errors = t.create.episodeError as Record<string, string>;
+      setSuggestionsError((e.code && errors[e.code]) || e.message || t.create.errGenFailed);
+    } finally {
+      if (activeBrandIdRef.current === requestedBrandId) setIsLoadingSuggestions(false);
+    }
+  };
+
+  const handleUseSuggestion = (s: EpisodeSuggestion) => {
+    setEpisodeIdea(s.story.slice(0, EPISODE_IDEA_MAX));
+    setKeptEvidence(s.evidence);
+    if (formError) setFormError(null);
+  };
+
   const handleEpisodeGenerate = async () => {
     if (!activeBrand) return;
     const idea = episodeIdea.trim();
@@ -369,9 +414,16 @@ export function CreateStudio({
         updatedAt: now,
         formats: { xPost: false, carousel: false, reels: true },
         reels: result.reels,
-        production: { path: activeBrand.productionPath ?? 'flow', plan: result.plan, needsVoice, clips: result.clips },
+        production: {
+          path: activeBrand.productionPath ?? 'flow',
+          plan: result.plan,
+          needsVoice,
+          clips: result.clips,
+          ...(keptEvidence.length > 0 ? { evidence: keptEvidence } : {}),
+        },
         ...((activeBrand.productionPath ?? 'flow') === 'flow' ? { aiImagery: true } : {}),
       });
+      setKeptEvidence([]);
     } catch (err) {
       const e = err as Error & { code?: string; issues?: string[] };
       const planIssues = t.production.planIssue as Record<string, string>;
@@ -727,6 +779,88 @@ export function CreateStudio({
                 <div className="text-right font-mono text-xs tabular-nums text-[#666666]">
                   {episodeIdea.length}/{EPISODE_IDEA_MAX}
                 </div>
+              </div>
+
+              <div className="space-y-2" data-testid="episode-suggestions">
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    data-testid="episode-suggestions-btn"
+                    onClick={() => void handleEpisodeSuggestions(false)}
+                    disabled={isLoadingSuggestions}
+                    className="inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2 py-0.5 text-[11.5px] font-medium text-[#111111] hover:border-[#111111] disabled:opacity-50 transition-colors"
+                  >
+                    {isLoadingSuggestions && <Loader2 className="h-3 w-3 animate-spin" />}
+                    <span>
+                      {isLoadingSuggestions ? t.create.episodeSuggestionsLoading : t.create.episodeSuggestionsButton}
+                    </span>
+                  </button>
+                  {suggestions && (
+                    <button
+                      type="button"
+                      onClick={() => void handleEpisodeSuggestions(true)}
+                      disabled={isLoadingSuggestions}
+                      title={t.create.episodeSuggestionsRefreshHint}
+                      className="text-[11.5px] text-[#3B82F6] hover:underline disabled:opacity-50"
+                    >
+                      {t.create.episodeSuggestionsRefresh}
+                    </button>
+                  )}
+                  {suggestions?.cached && (
+                    <span className="text-[11px] text-[#666666]">{t.create.episodeSuggestionsCached}</span>
+                  )}
+                </div>
+                {suggestionsError && <p className="text-xs text-[#B45309]">{suggestionsError}</p>}
+                {suggestions && suggestions.items.length === 0 && (
+                  <p className="text-xs text-[#666666]">{t.create.episodeSuggestionsEmpty}</p>
+                )}
+                {suggestions?.items.map((s, idx) => (
+                  <div key={`${s.title}-${idx}`} className="space-y-1.5 rounded-lg border border-[#EAEAEA] bg-white px-3 py-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="text-xs font-medium text-[#111111]">{s.title}</p>
+                      <button
+                        type="button"
+                        onClick={() => handleUseSuggestion(s)}
+                        className="shrink-0 rounded-md border border-[#EAEAEA] px-2 py-0.5 text-[11.5px] font-medium text-[#111111] hover:border-[#111111] transition-colors"
+                      >
+                        {t.create.episodeSuggestionUse}
+                      </button>
+                    </div>
+                    <p className="text-xs leading-relaxed text-[#111111]">{s.story}</p>
+                    <p className="text-[11px] text-[#666666]">
+                      {s.slots.join(', ')} · {fmt(t.create.episodeSuggestionDuration, { sec: s.durationSec })}
+                    </p>
+                    <ul className="space-y-0.5">
+                      {s.evidence.map((ev, evIdx) => (
+                        <li key={`${ev.url}-${evIdx}`} className="text-[11px] text-[#666666]">
+                          {isHttpUrl(ev.url) ? (
+                            <a
+                              href={ev.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-[#3B82F6] hover:underline"
+                            >
+                              {ev.title}
+                            </a>
+                          ) : (
+                            ev.title
+                          )}
+                          {' · '}
+                          {ev.channel}
+                          {' · '}
+                          {new Date(ev.publishedAt).toLocaleDateString()}
+                          {' · '}
+                          {ev.views !== null && ev.subscribers !== null
+                            ? fmt(t.create.episodeEvidenceStats, {
+                                views: ev.views.toLocaleString(),
+                                subscribers: ev.subscribers.toLocaleString(),
+                              })
+                            : t.create.episodeEvidenceNoData}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
               </div>
 
               <label className="flex items-center gap-2 text-xs font-medium text-[#111111]">

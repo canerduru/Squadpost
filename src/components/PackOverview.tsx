@@ -202,6 +202,25 @@ export function PackOverview({ pack, brand, onEdit, onPatchPack }: PackOverviewP
           <p className="mt-0.5 text-[#B45309]">{t.queue.trendManualXNote}</p>
         </div>
       )}
+      {pack.production?.evidence?.length ? (
+        <div className="rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-3 py-2 text-xs text-[#111111]" data-testid="overview-trend-evidence">
+          <span className="font-medium">{t.queue.trendEvidenceLabel}</span>
+          <ul className="mt-0.5 space-y-0.5">
+            {pack.production.evidence.map((ev, i) => (
+              <li key={`${ev.url}-${i}`}>
+                {isHttpUrl(ev.url) ? (
+                  <a href={ev.url} target="_blank" rel="noopener noreferrer" className="text-[#3B82F6] hover:underline">
+                    {ev.title}
+                  </a>
+                ) : (
+                  ev.title
+                )}
+                <span className="text-[#666666]"> · {ev.channel}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       {model.needsPreviews && (
         <button
           type="button"

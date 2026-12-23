@@ -1034,6 +1034,9 @@ export function BrandManager({
                 {t.brands.trendKeywordsLabel}
               </label>
               <p className="text-xs text-[#666666]">{t.brands.trendKeywordsHint}</p>
+              {(draft.projectType === 'ai_influencer' || (draft.cast?.length ?? 0) > 0) && (
+                <p className="text-xs text-[#666666]">{t.brands.trendKeywordsEpisodeHint}</p>
+              )}
               <input
                 id="brand-trend-keywords"
                 type="text"
