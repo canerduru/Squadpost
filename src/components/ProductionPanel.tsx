@@ -268,15 +268,15 @@ export function ProductionPanel({ pack, brand, onUpdatePack, onPatchPack, onFlus
         )}
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[720px] border-separate border-spacing-y-1.5 text-left text-xs">
+          <table className="w-full min-w-[1040px] border-separate border-spacing-y-1.5 text-left text-xs">
             <thead className="text-[11px] text-[#666666]">
               <tr>
-                <th scope="col" className="w-16 font-medium">{t.production.colTime}</th>
-                <th scope="col" className="font-medium">{t.production.colCamera}</th>
-                <th scope="col" className="font-medium">{t.production.colAction}</th>
-                <th scope="col" className="w-28 font-medium">{t.production.colCharacters}</th>
-                <th scope="col" className="font-medium">{t.production.colDialogue}</th>
-                <th scope="col" className="font-medium">{t.production.colText}</th>
+                <th scope="col" className="w-16 pr-2 font-medium">{t.production.colTime}</th>
+                <th scope="col" className="min-w-[150px] pr-2 font-medium">{t.production.colCamera}</th>
+                <th scope="col" className="min-w-[200px] pr-2 font-medium">{t.production.colAction}</th>
+                <th scope="col" className="w-28 pr-2 font-medium">{t.production.colCharacters}</th>
+                <th scope="col" className="min-w-[240px] pr-2 font-medium">{t.production.colDialogue}</th>
+                <th scope="col" className="min-w-[160px] font-medium">{t.production.colText}</th>
               </tr>
             </thead>
             <tbody>
@@ -465,7 +465,7 @@ export function ProductionPanel({ pack, brand, onUpdatePack, onPatchPack, onFlus
               const file = e.target.files?.[0];
               if (file) void handleUpload(file);
             }}
-            className="text-xs text-[#111111] file:mr-2 file:rounded-md file:border file:border-[#EAEAEA] file:bg-white file:px-2.5 file:py-1 file:text-[11px]"
+            className="text-xs text-[#111111] file:mr-2 file:rounded-md file:border file:border-[#232C3F] file:bg-[#181F2E] file:text-[#F1F5F9] file:cursor-pointer hover:file:border-[#3B82F6] file:px-2.5 file:py-1 file:text-[11px]"
           />
           {uploading && (
             <span className="inline-flex items-center gap-1.5 text-xs text-[#666666]">

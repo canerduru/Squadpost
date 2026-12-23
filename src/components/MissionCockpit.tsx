@@ -1124,23 +1124,25 @@ export function MissionCockpit({
 
                 {/* Miniature Visual Previews */}
                 <div className="mt-2.5 grid grid-cols-2 gap-2">
-                  <div
-                    data-testid="carousel-live-slide"
-                    className="aspect-[4/5] rounded-lg border border-white/10 p-2.5 flex flex-col justify-between overflow-hidden"
-                    style={{
-                      backgroundColor: brand?.visualKit.bgColor ?? '#FAFAFA',
-                      color: brand?.visualKit.textColor ?? '#111111',
-                    }}
-                  >
-                    <span className="font-mono text-[8px] opacity-70">4:5 CAROUSEL</span>
-                    <div className="text-[10px] font-semibold leading-tight line-clamp-4">
-                      {coverSlide?.headline ?? pack.title}
+                  {pack.formats.carousel && (
+                    <div
+                      data-testid="carousel-live-slide"
+                      className="aspect-[4/5] rounded-lg border border-white/10 p-2.5 flex flex-col justify-between overflow-hidden"
+                      style={{
+                        backgroundColor: brand?.visualKit.bgColor ?? '#FAFAFA',
+                        color: brand?.visualKit.textColor ?? '#111111',
+                      }}
+                    >
+                      <span className="font-mono text-[8px] opacity-70">4:5 CAROUSEL</span>
+                      <div className="text-[10px] font-semibold leading-tight line-clamp-4">
+                        {coverSlide?.headline ?? pack.title}
+                      </div>
+                      <span
+                        className="h-1 w-8 rounded-full"
+                        style={{ backgroundColor: brand?.visualKit.accentColor ?? '#111111' }}
+                      />
                     </div>
-                    <span
-                      className="h-1 w-8 rounded-full"
-                      style={{ backgroundColor: brand?.visualKit.accentColor ?? '#111111' }}
-                    />
-                  </div>
+                  )}
 
                   <div
                     data-testid="reels-phone-preview"

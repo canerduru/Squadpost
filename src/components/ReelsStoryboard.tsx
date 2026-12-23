@@ -267,6 +267,7 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
       {/* Top Timing & TTS Metadata Strip */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3 text-xs">
+          {!pack?.production && (
           <span
             data-testid="reels-duration-status"
             className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-mono tabular-nums font-medium ${durationToneClass}`}
@@ -283,11 +284,14 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
                   : t.reels.targetLong}
             </span>
           </span>
+          )}
 
+          {!pack?.production && (
           <span className="inline-flex items-center gap-1.5 font-mono text-[11.5px] text-[#666666]">
             <Volume2 className="h-3.5 w-3.5 text-[#111111]" />
             <span>{reels.ttsVoiceLabel || 'fal-ai/elevenlabs/tts/eleven-v3'}</span>
           </span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -746,6 +750,7 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
                         </span>
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        {!pack?.production && (
                         <button
                           type="button"
                           onClick={() => void handleGenerateSceneVisual(idx, scene)}
@@ -763,6 +768,7 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
                               : t.reels.genSceneAiImage}
                           </span>
                         </button>
+                        )}
 
                         <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1 text-[11px] font-medium text-[#111111] hover:border-[#111111] transition-colors">
                           {uploadingSceneId === scene.id ? (
@@ -801,7 +807,7 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
                       </div>
                     </div>
 
-                    {scene.type === 'ai_broll_hook' && (
+                    {scene.type === 'ai_broll_hook' && !pack?.production && (
                       <div>
                         <label
                           htmlFor={`scene-prompt-${scene.id}`}

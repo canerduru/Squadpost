@@ -2344,7 +2344,7 @@ export function ApprovalQueue({
 
                     {selectedPack.production && (
                       <ProductionPanel
-                        key={selectedPack.id}
+                        key={`production-${selectedPack.id}`}
                         pack={selectedPack}
                         brand={selectedBrand}
                         onUpdatePack={onUpdatePack}
@@ -2357,7 +2357,7 @@ export function ApprovalQueue({
                     )}
 
                     <ReelsStoryboard
-                      key={selectedPack.id}
+                      key={`storyboard-${selectedPack.id}`}
                       pack={selectedPack}
                       reels={selectedPack.reels}
                       brand={selectedBrand}
