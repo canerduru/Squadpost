@@ -89,6 +89,86 @@ export interface VisualWorld {
   library: WorldAsset[];
 }
 
+export type CastReferenceView = 'front' | 'side' | 'full' | 'expression' | 'other';
+
+export interface CastMember {
+  id: string;
+  name: string; // used as @name in Flow: letters, digits, _ only
+  role: string;
+  personality: string;
+  look: string; // English, repeated word for word in every clip prompt
+  voice: string;
+  references: { path: string; publicUrl: string; view: CastReferenceView }[]; // max 4
+}
+
+export type ProductionPath = 'flow' | 'blender';
+
+export interface EpisodeInfo {
+  series: string;
+  n: number;
+  summary: string;
+  cliffhanger: string;
+}
+
+export interface ShotDialogue {
+  slot: string;
+  line: string;
+}
+
+export interface Shot {
+  n: number;
+  startSec: number;
+  endSec: number;
+  camera: string; // English
+  action: string; // English
+  characterSlots: string[];
+  onScreenText: string; // brand language
+  dialogue: ShotDialogue[]; // brand language
+  sfx: string; // English, may be empty
+  transition: string;
+}
+
+export interface ShotPlan {
+  durationSec: number;
+  turns: number;
+  language: 'TR' | 'EN';
+  hook: string;
+  ending: 'cliffhanger' | 'payoff';
+  episode?: EpisodeInfo;
+  characters: { slot: string; castId?: string; description: string }[];
+  shots: Shot[];
+}
+
+export type FlowModel = 'veo-3.1-lite' | 'omni-1.2';
+
+export interface FlowClip {
+  n: number;
+  startSec: number;
+  endSec: number;
+  shotNumbers: number[];
+  model: FlowModel;
+  credits: number;
+  producedAt?: string;
+}
+
+export interface TrendEvidence {
+  url: string;
+  title: string;
+  channel: string;
+  publishedAt: string;
+  views: number | null;
+  subscribers: number | null;
+}
+
+export interface PackProduction {
+  path: ProductionPath;
+  plan: ShotPlan;
+  needsVoice: boolean;
+  clips: FlowClip[];
+  evidence?: TrendEvidence[];
+  exportedAt?: string;
+}
+
 export interface BrandProfile {
   id: string;
   name: string;
@@ -99,6 +179,8 @@ export interface BrandProfile {
   projectType?: BrandProjectType;
   defaultFormats?: FormatSelection;
   storyPersona?: BrandStoryPersona;
+  cast?: CastMember[];
+  productionPath?: ProductionPath;
   customMetadata?: Record<string, string>;
   visualWorld?: VisualWorld;
   voiceMarkdown: string;
@@ -285,6 +367,8 @@ export interface ContentPack {
   xPost?: XPost;
   carousel?: CarouselContent;
   reels?: ReelsBlueprint;
+  // An episode made outside Squadpost (Flow or Blender); its MP4 is uploaded as the reels render.
+  production?: PackProduction;
 }
 
 export type ActiveSection = 'cockpit' | 'create' | 'queue' | 'brands' | 'system';
