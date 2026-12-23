@@ -557,6 +557,8 @@ export const translations = {
       castRefViewLabel: 'View',
       tabEmpty: 'Nothing here yet.',
       castRefUploadError: 'Reference upload failed.',
+      castDescribeLook: 'Describe look from references',
+      castDescribeLookError: 'Could not describe the look. Try again.',
       castRefView: {
         front: 'Front',
         side: 'Side',
@@ -1301,6 +1303,8 @@ export const translations = {
       castRefViewLabel: 'Açı',
       tabEmpty: 'Burada henüz bir şey yok.',
       castRefUploadError: 'Referans yüklenemedi.',
+      castDescribeLook: 'Görünümü referanslardan tarif et',
+      castDescribeLookError: 'Görünüm tarif edilemedi. Tekrar deneyin.',
       castRefView: {
         front: 'Ön',
         side: 'Yan',

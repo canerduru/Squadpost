@@ -947,6 +947,7 @@ export function BrandManager({
                 mascotOpenId === draft.id) ? (
                 <CastEditor
                   key={draft.id}
+                  brandId={draft.id}
                   cast={draft.cast ?? []}
                   onChange={(update) =>
                     setDraft((current) =>

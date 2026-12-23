@@ -1,6 +1,7 @@
-import { Loader2, Plus, Trash2, Upload, X } from 'lucide-react';
+import { Loader2, Plus, Sparkles, Trash2, Upload, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
+import { describeLook } from '../services/episodeAdapter';
 import { renderAdapter } from '../services/renderAdapter';
 import type { CastMember, CastReferenceView } from '../types/content';
 import { flowSafeName } from '../utils/castMigration';
@@ -18,6 +19,7 @@ const inputClass = (size: 'md' | 'sm' = 'md') =>
 export type CastUpdate = (cast: CastMember[]) => CastMember[];
 
 interface CastEditorProps {
+  brandId: string;
   cast: CastMember[];
   onChange: (update: CastUpdate) => void;
   onCommit: (update: CastUpdate) => void;
@@ -43,10 +45,12 @@ const withUniqueName =
     return patchMember(id, () => ({ name }))(cast);
   };
 
-export function CastEditor({ cast, onChange, onCommit }: CastEditorProps) {
+export function CastEditor({ brandId, cast, onChange, onCommit }: CastEditorProps) {
   const { t } = useLanguage();
   const [uploadingId, setUploadingId] = useState<string | null>(null);
   const [uploadErrorId, setUploadErrorId] = useState<string | null>(null);
+  const [describingId, setDescribingId] = useState<string | null>(null);
+  const [describeErrorId, setDescribeErrorId] = useState<string | null>(null);
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -96,6 +100,19 @@ export function CastEditor({ cast, onChange, onCommit }: CastEditorProps) {
       if (mounted.current) setUploadErrorId(member.id);
     } finally {
       if (mounted.current) setUploadingId(null);
+    }
+  };
+
+  const describeFromReferences = async (member: CastMember) => {
+    setDescribeErrorId(null);
+    setDescribingId(member.id);
+    try {
+      const look = await describeLook(brandId, member.id);
+      if (mounted.current) onCommit((current) => patchMember(member.id, () => ({ look }))(current));
+    } catch {
+      if (mounted.current) setDescribeErrorId(member.id);
+    } finally {
+      if (mounted.current) setDescribingId(null);
     }
   };
 
@@ -182,6 +199,24 @@ export function CastEditor({ cast, onChange, onCommit }: CastEditorProps) {
               className={`${inputClass()} font-mono text-xs`}
             />
             <p className="mt-1 text-[11px] text-[#666666]">{t.brands.castLookHint}</p>
+            <button
+              type="button"
+              onClick={() => void describeFromReferences(member)}
+              disabled={member.references.length === 0 || describingId !== null}
+              className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-3 py-1.5 text-xs font-medium text-[#111111] hover:border-[#111111] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {describingId === member.id ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5" />
+              )}
+              <span>{t.brands.castDescribeLook}</span>
+            </button>
+            {describeErrorId === member.id && (
+              <p role="alert" className="mt-1.5 text-xs text-[#B91C1C]">
+                {t.brands.castDescribeLookError}
+              </p>
+            )}
           </div>
 
           {textField(member, 'voice', t.brands.castVoiceLabel)}
