@@ -83,6 +83,7 @@ export function CreateStudio({
     setSuggestions(null);
     setKeptEvidence([]);
     setSuggestionsError(null);
+    setIsLoadingSuggestions(false);
   }, [activeBrand?.id]);
 
   // Audio recording / upload state
