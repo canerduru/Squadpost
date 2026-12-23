@@ -365,6 +365,7 @@ export default function App() {
               activeBrandId={activeBrandId}
               onSelectBrand={handleSelectBrand}
               onPackGenerated={handlePackGenerated}
+              hasEpisodes={packs.some((p) => p.brandId === activeBrandId && p.production?.plan.episode)}
             />
           )}
 

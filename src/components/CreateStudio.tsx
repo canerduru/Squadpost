@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
+import { planEpisode } from '../services/episodeAdapter';
 import { fileToAudioPayload, generateContentPack, generatePostIdeas, generateTrendIdeas } from '../services/geminiService';
 import type { AudioInputPayload } from '../services/geminiService';
 import type { BrandProfile, ContentPack, FormatSelection, PostAngle, PostIdea, TrendSource } from '../types/content';
@@ -25,13 +26,17 @@ interface CreateStudioProps {
   activeBrandId: string;
   onSelectBrand: (brandId: string) => void;
   onPackGenerated: (pack: ContentPack) => void;
+  hasEpisodes?: boolean;
 }
+
+const EPISODE_IDEA_MAX = 1000;
 
 export function CreateStudio({
   brands,
   activeBrandId,
   onSelectBrand,
   onPackGenerated,
+  hasEpisodes = false,
 }: CreateStudioProps) {
   const { t, fmt } = useLanguage();
   const activeBrand = brands.find((b) => b.id === activeBrandId) ?? brands[0];
@@ -45,6 +50,18 @@ export function CreateStudio({
   const [inputTab, setInputTab] = useState<'text' | 'audio'>('text');
   const [textInput, setTextInput] = useState('');
   const [audioNoteContext, setAudioNoteContext] = useState('');
+
+  const [mode, setMode] = useState<'post' | 'episode'>('post');
+  const [episodeIdea, setEpisodeIdea] = useState('');
+  const [continueSeries, setContinueSeries] = useState(hasEpisodes);
+  const [needsVoice, setNeedsVoice] = useState(false);
+  const cast = activeBrand?.cast ?? [];
+  const episodeCapable = activeBrand?.projectType === 'ai_influencer' || cast.length > 0;
+  const episode = episodeCapable && mode === 'episode';
+
+  useEffect(() => {
+    setContinueSeries(hasEpisodes);
+  }, [activeBrand?.id, hasEpisodes]);
 
   // Audio recording / upload state
   const [isRecording, setIsRecording] = useState(false);
@@ -326,7 +343,48 @@ export function CreateStudio({
     setTouchedFormats((prev) => new Set(prev).add(key));
   };
 
+  const handleEpisodeGenerate = async () => {
+    if (!activeBrand) return;
+    const idea = episodeIdea.trim();
+    if (!idea) {
+      setFormError(t.create.errEmptyText);
+      return;
+    }
+    setIsGenerating(true);
+    setLoadingStepIndex(0);
+    try {
+      const result = await planEpisode({ brandId: activeBrand.id, idea, continueSeries, needsVoice });
+      const now = new Date().toISOString();
+      onPackGenerated({
+        id: `pack-${Date.now()}`,
+        brandId: activeBrand.id,
+        title: result.title || 'Untitled Episode',
+        sourceType: 'text',
+        sourceInput: idea,
+        status: 'draft',
+        createdAt: now,
+        updatedAt: now,
+        formats: { xPost: false, carousel: false, reels: true },
+        reels: result.reels,
+        production: { path: activeBrand.productionPath ?? 'flow', plan: result.plan, needsVoice, clips: result.clips },
+        aiImagery: true,
+      });
+    } catch (err) {
+      const e = err as Error & { code?: string; issues?: string[] };
+      setFormError(
+        e.code === 'plan_invalid'
+          ? fmt(t.create.episodePlanInvalid, { issues: (e.issues ?? []).join(', ') })
+          : e instanceof Error
+            ? e.message
+            : t.create.errGenFailed,
+      );
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
   const handleGenerate = async () => {
+    if (episode) return handleEpisodeGenerate();
     if (!activeBrand) return;
     setFormError(null);
 
@@ -485,7 +543,7 @@ export function CreateStudio({
             })}
           </div>
 
-          {hasBrandLogo(activeBrand) && (formats.carousel || formats.reels) && (
+          {!episode && hasBrandLogo(activeBrand) && (formats.carousel || formats.reels) && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-4 py-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 {activeBrand.visualKit.logoPublicUrl && (
@@ -562,6 +620,30 @@ export function CreateStudio({
 
         {/* STEP 2: Raw Input (Text / Multimodal Voice Note) */}
         <section className="p-6 sm:p-7 space-y-4">
+          {episodeCapable && (
+            <div
+              role="group"
+              aria-label={t.create.modeLabel}
+              className="inline-grid grid-cols-2 rounded-lg bg-[#F4F4F5] p-1"
+            >
+              {(['post', 'episode'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  aria-pressed={mode === m}
+                  onClick={() => {
+                    setMode(m);
+                    setFormError(null);
+                  }}
+                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                    mode === m ? 'bg-white text-[#111111] shadow-xs' : 'text-[#666666] hover:text-[#111111]'
+                  }`}
+                >
+                  {m === 'post' ? t.create.modePost : t.create.modeEpisode}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="text-xs font-mono text-[#666666]">{t.create.step02}</div>
@@ -571,6 +653,7 @@ export function CreateStudio({
             </div>
 
             {/* Clean Segmented Input Tabs */}
+            {!episode && (
             <div
               role="tablist"
               aria-label={t.create.inputModeAria}
@@ -611,8 +694,95 @@ export function CreateStudio({
                 <span className="hidden sm:inline">{t.create.tabAudioFull}</span>
               </button>
             </div>
+            )}
           </div>
 
+          {episode ? (
+            <div className="space-y-3">
+              <div className="space-y-2">
+                <label htmlFor="episode-idea" className="block text-xs font-medium text-[#666666]">
+                  {t.create.episodeIdeaLabel}
+                </label>
+                <textarea
+                  id="episode-idea"
+                  rows={5}
+                  maxLength={EPISODE_IDEA_MAX}
+                  value={episodeIdea}
+                  onChange={(e) => {
+                    setEpisodeIdea(e.target.value);
+                    if (formError) setFormError(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !isGenerating && cast.length > 0) {
+                      e.preventDefault();
+                      void handleGenerate();
+                    }
+                  }}
+                  placeholder={t.create.episodeIdeaPlaceholder}
+                  className="w-full rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-4 py-3 text-sm leading-relaxed text-[#111111] placeholder:text-[#666666] focus:border-[#111111] focus:bg-white focus:outline-none transition-colors"
+                />
+                <div className="text-right font-mono text-xs tabular-nums text-[#666666]">
+                  {episodeIdea.length}/{EPISODE_IDEA_MAX}
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2 text-xs font-medium text-[#111111]">
+                <input
+                  type="checkbox"
+                  checked={continueSeries}
+                  onChange={(e) => setContinueSeries(e.target.checked)}
+                  className="h-4 w-4 accent-[#111111]"
+                />
+                <span>{t.create.episodeContinueSeries}</span>
+              </label>
+
+              <div>
+                <label className="flex items-center gap-2 text-xs font-medium text-[#111111]">
+                  <input
+                    type="checkbox"
+                    checked={needsVoice}
+                    onChange={(e) => setNeedsVoice(e.target.checked)}
+                    className="h-4 w-4 accent-[#111111]"
+                  />
+                  <span>{t.create.episodeNeedsVoice}</span>
+                </label>
+                <p className="mt-1 pl-6 text-[11px] text-[#666666]">{t.create.episodeNeedsVoiceHint}</p>
+              </div>
+
+              <div className="rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-4 py-3">
+                <div className="text-xs font-medium text-[#666666] mb-2">{t.create.episodeCastLabel}</div>
+                {cast.length === 0 ? (
+                  <p className="text-xs text-[#666666]">{t.create.episodeNoCast}</p>
+                ) : (
+                  <ul className="flex flex-wrap gap-3">
+                    {cast.map((member) => {
+                      const avatar = member.references[0]?.publicUrl;
+                      return (
+                        <li key={member.id} className="flex items-center gap-2">
+                          {avatar ? (
+                            <img
+                              src={avatar}
+                              alt=""
+                              className="h-7 w-7 rounded-full border border-[#EAEAEA] object-cover"
+                            />
+                          ) : (
+                            <span
+                              aria-hidden="true"
+                              className="flex h-7 w-7 items-center justify-center rounded-full border border-[#EAEAEA] bg-white text-[11px] font-medium text-[#666666]"
+                            >
+                              {(member.name[0] ?? '?').toUpperCase()}
+                            </span>
+                          )}
+                          <span className="font-mono text-xs text-[#111111]">@{member.name}</span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            </div>
+          ) : (
+          <>
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-xs font-medium text-[#666666]">{t.create.postAngleLabel}</span>
@@ -862,9 +1032,12 @@ export function CreateStudio({
               </div>
             </div>
           )}
+          </>
+          )}
         </section>
 
         {/* STEP 3: Formats to Generate */}
+        {!episode && (
         <section className="p-6 sm:p-7 space-y-4">
           <div>
             <div className="text-xs font-mono text-[#666666]">{t.create.step03}</div>
@@ -944,7 +1117,7 @@ export function CreateStudio({
             </p>
           )}
 
-          {hasBrandLogo(activeBrand) && (formats.carousel || formats.reels) && (
+          {!episode && hasBrandLogo(activeBrand) && (formats.carousel || formats.reels) && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-4 py-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 {activeBrand.visualKit.logoPublicUrl && (
@@ -1018,6 +1191,7 @@ export function CreateStudio({
             </div>
           )}
         </section>
+        )}
 
         {/* Action Footer */}
         <section className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-[#FAFAFA]/60 rounded-b-xl">
@@ -1060,7 +1234,7 @@ export function CreateStudio({
           <button
             type="button"
             onClick={handleGenerate}
-            disabled={isGenerating || isRecording}
+            disabled={isGenerating || isRecording || (episode && cast.length === 0)}
             className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#111111] px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#262626] disabled:opacity-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#111111] focus-visible:ring-offset-2"
           >
             {isGenerating ? (
@@ -1070,7 +1244,7 @@ export function CreateStudio({
               </>
             ) : (
               <>
-                <span>{t.create.generateButton}</span>
+                <span>{episode ? t.create.episodeGenerate : t.create.generateButton}</span>
                 <kbd className="hidden sm:inline-block rounded bg-white/15 px-1.5 py-0.5 font-mono text-[10.5px] text-white/85">
                   ⌘↵
                 </kbd>
