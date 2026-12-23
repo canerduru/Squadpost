@@ -48,7 +48,7 @@ const PROMPT_LEAK = [
   /\b(?:outputlanguage|forbiddenwords|voicemarkdown|systeminstruction)\b/,
 ];
 
-function words(text: string): Set<string> {
+export function words(text: string): Set<string> {
   return new Set(
     normalizeForLocale(text)
       .replace(/[^\p{L}\p{N}]+/gu, ' ')
@@ -57,7 +57,7 @@ function words(text: string): Set<string> {
   );
 }
 
-function jaccard(a: Set<string>, b: Set<string>): number {
+export function jaccard(a: Set<string>, b: Set<string>): number {
   let shared = 0;
   for (const w of a) if (b.has(w)) shared++;
   return shared / (a.size + b.size - shared);
