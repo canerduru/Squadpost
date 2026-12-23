@@ -56,7 +56,8 @@ import { buildCriticPrompt, buildRevisionNotes, parseCriticResponse, runQualityG
 import { POST_ANGLES } from './src/utils/postAngles.ts';
 import { describeLook, generateEpisodePlan, PlanInvalidError, recentEpisodes } from './server/episodeService.ts';
 import { nextEpisodeNumber, planToReels } from './src/utils/episodeRules.ts';
-import { splitIntoClips } from './src/utils/flowClips.ts';
+import { castBySlot, splitIntoClips } from './src/utils/flowClips.ts';
+import { packRenderSlug } from './src/utils/contentGuardrails.ts';
 import { evaluateScheduleGate } from './src/utils/publishRisk.ts';
 import { availableTargets, buildPublishPlan, toZernioBody, type PlanArtifacts } from './src/utils/publishPlan.ts';
 import { markAssetsUsed } from './src/utils/reelsWorld.ts';
@@ -1707,6 +1708,99 @@ export function createApp({
       const formatted = formatGeminiError(err);
       res.status(formatted.status).json({ error: formatted.message });
     }
+  });
+
+  const episodeFolder = (packId: string) => {
+    const pack = db.getPack(packId);
+    const brand = pack ? db.getBrand(pack.brandId) : null;
+    if (!pack || !brand) return null;
+    const relativeDir = `renders/${brand.id}/${packRenderSlug(brand, pack)}`;
+    return { pack, brand, relativeDir, dir: path.resolve(rootDir, relativeDir) };
+  };
+
+  app.post('/api/episodes/:packId/export-blender', (req: Request, res: Response) => {
+    const found = episodeFolder(req.params.packId);
+    if (!found) {
+      res.status(404).json({ error: 'Pack not found.', code: 'pack_not_found' });
+      return;
+    }
+    const { pack, brand, relativeDir, dir } = found;
+    const { production } = pack;
+    if (!production) {
+      res.status(400).json({ error: 'This pack has no production plan.', code: 'no_production' });
+      return;
+    }
+    const { plan } = production;
+    const tr = brand.outputLanguage === 'TR';
+    const bySlot = castBySlot(plan, brand.cast);
+    const cast = plan.characters.map((c) => {
+      const member = bySlot[c.slot];
+      return { slot: c.slot, name: member?.name ?? c.slot, look: member?.look ?? c.description, references: member?.references.map((r) => r.path) ?? [] };
+    });
+    const nameOf = (slot: string) => cast.find((c) => c.slot === slot)?.name ?? slot;
+    const range = (a: number, b: number) => `${a}-${b} s`;
+    const brief = [
+      `# ${pack.title}`,
+      '',
+      tr
+        ? `Süre: ${plan.durationSec} s · 30 fps · 1080×1920`
+        : `Duration: ${plan.durationSec} s · 30 fps · 1080×1920`,
+      '',
+      tr ? '## Karakterler' : '## Characters',
+      ...cast.flatMap((c) => [`- ${c.name} (${c.slot}): ${c.look}`, ...c.references.map((r) => `  - ${r}`)]),
+      '',
+      tr ? '## Sahneler' : '## Shots',
+      ...[...plan.shots].sort((a, b) => a.startSec - b.startSec).map((shot) =>
+        [
+          `${shot.n}. ${range(shot.startSec, shot.endSec)} | ${shot.camera} | ${shot.action}`,
+          ...shot.dialogue.map((d) => `${nameOf(d.slot)}: ${d.line}`),
+          shot.onScreenText ? `${tr ? 'Ekran yazısı' : 'On-screen text'}: ${shot.onScreenText}` : '',
+        ].filter(Boolean).join(' | '),
+      ),
+      '',
+      tr
+        ? "Her sahneyi 1080×1920, 30 fps render edip tek bir MP4 olarak dışa aktar. Sonra Squadpost'ta yükle (paket → Prodüksiyon → Videoyu yükle)."
+        : 'Render each shot at 1080×1920, 30 fps, and export one MP4. Then upload it in Squadpost (pack → Production → Upload video).',
+      '',
+    ].join('\n');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'shot-plan.json'), JSON.stringify({ plan, cast, fps: 30, width: 1080, height: 1920 }, null, 2));
+    fs.writeFileSync(path.join(dir, 'brief.md'), brief);
+    db.savePack({ ...pack, production: { ...production, exportedAt: new Date().toISOString() } });
+    res.json({ relativeDir });
+  });
+
+  app.post('/api/episodes/:packId/video', express.raw({ type: 'video/mp4', limit: '200mb' }), (req: Request, res: Response) => {
+    if (!req.is('video/mp4') || !Buffer.isBuffer(req.body)) {
+      res.status(415).json({ error: 'Send the video as video/mp4.', code: 'unsupported_media_type' });
+      return;
+    }
+    const found = episodeFolder(req.params.packId);
+    if (!found) {
+      res.status(404).json({ error: 'Pack not found.', code: 'pack_not_found' });
+      return;
+    }
+    if (req.body.subarray(4, 8).toString('latin1') !== 'ftyp') {
+      res.status(400).json({ error: 'The file is not an MP4 video.', code: 'not_mp4' });
+      return;
+    }
+    const { pack, relativeDir, dir } = found;
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'reel-1080p.mp4'), req.body);
+    const artifact = {
+      status: 'completed',
+      packId: pack.id,
+      outputFile: `${relativeDir}/reel-1080p.mp4`,
+      publicUrl: `/${relativeDir}/reel-1080p.mp4`,
+      durationSec: pack.production?.plan.durationSec ?? 0,
+      falUsed: false,
+      falWarnings: [],
+      renderedAt: new Date().toISOString(),
+      durationMs: 0,
+      external: true,
+    };
+    db.saveRenderArtifact(pack.id, 'reels', artifact);
+    res.json(artifact);
   });
 
   app.post('/api/gemini/trend-ideas', async (req: Request, res: Response) => {

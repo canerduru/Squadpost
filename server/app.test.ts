@@ -11,6 +11,9 @@ import { worldAssetDir } from './visualWorldService.ts';
 import { SEED_BRANDS, SEED_PACKS } from '../src/data/seedData.ts';
 import type { ContentPack } from '../src/types/content.ts';
 import { splitIntoClips } from '../src/utils/flowClips.ts';
+import { planToReels } from '../src/utils/episodeRules.ts';
+import { buildPublishPlan } from '../src/utils/publishPlan.ts';
+import { packRenderSlug } from '../src/utils/contentGuardrails.ts';
 
 // Set before server.ts loads .env.local: dotenv never overrides a variable that already exists,
 // so no real key reaches these tests and no test can call Gemini, Zernio, fal.ai or Telegram.
@@ -615,6 +618,105 @@ test('POST /api/episodes/look describes the references with the lite model', asy
     assert.deepEqual(await res.json(), { look: 'A woman in a red coat.' });
     const parts = (ai.requests[0].contents as { parts: { inlineData?: { mimeType: string; data: string } }[] }[])[0].parts;
     assert.deepEqual(parts[0].inlineData, { mimeType: 'image/png', data: bytes.toString('base64') });
+  } finally {
+    await h.close();
+  }
+});
+
+const productionPack = (id = 'pack-ep-prod'): ContentPack => {
+  const plan = epPlan() as never;
+  return {
+    ...xPack({ id, title: 'Kayıp Anahtar' }),
+    reels: planToReels(plan, 'C'),
+    production: { path: 'blender', plan, needsVoice: false, clips: [], },
+  };
+};
+const fakeMp4 = () => Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypisom'), Buffer.alloc(16)]);
+const postMp4 = (h: Harness, packId: string, body: Buffer, contentType = 'video/mp4') =>
+  fetch(`${h.base}/api/episodes/${packId}/video`, { method: 'POST', headers: { 'Content-Type': contentType }, body: new Uint8Array(body) });
+
+test('POST /api/episodes/:packId/export-blender writes the shot plan and brief', async () => {
+  const h = await startApp();
+  try {
+    const exportBlender = (id: string) => fetch(`${h.base}/api/episodes/${id}/export-blender`, { method: 'POST' });
+    const brand = h.db.saveBrand({ ...SEED_BRANDS[0], outputLanguage: 'TR', cast: [{ ...episodeCast[0], references: [{ path: 'renders/uploads/mira.png', publicUrl: '', view: 'front' }] }] });
+    assert.equal((await exportBlender('nope')).status, 404);
+    h.db.savePack(xPack({ id: 'pack-ep-plain' }));
+    const plain = await exportBlender('pack-ep-plain');
+    assert.equal(plain.status, 400);
+    assert.equal((await plain.json()).code, 'no_production');
+
+    const pack = productionPack();
+    h.db.savePack(pack);
+    const res = await exportBlender(pack.id);
+    assert.equal(res.status, 200);
+    const { relativeDir } = await res.json();
+    const slug = packRenderSlug(brand, pack);
+    assert.equal(relativeDir, `renders/${brand.id}/${slug}`);
+    const dir = path.join(h.rootDir, relativeDir);
+
+    const shotPlan = JSON.parse(fs.readFileSync(path.join(dir, 'shot-plan.json'), 'utf8'));
+    assert.equal(shotPlan.fps, 30);
+    assert.equal(shotPlan.width, 1080);
+    assert.equal(shotPlan.height, 1920);
+    assert.deepEqual(shotPlan.cast, [{ slot: 'A', name: 'Mira', look: 'woman, red coat', references: ['renders/uploads/mira.png'] }]);
+    assert.equal(shotPlan.plan.shots.length, 2);
+
+    const brief = fs.readFileSync(path.join(dir, 'brief.md'), 'utf8');
+    for (const bit of ['Kayıp Anahtar', 'Mira', 'woman, red coat', 'renders/uploads/mira.png', 'close up', 'Kim var?', '1080×1920', 'Her sahneyi 1080×1920, 30 fps render edip']) {
+      assert.ok(brief.includes(bit), bit);
+    }
+    assert.ok(h.db.getPack(pack.id)!.production!.exportedAt);
+
+    h.db.saveBrand({ ...brand, outputLanguage: 'EN' });
+    await exportBlender(pack.id);
+    assert.ok(fs.readFileSync(path.join(dir, 'brief.md'), 'utf8').includes('Render each shot at 1080×1920, 30 fps, and export one MP4.'));
+  } finally {
+    await h.close();
+  }
+});
+
+test('POST /api/episodes/:packId/video stores the MP4 as the reels render', async () => {
+  const h = await startApp();
+  try {
+    const pack = productionPack('pack-ep-video');
+    h.db.savePack(pack);
+    assert.equal((await postMp4(h, pack.id, fakeMp4(), 'application/octet-stream')).status, 415);
+    assert.equal((await postMp4(h, 'nope', fakeMp4())).status, 404);
+    const bad = await postMp4(h, pack.id, Buffer.from('definitely not an mp4 file'));
+    assert.equal(bad.status, 400);
+    assert.equal((await bad.json()).code, 'not_mp4');
+
+    const res = await postMp4(h, pack.id, fakeMp4());
+    assert.equal(res.status, 200);
+    const artifact = await res.json();
+    const brand = h.db.getBrand(pack.brandId)!;
+    const rel = `renders/${brand.id}/${packRenderSlug(brand, pack)}/reel-1080p.mp4`;
+    assert.equal(artifact.outputFile, rel);
+    assert.equal(artifact.publicUrl, `/${rel}`);
+    assert.equal(artifact.durationSec, 16);
+    assert.equal(artifact.external, true);
+    assert.ok(fs.existsSync(path.join(h.rootDir, rel)));
+
+    const listed = await (await fetch(`${h.base}/api/render/artifacts/${pack.id}`)).json();
+    assert.equal(listed.reels.outputFile, rel);
+    const problems = buildPublishPlan(h.db.getPack(pack.id)!, brand, h.db.getRenderArtifacts(pack.id) as never, ['reels']).problems;
+    assert.ok(!problems.some((p) => p.code === 'render_missing'));
+
+    assert.equal((await fetch(`${h.base}/api/packs/${pack.id}`, { method: 'DELETE' })).status, 204);
+    assert.ok(!fs.existsSync(path.join(h.rootDir, rel)));
+  } finally {
+    await h.close();
+  }
+});
+
+test('POST /api/episodes/:packId/video accepts a pack without production', async () => {
+  const h = await startApp();
+  try {
+    h.db.savePack(xPack({ id: 'pack-ep-bare' }));
+    const res = await postMp4(h, 'pack-ep-bare', fakeMp4());
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).durationSec, 0);
   } finally {
     await h.close();
   }
