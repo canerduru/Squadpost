@@ -8,6 +8,7 @@ import {
   draftCredits,
   episodeCredits,
   lintClip,
+  localMonth,
   monthlyBudget,
   monthlyCreditEstimate,
   splitIntoClips,
@@ -155,11 +156,60 @@ test('castBySlot maps castId to cast member', () => {
 test('monthlyCreditEstimate and monthlyBudget', () => {
   const pack = (clips: FlowClip[] | undefined) => ({ production: clips && { clips } }) as unknown as ContentPack;
   const packs = [
-    pack([clipOf({ producedAt: '2026-12-02T10:00:00Z' }), clipOf({ producedAt: '2026-11-30T10:00:00Z' }), clipOf()]),
+    pack([clipOf({ producedAt: '2026-12-02T10:00:00Z' }), clipOf({ producedAt: '2026-11-15T10:00:00Z' }), clipOf()]),
     pack([clipOf({ credits: 27, producedAt: '2026-12-20T10:00:00Z' })]),
     pack(undefined),
   ];
   assert.equal(monthlyCreditEstimate(packs, '2026-12'), 37);
-  assert.equal(monthlyBudget(2026, 12), 1000 + 50 * 31);
-  assert.equal(monthlyBudget(2026, 2), 1000 + 50 * 28);
+  assert.equal(monthlyBudget('2026-12'), 1000 + 50 * 31);
+  assert.equal(monthlyBudget('2026-02'), 1000 + 50 * 28);
+  assert.equal(monthlyBudget('2028-02'), 1000 + 50 * 29);
+});
+
+test('monthlyCreditEstimate counts producedAt in the local month', () => {
+  const iso = '2026-11-30T22:30:00Z';
+  const month = localMonth(new Date(iso));
+  const packs = [{ production: { clips: [clipOf({ producedAt: iso })] } }] as unknown as ContentPack[];
+  assert.equal(monthlyCreditEstimate(packs, month), 10);
+});
+
+test('splitIntoClips: lite clips are 8 s and omni clips at most 10 s for valid plans', () => {
+  for (const plan of [plan8, plan16]) {
+    assert.ok(splitIntoClips(plan, false).every((c) => c.endSec - c.startSec === 8));
+  }
+  const plan15 = planOf(15, [shot(1, 0, 5), shot(2, 5, 10), shot(3, 10, 15)]);
+  const plan12 = planOf(12, [shot(1, 0, 6), shot(2, 6, 12)]);
+  for (const plan of [plan8, plan12, plan15, plan16, plan20]) {
+    assert.ok(splitIntoClips(plan, true).every((c) => c.endSec - c.startSec <= 10));
+  }
+});
+
+test('lintClip: omni_length on a 12 s omni clip', () => {
+  const p = planOf(12, [shot(1, 0, 12)]);
+  const clip = clipOf({ model: 'omni-1.2', endSec: 12, shotNumbers: [1], credits: 36 });
+  assert.ok(lintClip(clip, p, bySlot).includes('omni_length'));
+});
+
+test('lintClip: negative phrasing catches contractions and negations, ignores substrings', () => {
+  const issues = (action: string) => lintClip(clipOf({ shotNumbers: [1] }), planOf(8, [shot(1, 0, 8, { action })]), bySlot);
+  for (const action of ['Ada doesn’t blink', 'Ada isn\'t sad', 'Ada cannot move', 'Ada sees nothing', 'Ada tries to avoid it']) {
+    assert.deepEqual(issues(action), ['negative_phrasing'], action);
+  }
+  for (const action of ['Ada opens a notebook', 'Ada plays the piano']) assert.deepEqual(issues(action), [], action);
+});
+
+test('castBySlot with a removed castId gives undefined', () => {
+  assert.equal(castBySlot(plan8, [member('zzz', 'Gone')]).A, undefined);
+});
+
+test('lintClip: lite_length does not fire without characters', () => {
+  const p = planOf(4, [shot(1, 0, 4, { characterSlots: [] })]);
+  assert.deepEqual(lintClip(clipOf({ endSec: 4, shotNumbers: [1] }), p, bySlot), []);
+});
+
+test('buildClipPrompt: unsorted shots come out in time order', () => {
+  const p = planOf(8, [shot(2, 4, 8, { action: 'second' }), shot(1, 0, 4, { action: 'first' })]);
+  const lines = buildClipPrompt(clipOf({ shotNumbers: [2, 1] }), p, bySlot).split('\n');
+  assert.ok(lines[lines.length - 2].startsWith('[00:00-00:04]'));
+  assert.ok(lines[lines.length - 1].startsWith('[00:04-00:08]'));
 });

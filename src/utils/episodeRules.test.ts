@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   allowedDurations,
+  countWords,
+  dialogueWords,
   durationForTurns,
+  groupShots,
   maxWords,
   nextEpisodeNumber,
   planToReels,
@@ -168,4 +171,58 @@ test('nextEpisodeNumber uses the highest episode of the same brand and series', 
   assert.equal(nextEpisodeNumber(packs, 'b1', 's1'), 5);
   assert.equal(nextEpisodeNumber(packs, 'b1', 's3'), 1);
   assert.equal(nextEpisodeNumber([], 'b1', 's1'), 1);
+});
+
+test('valid 8 s lite plan, 15 s and 20 s omni plans have no issues', () => {
+  const one = [{ slot: 'A', description: 'host' }];
+  assert.deepEqual(validateShotPlan(basePlan({ durationSec: 8, turns: 1, characters: one, shots: [shot(1, 0, 4), shot(2, 4, 8)] }), false), []);
+  assert.deepEqual(validateShotPlan(basePlan({ durationSec: 15, shots: [shot(1, 0, 5), shot(2, 5, 10), shot(3, 10, 15)] }), true), []);
+  assert.deepEqual(validateShotPlan(basePlan({ durationSec: 20, turns: 3, shots: [shot(1, 0, 5), shot(2, 5, 10), shot(3, 10, 15), shot(4, 15, 20)] }), true), []);
+});
+
+test('groupShots: lite groups are 8 s and omni groups at most 10 s for valid plans', () => {
+  assert.ok(groupShots(validShots(), 8).every((g) => g[g.length - 1].endSec - g[0].startSec === 8));
+  const plans = [
+    [shot(1, 0, 4), shot(2, 4, 9), shot(3, 9, 13), shot(4, 13, 17), shot(5, 17, 20)],
+    [shot(1, 0, 5), shot(2, 5, 10), shot(3, 10, 15)],
+  ];
+  for (const shots of plans) assert.ok(groupShots(shots, 10).every((g) => g[g.length - 1].endSec - g[0].startSec <= 10));
+  assert.deepEqual(groupShots([shot(2, 4, 8), shot(1, 0, 4)], 8).map((g) => g.map((s) => s.n)), [[1, 2]]);
+});
+
+test('non_integer_time on a 3.5 s boundary', () => {
+  const shots = [shot(1, 0, 3.5), shot(2, 3.5, 8), shot(3, 8, 12), shot(4, 12, 16)];
+  assert.ok(validateShotPlan(basePlan({ shots }), false).includes('non_integer_time'));
+});
+
+test('duplicate_shot when shot numbers repeat', () => {
+  const shots = validShots();
+  shots[1] = { ...shots[1], n: 1 };
+  assert.ok(validateShotPlan(basePlan({ shots }), false).includes('duplicate_shot'));
+});
+
+test('bad_turns when turns is 4', () => {
+  assert.ok(validateShotPlan(basePlan({ turns: 4 }), false).includes('bad_turns'));
+});
+
+test('too_many_words per clip: 30 words in the first 8 s of a 16 s lite plan', () => {
+  const shots = validShots();
+  shots[0] = { ...shots[0], dialogue: [{ slot: 'A', line: Array(30).fill('kelime').join(' ') }] };
+  shots[1] = { ...shots[1], dialogue: [] };
+  shots[3] = { ...shots[3], dialogue: [] };
+  assert.ok(validateShotPlan(basePlan({ shots }), false).includes('too_many_words'));
+});
+
+test('countWords and dialogueWords', () => {
+  assert.equal(countWords('  a b  c '), 3);
+  assert.equal(countWords(''), 0);
+  assert.equal(dialogueWords(validShots()), 5);
+});
+
+test('planToReels orders unsorted shots by time and titles the first one', () => {
+  const reels = planToReels(basePlan({ shots: validShots().reverse() }), 'cap');
+  assert.deepEqual(reels.scenes.map((s) => s.sceneNumber), [1, 2, 3, 4]);
+  assert.equal(reels.scenes[0].type, 'kinetic_title');
+  const shifted = planToReels(basePlan({ shots: validShots().map((s) => ({ ...s, n: s.n + 1 })) }), 'cap');
+  assert.equal(shifted.scenes[0].type, 'kinetic_title');
 });
