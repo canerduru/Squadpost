@@ -111,9 +111,18 @@ export interface BrandProfile {
 
 export type PostAngle = 'observation' | 'myth' | 'how-to' | 'product-moment' | 'offer';
 
+// A news item a trend idea reacts to; url is the link Google's search grounding returned.
+export interface TrendSource {
+  topic: string;
+  title: string;
+  url: string;
+  domain?: string;
+}
+
 export interface PostIdea {
   angle: PostAngle;
   core: string;
+  source?: TrendSource;
 }
 
 export type VisualArchetype =
@@ -268,6 +277,8 @@ export interface ContentPack {
   postedLinks?: PostedLinks;
   // The founder's disclosure that images or video look real but are AI-generated (Instagram labels them).
   aiImagery?: boolean;
+  // Set when the pack came from a trend idea; its X post is never auto-posted.
+  trendSource?: TrendSource;
   formats: FormatSelection;
   angle?: PostAngle;
   quality?: PackQuality;

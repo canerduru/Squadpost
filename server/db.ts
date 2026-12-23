@@ -3,7 +3,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { SEED_BRANDS, SEED_PACKS } from '../src/data/seedData.ts';
 import { isPostAngle } from '../src/utils/postAngles.ts';
-import { sanitizePostedLinks } from '../src/utils/posting.ts';
+import { sanitizePostedLinks, sanitizeTrendSource } from '../src/utils/posting.ts';
 import { parseStoredQuality } from './packCritic.ts';
 import type {
   BrandProfile,
@@ -69,6 +69,7 @@ interface PackRow {
   posted_at: string | null;
   posted_links_json: string | null;
   ai_imagery: number | null;
+  trend_source_json: string | null;
 }
 
 interface BrandExtPayload {
@@ -167,6 +168,10 @@ function rowToPack(row: PackRow): ContentPack {
   }
   if (row.ai_imagery === 1) {
     pack.aiImagery = true;
+  }
+  const trendSource = row.trend_source_json ? sanitizeTrendSource(JSON.parse(row.trend_source_json)) : undefined;
+  if (trendSource) {
+    pack.trendSource = trendSource;
   }
 
   return pack;
@@ -356,6 +361,9 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
   if (!packColumns.some((col) => col.name === 'ai_imagery')) {
     db.exec('ALTER TABLE packs ADD COLUMN ai_imagery INTEGER;');
   }
+  if (!packColumns.some((col) => col.name === 'trend_source_json')) {
+    db.exec('ALTER TABLE packs ADD COLUMN trend_source_json TEXT;');
+  }
 
   const upsertBrandStmt = db.prepare(`
     INSERT INTO brands (
@@ -385,8 +393,8 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
       id, brand_id, title, source_type, source_input, source_audio_name,
       status, created_at, updated_at, scheduled_for,
       formats_json, x_post_json, carousel_json, reels_json, angle, quality_json,
-      posted_at, posted_links_json, ai_imagery
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      posted_at, posted_links_json, ai_imagery, trend_source_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       brand_id = excluded.brand_id,
       title = excluded.title,
@@ -401,7 +409,8 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
       angle = excluded.angle,
       quality_json = excluded.quality_json,
       posted_links_json = excluded.posted_links_json,
-      ai_imagery = excluded.ai_imagery
+      ai_imagery = excluded.ai_imagery,
+      trend_source_json = excluded.trend_source_json
   `);
 
   const getMetaStmt = db.prepare('SELECT value FROM workspace_meta WHERE key = ?');
@@ -604,17 +613,19 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
 
     savePack(pack: ContentPack): ContentPack {
       const now = new Date().toISOString();
-      const { angle: rawAngle, quality: rawQuality, postedLinks: rawLinks, postedAt: _postedAt, ...rest } = pack;
+      const { angle: rawAngle, quality: rawQuality, postedLinks: rawLinks, postedAt: _postedAt, trendSource: rawTrend, ...rest } = pack;
       const quality = parseStoredQuality(rawQuality);
       // Links missing from a save are kept (the server may have filled them from the posting service);
       // an emptied field ('') removes its link.
-      const storedLinks = this.getPack(pack.id)?.postedLinks;
-      const postedLinks = sanitizePostedLinks({ ...storedLinks, ...(rawLinks ?? {}) });
+      const stored = this.getPack(pack.id);
+      const postedLinks = sanitizePostedLinks({ ...stored?.postedLinks, ...(rawLinks ?? {}) });
+      const trendSource = rawTrend === undefined ? stored?.trendSource : sanitizeTrendSource(rawTrend);
       const updated: ContentPack = {
         ...rest,
         ...(isPostAngle(rawAngle) ? { angle: rawAngle } : {}),
         ...(quality ? { quality } : {}),
         ...(postedLinks ? { postedLinks } : {}),
+        ...(trendSource ? { trendSource } : {}),
         createdAt: pack.createdAt || now,
         updatedAt: now,
       };
@@ -640,6 +651,7 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
         updated.status === 'posted' ? now : null,
         updated.postedLinks ? JSON.stringify(updated.postedLinks) : null,
         updated.aiImagery ? 1 : null,
+        updated.trendSource ? JSON.stringify(updated.trendSource) : null,
       );
       return this.getPack(updated.id) ?? updated;
     },

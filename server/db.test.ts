@@ -189,6 +189,23 @@ test('posting a pack stamps postedAt once, and leaving posted clears it', () => 
   }
 });
 
+test('packs keep a sanitized trend source across saves', () => {
+  const db = createBrandDb(':memory:');
+  try {
+    const pack = { ...SEED_PACKS[0], id: 'pack-trend', brandId: SEED_BRANDS[0].id };
+    const source = { topic: 'Konut kredisi faizleri düştü', title: 'Haber', url: 'https://example.com/a', domain: 'example.com' };
+    assert.deepEqual(db.savePack({ ...pack, trendSource: source }).trendSource, source);
+    db.savePack({ ...pack, trendSource: undefined });
+    assert.deepEqual(db.getPack('pack-trend')?.trendSource, source, 'a save without the field keeps it');
+    const long = db.savePack({ ...pack, trendSource: { ...source, topic: 'a'.repeat(400) } }).trendSource;
+    assert.equal(long?.topic.length, 300);
+    db.savePack({ ...pack, id: 'pack-trend-bad', trendSource: { ...source, url: 'javascript:alert(1)' } });
+    assert.equal(db.getPack('pack-trend-bad')?.trendSource, undefined);
+  } finally {
+    db.close();
+  }
+});
+
 test('content saves keep only http(s) post links and never touch postedAt', () => {
   const db = createBrandDb(':memory:');
   try {
