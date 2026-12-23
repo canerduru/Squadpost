@@ -640,7 +640,7 @@ function suggestionAi(opts: { failAnalysisOf?: string } = {}) {
   return { client: () => client, requests };
 }
 
-function youtubeFake(opts: { quota?: boolean; two?: boolean; badKey?: boolean } = {}) {
+function youtubeFake(opts: { quota?: boolean; two?: boolean; badKey?: boolean; empty?: boolean } = {}) {
   const urls: string[] = [];
   const impl = (async (input: string | URL) => {
     const url = new URL(String(input));
@@ -649,6 +649,7 @@ function youtubeFake(opts: { quota?: boolean; two?: boolean; badKey?: boolean } 
     if (opts.quota) return new Response(JSON.stringify({ error: { errors: [{ reason: 'quotaExceeded' }] } }), { status: 403 });
     if (opts.badKey) return new Response(JSON.stringify({ error: { message: 'API key not valid' } }), { status: 400 });
     if (url.pathname.endsWith('/search')) {
+      if (opts.empty) return ok({ items: [] });
       const items = [{ id: { videoId: 'vid1' }, snippet: { title: 'Door', channelId: 'ch1', channelTitle: 'Chan', publishedAt: '2026-12-20T00:00:00Z' } }];
       if (opts.two) items.push({ id: { videoId: 'vid2' }, snippet: { title: 'Key', channelId: 'ch2', channelTitle: 'Chan2', publishedAt: '2026-12-21T00:00:00Z' } });
       return ok({ items });
@@ -799,6 +800,28 @@ test('POST /api/episodes/suggestions ignores a cached row saved for other topics
       assert.equal('inputKey' in body, false);
     });
     assert.ok(yt.urls.length > 0);
+  } finally {
+    await h.close();
+  }
+});
+
+test('POST /api/episodes/suggestions caches an empty result for the day', async () => {
+  const ai = suggestionAi();
+  const yt = youtubeFake({ empty: true });
+  const h = await startApp({ aiClient: ai.client, youtubeFetch: yt.impl });
+  try {
+    withTrendCast(h);
+    await withYoutubeKey('yt-key', async () => {
+      const post = () => fetch(`${h.base}/api/episodes/suggestions`, json('POST', { brandId: SEED_BRANDS[0].id }));
+      const first = await (await post()).json();
+      assert.deepEqual({ suggestions: first.suggestions, cached: first.cached }, { suggestions: [], cached: false });
+      assert.deepEqual(h.db.getEpisodeSuggestions(SEED_BRANDS[0].id), { createdAt: first.createdAt, suggestions: [], inputKey: trendInputKey });
+      const searchesAfterFirst = yt.urls.length;
+      const second = await (await post()).json();
+      assert.deepEqual({ suggestions: second.suggestions, cached: second.cached }, { suggestions: [], cached: true });
+      assert.equal(yt.urls.length, searchesAfterFirst);
+    });
+    assert.equal(ai.requests.length, 0);
   } finally {
     await h.close();
   }

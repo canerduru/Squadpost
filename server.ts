@@ -1729,10 +1729,6 @@ export function createApp({
       }
       if (items.length === 0 && analysisError) throw analysisError;
       const suggestions = await suggestEpisodes(ai, GEMINI_LITE_MODEL, brand, items);
-      if (suggestions.length === 0) {
-        res.json({ suggestions: [], createdAt: null, cached: false });
-        return;
-      }
       res.json({ suggestions, createdAt: db.saveEpisodeSuggestions(brand.id, suggestions, inputKey), cached: false });
     } catch (err) {
       if (err instanceof YouTubeQuotaError) {
