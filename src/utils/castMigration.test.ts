@@ -66,3 +66,35 @@ test('an existing cast wins over the legacy fields', () => {
   assert.deepEqual(ext.cast, cast);
   assert.equal('characterName' in (ext.storyPersona as object), false);
 });
+
+test('a name over 32 characters is cut without a trailing underscore', () => {
+  const name = flowSafeName(`${'a'.repeat(31)} bbbbb`);
+  assert.ok(name.length <= 32);
+  assert.equal(name.endsWith('_'), false);
+});
+
+test('a name that sanitizes to empty becomes Main', () => {
+  const { ext } = migrate({ storyPersona: { ...legacy, characterName: '日本' } });
+  assert.equal(ext.cast?.[0].name, 'Main');
+});
+
+test('a non-string legacy value is treated as empty', () => {
+  const { ext } = migrate({ storyPersona: { ...legacy, characterName: 42 } });
+  assert.equal(ext.cast?.[0].name, 'Main');
+});
+
+test('a non-object storyPersona is left alone', () => {
+  for (const bad of ['oops', 42, ['characterName']]) {
+    const input = { storyPersona: bad };
+    const { ext, changed } = migrate(input);
+    assert.equal(changed, false);
+    assert.equal(ext, input);
+  }
+});
+
+test('a role-only persona becomes a member named Main', () => {
+  const { ext } = migrate({ storyPersona: { enabled: true, characterRole: 'host' } });
+  assert.equal(ext.cast?.length, 1);
+  assert.equal(ext.cast?.[0].name, 'Main');
+  assert.equal(ext.cast?.[0].role, 'host');
+});
