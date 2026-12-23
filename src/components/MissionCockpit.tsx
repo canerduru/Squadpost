@@ -22,6 +22,7 @@ import { renderAdapter, type PackRenderArtifacts } from '../services/renderAdapt
 import type { BrandProfile, BrandProjectType, ContentPack, QueueStatus } from '../types/content';
 import { evaluatePackGuardrails } from '../utils/contentGuardrails';
 import { estimatePackCost } from '../utils/studioHelpers';
+import { localMonth, monthlyBudget, monthlyCreditEstimate } from '../utils/flowClips';
 
 interface MissionCockpitProps {
   brands: BrandProfile[];
@@ -83,6 +84,8 @@ export function MissionCockpit({
   onNavigateBrands,
 }: MissionCockpitProps) {
   const { t, fmt } = useLanguage();
+  const flowMonth = localMonth(new Date());
+  const hasFlowPacks = packs.some((p) => p.production);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [wallFilter, setWallFilter] = useState<'all' | QueueStatus>('all');
   const [artifactsByPack, setArtifactsByPack] = useState<Record<string, PackRenderArtifacts>>({});
@@ -416,6 +419,19 @@ export function MissionCockpit({
                 {metrics.scheduledCount}
               </div>
             </div>
+            {hasFlowPacks && (
+              <>
+                <div className="h-6 w-px bg-[#232C3F]" />
+                <div title={t.cockpit.flowCreditsHint}>
+                  <div className="font-mono text-xs tabular-nums text-[#A78BFA]">
+                    {fmt(t.cockpit.flowCredits, {
+                      used: Math.round(monthlyCreditEstimate(packs, flowMonth)),
+                      budget: monthlyBudget(flowMonth),
+                    })}
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         </div>
       </div>
