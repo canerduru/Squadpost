@@ -1,6 +1,9 @@
 import { Type, type GoogleGenAI } from '@google/genai';
 import type { BrandProfile, ContentPack, EpisodeInfo, EpisodeSuggestion, Shot, ShotPlan, TrendEvidence } from '../src/types/content.ts';
-import { allowedDurations, durationForTurns, maxWords, validateShotPlan, type PlanIssue } from '../src/utils/episodeRules.ts';
+import {
+  LITE_SHOT_SEC, MAX_SHOTS, OMNI_MAX_SHOT_SEC, OMNI_MIN_SHOT_SEC,
+  allowedDurations, durationForTurns, maxWords, validateShotPlan, type PlanIssue,
+} from '../src/utils/episodeRules.ts';
 import { buildBrandSystemInstruction } from './promptRules.ts';
 
 export type GenAiLike = Pick<GoogleGenAI, 'models'>;
@@ -33,8 +36,11 @@ function durationsText(needsVoice: boolean): string {
 
 export function buildEpisodePlanPrompt(brand: BrandProfile, input: EpisodeInput): string {
   const { needsVoice } = input;
-  const clipSec = needsVoice ? 10 : 8;
   const budgets = allowedDurations(needsVoice).map((d) => `${d} s: ${maxWords(d)} words`).join(', ');
+  const shotLengths = needsVoice
+    ? Array.from({ length: OMNI_MAX_SHOT_SEC - OMNI_MIN_SHOT_SEC + 1 }, (_, i) => OMNI_MIN_SHOT_SEC + i)
+    : [LITE_SHOT_SEC];
+  const shotBudgets = shotLengths.map((d) => `${d} s: ${maxWords(d)} words`).join(', ');
   const language = brand.outputLanguage === 'TR' ? 'Turkish' : 'English';
   const cast = brand.cast ?? [];
   const castLines = cast.length
@@ -49,9 +55,6 @@ export function buildEpisodePlanPrompt(brand: BrandProfile, input: EpisodeInput)
         `Set episode.series to "${last.series}" and episode.n to ${last.n + 1}.`,
       ]
     : ['This is a new episode. Fill episode with a short series name, n = 1, a summary and the cliffhanger (if any).'];
-  const lite = needsVoice
-    ? []
-    : ['On a 16 second plan one shot must end exactly at 8 seconds.'];
   const voiceNote = needsVoice
     ? 'Characters speak in this video.'
     : 'Characters do not lip-sync in this video: any dialogue is shown as short on-screen subtitles, so keep it minimal.';
@@ -78,16 +81,20 @@ export function buildEpisodePlanPrompt(brand: BrandProfile, input: EpisodeInput)
     '',
     'Timing rules:',
     '- Use integer seconds. Shots are contiguous from 0 to durationSec.',
-    `- Use each shot at most ${clipSec} seconds.`,
-    ...lite.map((l) => `- ${l}`),
+    '- One action per shot. Each shot becomes its own short video clip that starts from the last frame of the shot before it.',
+    needsVoice
+      ? `- Every shot is ${OMNI_MIN_SHOT_SEC} to ${OMNI_MAX_SHOT_SEC} seconds, at most ${MAX_SHOTS} shots.`
+      : `- Every shot is exactly ${LITE_SHOT_SEC} seconds (8 seconds = 2 shots, 16 seconds = 4 shots).`,
     `- Spoken words must fit. Word budget for the whole episode: ${budgets}.`,
-    `- Dialogue in each clip must fit the clip: at most ${maxWords(clipSec)} words in any ${clipSec} second stretch.`,
+    `- Dialogue in each shot must fit that shot. Word budget per shot: ${shotBudgets}.`,
     '',
     'Language rules:',
     '- Write camera, action and sfx in English, because they go into a video model.',
     '- Describe what should be visible instead of using negative words (no "no", "not", "never", "without", "don\'t").',
     `- Write dialogue and onScreenText in ${language}.`,
     `- Set language to "${brand.outputLanguage === 'TR' ? 'TR' : 'EN'}".`,
+    '',
+    'Also return scene: one or two English sentences for a still image of the opening moment (the first frame of shot 1): the setting, the light and where each character is and what pose they hold. Only visible things, refer to characters as "Character A", "Character B"..., and leave out their looks (the reference images carry them).',
     '',
     'Characters: use the cast when possible. Give each plan character a slot (A, B, C...) and, for a cast member, that member\'s castId. A character outside the cast has no castId and a short English visual description. In camera, action and sfx, refer to characters only as "Character A", "Character B"... (never by name); Squadpost swaps in each character\'s handle.',
     '',
@@ -121,6 +128,7 @@ export const EPISODE_PLAN_SCHEMA = {
         required: ['slot', 'description'],
       },
     },
+    scene: str,
     shots: {
       type: Type.ARRAY,
       items: {
@@ -144,7 +152,7 @@ export const EPISODE_PLAN_SCHEMA = {
       },
     },
   },
-  required: ['title', 'caption', 'durationSec', 'turns', 'language', 'hook', 'ending', 'characters', 'shots'],
+  required: ['title', 'caption', 'durationSec', 'turns', 'language', 'hook', 'ending', 'characters', 'scene', 'shots'],
 };
 
 type Raw = Record<string, any>;
@@ -166,7 +174,8 @@ function normalize(raw: Raw, brand: BrandProfile): ShotPlan {
     return castIds.has(castId) ? { ...rest, castId } : rest;
   });
   const { title: _title, caption: _caption, ...plan } = raw;
-  return { ...plan, shots, characters, language: brand.outputLanguage === 'TR' ? 'TR' : 'EN' } as ShotPlan;
+  const scene = typeof raw.scene === 'string' ? raw.scene.trim() : '';
+  return { ...plan, scene, shots, characters, language: brand.outputLanguage === 'TR' ? 'TR' : 'EN' } as ShotPlan;
 }
 
 function parse(text: string | undefined): Raw | null {

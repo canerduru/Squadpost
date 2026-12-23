@@ -57,21 +57,23 @@ test('prompt includes idea, cast, rules and series context', () => {
     'Write dialogue and onScreenText in Turkish',
     'Describe what should be visible instead of using negative words',
     '8 s: 18 words, 16 s: 37 words',
-    'at most 18 words in any 8 second stretch',
+    'Word budget per shot: 4 s: 9 words.',
     'Characters do not lip-sync in this video: any dialogue is shown as short on-screen subtitles, so keep it minimal.',
-    'each shot at most 8 seconds',
-    'one shot must end exactly at 8 seconds',
+    'One action per shot',
+    'Every shot is exactly 4 seconds (8 seconds = 2 shots, 16 seconds = 4 shots).',
+    'Also return scene',
   ]) assert.ok(p.includes(s), s);
+  assert.ok(!p.includes('8 second stretch'));
 });
 
 test('voice path prompt', () => {
   const p = buildEpisodePlanPrompt(brand, { ...input, needsVoice: true });
   assert.ok(p.includes('Allowed durations: 8, 12, 15, 16 or 20 seconds'));
-  assert.ok(p.includes('each shot at most 10 seconds'));
+  assert.ok(p.includes('Every shot is 3 to 5 seconds, at most 4 shots.'));
   assert.ok(p.includes('8 s: 18 words, 12 s: 28 words, 15 s: 35 words, 16 s: 37 words, 20 s: 46 words'));
-  assert.ok(p.includes(`at most ${maxWords(10)} words in any 10 second stretch`));
+  assert.ok(p.includes(`Word budget per shot: 3 s: ${maxWords(3)} words, 4 s: ${maxWords(4)} words, 5 s: ${maxWords(5)} words.`));
   assert.ok(!p.includes('lip-sync'));
-  assert.ok(!p.includes('one shot must end exactly at 8 seconds'));
+  assert.ok(!p.includes('exactly 4 seconds'));
 });
 
 test('no cliffhanger context without continueSeries', () => {
@@ -111,6 +113,14 @@ test('normalizes the plan before validating', async () => {
   assert.deepEqual(plan.shots[0].characterSlots, []);
   assert.equal(plan.characters[0].castId, undefined);
   assert.equal(plan.language, 'TR');
+  assert.equal(plan.scene, '');
+});
+
+test('scene is in the schema and trimmed', async () => {
+  assert.ok(EPISODE_PLAN_SCHEMA.required.includes('scene'));
+  assert.equal(EPISODE_PLAN_SCHEMA.properties.scene.type, 'STRING');
+  const { ai } = fakeAi([respond({ ...validPlan(), scene: '  A dark kitchen.  ' })]);
+  assert.equal((await generateEpisodePlan(ai, 'm', brand, input)).plan.scene, 'A dark kitchen.');
 });
 
 test('retries once with issue codes, returns second plan', async () => {

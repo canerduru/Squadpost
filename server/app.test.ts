@@ -511,6 +511,8 @@ test('POST /api/episodes/plan returns plan, reels and clips', async () => {
     assert.equal(body.plan.episode.n, 7);
     assert.equal(body.reels.scenes.length, body.plan.shots.length);
     assert.deepEqual(body.clips, splitIntoClips(body.plan, false));
+    assert.equal(body.clips.length, 4);
+    assert.equal(body.plan.scene, '');
     assert.equal(ai.requests.length, 1);
     assert.ok(ai.requests[0].model);
   } finally {
