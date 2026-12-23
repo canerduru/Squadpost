@@ -26,6 +26,7 @@ import {
   parseTrendIdeasResponse,
   parseTrendItems,
   parseTrendKeywords,
+  TREND_WINDOW_DAYS,
 } from './server/trendService.ts';
 import { getZernioStatus, ZernioError, zernioClientFromEnv, type ZernioClient } from './server/zernioService.ts';
 import { cancelScheduledRemotePosts, checkHardGuardrails, dispatchPosts, syncRemotePosts } from './server/publishService.ts';
@@ -1639,10 +1640,10 @@ export function createApp({
       });
       const grounding = search.candidates?.[0]?.groundingMetadata;
       const searchSuggestionsHtml = grounding?.searchEntryPoint?.renderedContent ?? '';
-      const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+      const windowStart = Date.now() - TREND_WINDOW_DAYS * 24 * 60 * 60 * 1000;
       const usedTopics = db
         .listPacks()
-        .filter((pack) => pack.trendSource && Date.parse(pack.createdAt) >= weekAgo)
+        .filter((pack) => pack.trendSource && Date.parse(pack.createdAt) >= windowStart)
         .map((pack) => pack.trendSource!.topic);
       const items = dropUsedTrendItems(parseTrendItems(search.text ?? '', grounding), usedTopics);
       if (items.length === 0) {

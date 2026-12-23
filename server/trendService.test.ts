@@ -36,6 +36,8 @@ test('the search prompt follows the brand language and excludes unsafe topics', 
     assert.match(prompt, /NONE/);
     assert.match(prompt, /elections/);
     assert.match(prompt, /2026-12-23/);
+    assert.match(prompt, /last 30 days/);
+    assert.doesNotMatch(prompt, /48 hours/);
   }
   assert.match(tr, /konut kredisi/);
 });

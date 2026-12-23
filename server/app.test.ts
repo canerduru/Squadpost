@@ -417,7 +417,7 @@ test('trend ideas search Google, cite each idea and skip news another brand used
       ...SEED_PACKS[0],
       id: 'pack-other-trend',
       brandId: other.id,
-      createdAt: new Date().toISOString(),
+      createdAt: new Date(Date.now() - 20 * 24 * 60 * 60 * 1000).toISOString(),
       trendSource: { topic: 'Konut kredisi faizleri yüzde iki düştü', title: 'Eski', url: 'https://old.example/a' },
     });
 

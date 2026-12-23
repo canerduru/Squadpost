@@ -13,6 +13,8 @@ export interface TrendItem {
 const MAX_KEYWORDS = 8;
 const MAX_KEYWORD_LENGTH = 60;
 const USED_TOPIC_OVERLAP = 0.6;
+// How far back the search looks, and how long a used news item stays off other brands' lists.
+export const TREND_WINDOW_DAYS = 30;
 
 export function parseTrendKeywords(raw?: string): string[] {
   return (raw ?? '')
@@ -27,11 +29,11 @@ export function buildTrendSearchPrompt(brand: BrandProfile, keywords: string[], 
     brand.outputLanguage === 'TR'
       ? 'Search Turkish-language sources and developments in Turkey.'
       : 'Search English-language sources.';
-  return `Today is ${today}. Use Google Search to find what happened in the last 48 hours about: ${keywords.join(', ')}.
+  return `Today is ${today}. Use Google Search to find the most important developments of the last ${TREND_WINDOW_DAYS} days about: ${keywords.join(', ')}.
 Field: ${brand.niche}. Audience: ${brand.targetAudience}. ${sources}
 List 3 to 8 distinct, real news items or discussions that this audience would care about, one per line, exactly as:
 N. [YYYY-MM-DD] One factual sentence in ${brand.outputLanguage === 'TR' ? 'Turkish' : 'English'} saying what happened.
-- Only items dated within the last 48 hours; give the date the item was published.
+- Only items dated within the last ${TREND_WINDOW_DAYS} days; give the date the item was published. Prefer the most significant items over minor ones.
 - Leave out deaths, disasters, crime, elections, political parties and politicians, health or medical claims, and unconfirmed rumors.
 - For economy news, state only the fact and its effect on this audience; no political commentary.
 - No opinions, no advice, nothing beyond the list.
