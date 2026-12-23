@@ -20,7 +20,7 @@ import {
   renderXCardToJpeg,
 } from './server/renderWorker.ts';
 import { getZernioStatus, ZernioError, zernioClientFromEnv, type ZernioClient } from './server/zernioService.ts';
-import { cancelScheduledRemotePosts, checkHardGuardrails, dispatchPosts } from './server/publishService.ts';
+import { cancelScheduledRemotePosts, checkHardGuardrails, dispatchPosts, syncRemotePosts } from './server/publishService.ts';
 import { createTelegramBridge, type TelegramBridge } from './server/telegramBridge.ts';
 import {
   draftVisualWorld,
@@ -685,6 +685,20 @@ export function createApp({
 
   app.get('/api/publish/remote/:packId', (req: Request, res: Response) => {
     res.json(db.listRemotePosts(req.params.packId));
+  });
+
+  app.post('/api/publish/sync', async (_req: Request, res: Response) => {
+    const client = zernioClient();
+    if (!client) {
+      res.status(400).json({ code: 'zernio_not_configured', error: 'ZERNIO_API_KEY is not configured in .env.local.' });
+      return;
+    }
+    try {
+      await syncRemotePosts(db, client);
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({ code: 'sync_failed', error: err instanceof Error ? err.message : 'Status sync failed.' });
+    }
   });
 
   app.post('/api/publish/schedule', async (req: Request, res: Response) => {
@@ -1929,6 +1943,15 @@ async function startServer() {
   };
   process.once('SIGINT', handleShutdown);
   process.once('SIGTERM', handleShutdown);
+
+  // Zernio publishes on its side while the Mac may be off; on start and hourly, mirror what happened.
+  const syncPublished = () => {
+    const client = zernioClientFromEnv();
+    if (!client) return;
+    syncRemotePosts(db, client).catch((err) => console.warn('Zernio status sync failed.', err));
+  };
+  syncPublished();
+  setInterval(syncPublished, 60 * 60 * 1000).unref();
 
   await mountFrontendAndListen(
     createApp({ db, rootDir: process.cwd(), backupDir: DEFAULT_BACKUP_DIR, telegramBridge }),

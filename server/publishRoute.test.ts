@@ -466,3 +466,30 @@ test('a demo reset cancels pending Zernio posts before wiping the data', async (
     await h.close();
   }
 });
+
+test('POST /api/publish/sync refreshes remote post states on demand', async () => {
+  const zernio = fakeZernio();
+  const h = await startApp({
+    ...zernio.client,
+    async getPost(id: string) {
+      return { id, status: 'published', platforms: [{ platform: 'twitter', accountId: 'acc-x', status: 'published', platformPostUrl: 'https://x.com/acme/status/9', error: null }] };
+    },
+  });
+  try {
+    scheduledRemotely(h.db);
+    const res = await send(h.base, 'POST', '/api/publish/sync');
+    assert.equal(res.status, 200);
+    assert.equal(h.db.getPack(PACK_ID)!.status, 'posted');
+    assert.equal(h.db.getPack(PACK_ID)!.postedLinks?.x, 'https://x.com/acme/status/9');
+  } finally {
+    await h.close();
+  }
+  const off = await startApp(null);
+  try {
+    const res = await send(off.base, 'POST', '/api/publish/sync');
+    assert.equal(res.status, 400);
+    assert.equal((await res.json()).code, 'zernio_not_configured');
+  } finally {
+    await off.close();
+  }
+});

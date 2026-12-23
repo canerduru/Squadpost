@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import type { BrandProfile, ContentPack } from '../src/types/content.ts';
 import { evaluatePackGuardrails, MAX_X_CHARS } from '../src/utils/contentGuardrails.ts';
-import { toZernioBody, type PlannedPost, type PublishTarget } from '../src/utils/publishPlan.ts';
+import { availableTargets, toZernioBody, type PlannedPost, type PublishTarget } from '../src/utils/publishPlan.ts';
 import type { BrandDb, RemotePostStatus } from './db.ts';
 import { resolveInsideRenders } from './renderWorker.ts';
 import { ZernioError, type ZernioClient, type ZernioPost } from './zernioService.ts';
@@ -104,5 +104,50 @@ export async function cancelScheduledRemotePosts(db: BrandDb, client: ZernioClie
   for (const row of db.listRemotePosts(packId).filter((r) => r.status === 'scheduled')) {
     await client.deletePost(row.remoteId);
     db.saveRemotePost({ ...row, status: 'cancelled' });
+  }
+}
+
+// Mirrors Zernio's outcome into SQLite. A pack becomes 'posted' once every post it contains is published;
+// post URLs fill empty link fields only, so links the founder typed stay.
+export async function syncRemotePosts(db: BrandDb, client: ZernioClient): Promise<void> {
+  const touched = new Set<string>();
+  for (const row of db.listRemotePosts().filter((r) => r.status === 'scheduled')) {
+    let post: ZernioPost;
+    try {
+      post = await client.getPost(row.remoteId);
+    } catch (err) {
+      if (err instanceof ZernioError && err.status === 404) {
+        db.saveRemotePost({ ...row, status: 'cancelled' });
+        touched.add(row.packId);
+      }
+      continue;
+    }
+    const status = localRemoteStatus(post);
+    const leg = post.platforms[0];
+    const postUrl = leg?.platformPostUrl ?? row.postUrl;
+    const error = status === 'failed' ? (leg?.error ?? 'Publishing failed on the platform.') : null;
+    if (status !== row.status || postUrl !== row.postUrl || error !== row.error) {
+      db.saveRemotePost({ ...row, status, postUrl, error });
+      touched.add(row.packId);
+    }
+  }
+
+  for (const packId of touched) {
+    const pack = db.getPack(packId);
+    if (!pack || pack.status !== 'scheduled') continue;
+    const rows = db.listRemotePosts(packId);
+    const links = { ...pack.postedLinks };
+    let filled = false;
+    for (const row of rows) {
+      if (row.status === 'published' && row.postUrl && !links[row.target]?.trim()) {
+        links[row.target] = row.postUrl;
+        filled = true;
+      }
+    }
+    if (filled) db.savePack({ ...pack, postedLinks: links });
+    const allPublished = availableTargets(pack).every((target) =>
+      rows.some((row) => row.target === target && row.status === 'published'),
+    );
+    if (allPublished) db.updatePackStatus(packId, 'posted');
   }
 }

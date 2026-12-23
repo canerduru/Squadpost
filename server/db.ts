@@ -597,7 +597,10 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
       const now = new Date().toISOString();
       const { angle: rawAngle, quality: rawQuality, postedLinks: rawLinks, postedAt: _postedAt, ...rest } = pack;
       const quality = parseStoredQuality(rawQuality);
-      const postedLinks = sanitizePostedLinks(rawLinks);
+      // Links missing from a save are kept (the server may have filled them from the posting service);
+      // an emptied field ('') removes its link.
+      const storedLinks = this.getPack(pack.id)?.postedLinks;
+      const postedLinks = sanitizePostedLinks({ ...storedLinks, ...(rawLinks ?? {}) });
       const updated: ContentPack = {
         ...rest,
         ...(isPostAngle(rawAngle) ? { angle: rawAngle } : {}),

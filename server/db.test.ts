@@ -206,7 +206,11 @@ test('content saves keep only http(s) post links and never touch postedAt', () =
     assert.equal(saved.status, 'posted');
 
     db.savePack({ ...pack, postedLinks: undefined });
-    assert.equal(db.getPack('pack-links')?.postedLinks, undefined);
+    assert.deepEqual(db.getPack('pack-links')?.postedLinks, { x: 'https://x.com/a/status/1' }, 'a save without links keeps them');
+    db.savePack({ ...pack, postedLinks: { reels: 'https://instagram.com/reel/1' } });
+    assert.deepEqual(db.getPack('pack-links')?.postedLinks, { x: 'https://x.com/a/status/1', reels: 'https://instagram.com/reel/1' });
+    db.savePack({ ...pack, postedLinks: { x: '' } });
+    assert.deepEqual(db.getPack('pack-links')?.postedLinks, { reels: 'https://instagram.com/reel/1' }, 'an emptied field removes that link');
   } finally {
     db.close();
   }
