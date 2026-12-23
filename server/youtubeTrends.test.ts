@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { YouTubeQuotaError, fetchShortCandidates, parseIsoDuration } from './youtubeTrends.ts';
+
+const now = new Date('2026-12-23T12:00:00.000Z');
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+const fakeFetch = (responses: Array<() => Response>) => {
+  const urls: URL[] = [];
+  const fetchImpl = (async (input: string | URL | Request) => {
+    urls.push(new URL(String(input)));
+    const next = responses[urls.length - 1];
+    if (!next) throw new Error('unexpected extra call');
+    return next();
+  }) as typeof fetch;
+  return { urls, fetchImpl };
+};
+
+const searchBody = {
+  items: [
+    { id: { videoId: 'v1' }, snippet: { title: 'One', channelId: 'c1', channelTitle: 'Chan 1', publishedAt: '2026-12-20T00:00:00Z' } },
+    { id: { videoId: 'v2' }, snippet: { title: 'Two', channelId: 'c2', channelTitle: 'Chan 2', publishedAt: '2026-12-21T00:00:00Z' } },
+    { id: { videoId: 'v3' }, snippet: { title: 'Three', channelId: 'c1', channelTitle: 'Chan 1', publishedAt: '2026-12-22T00:00:00Z' } },
+  ],
+};
+
+const videosBody = {
+  items: [
+    { id: 'v1', contentDetails: { duration: 'PT45S' }, statistics: { viewCount: '12345' } },
+    { id: 'v2', contentDetails: { duration: 'PT1M5S' }, statistics: {} },
+  ],
+};
+
+const channelsBody = {
+  items: [
+    { id: 'c1', statistics: { subscriberCount: '2500', hiddenSubscriberCount: false } },
+    { id: 'c2', statistics: { hiddenSubscriberCount: true } },
+  ],
+};
+
+test('parseIsoDuration handles minutes, seconds, hours and garbage', () => {
+  assert.equal(parseIsoDuration('PT1M5S'), 65);
+  assert.equal(parseIsoDuration('PT45S'), 45);
+  assert.equal(parseIsoDuration('PT1H'), 3600);
+  assert.equal(parseIsoDuration('PT1H2M3S'), 3723);
+  assert.equal(parseIsoDuration('nonsense'), 0);
+  assert.equal(parseIsoDuration(''), 0);
+});
+
+test('fetchShortCandidates sends the expected requests and joins the results', async () => {
+  const { urls, fetchImpl } = fakeFetch([() => json(searchBody), () => json(videosBody), () => json(channelsBody)]);
+  const result = await fetchShortCandidates('SECRET', 'agent tools', {
+    days: 7,
+    regionCode: 'TR',
+    relevanceLanguage: 'tr',
+    fetchImpl,
+    now,
+  });
+
+  assert.equal(urls.length, 3);
+  const [search, videos, channels] = urls;
+  assert.equal(search.origin + search.pathname, 'https://www.googleapis.com/youtube/v3/search');
+  assert.equal(search.searchParams.get('part'), 'snippet');
+  assert.equal(search.searchParams.get('type'), 'video');
+  assert.equal(search.searchParams.get('videoDuration'), 'short');
+  assert.equal(search.searchParams.get('order'), 'viewCount');
+  assert.equal(search.searchParams.get('maxResults'), '25');
+  assert.equal(search.searchParams.get('q'), 'agent tools');
+  assert.equal(search.searchParams.get('publishedAfter'), '2026-12-16T12:00:00.000Z');
+  assert.equal(search.searchParams.get('regionCode'), 'TR');
+  assert.equal(search.searchParams.get('relevanceLanguage'), 'tr');
+  assert.equal(search.searchParams.get('key'), 'SECRET');
+
+  assert.equal(videos.pathname, '/youtube/v3/videos');
+  assert.equal(videos.searchParams.get('part'), 'contentDetails,statistics');
+  assert.equal(videos.searchParams.get('id'), 'v1,v2,v3');
+
+  assert.equal(channels.pathname, '/youtube/v3/channels');
+  assert.equal(channels.searchParams.get('part'), 'statistics');
+  assert.equal(channels.searchParams.get('id'), 'c1,c2');
+
+  assert.deepEqual(result, [
+    {
+      videoId: 'v1',
+      title: 'One',
+      channelId: 'c1',
+      channelTitle: 'Chan 1',
+      publishedAt: '2026-12-20T00:00:00Z',
+      durationSec: 45,
+      views: 12345,
+      subscribers: 2500,
+    },
+    {
+      videoId: 'v2',
+      title: 'Two',
+      channelId: 'c2',
+      channelTitle: 'Chan 2',
+      publishedAt: '2026-12-21T00:00:00Z',
+      durationSec: 65,
+      views: null,
+      subscribers: null,
+    },
+  ]);
+});
+
+test('region and language params are omitted when not given', async () => {
+  const { urls, fetchImpl } = fakeFetch([() => json({ items: [] })]);
+  await fetchShortCandidates('k', 'x', { days: 1, fetchImpl, now });
+  assert.equal(urls[0].searchParams.has('regionCode'), false);
+  assert.equal(urls[0].searchParams.has('relevanceLanguage'), false);
+});
+
+test('an empty search makes exactly one call', async () => {
+  const { urls, fetchImpl } = fakeFetch([() => json({ items: [] })]);
+  assert.deepEqual(await fetchShortCandidates('k', 'x', { days: 7, fetchImpl, now }), []);
+  assert.equal(urls.length, 1);
+});
+
+test('a 403 quotaExceeded response throws YouTubeQuotaError without leaking the key', async () => {
+  const { fetchImpl } = fakeFetch([
+    () => json({ error: { code: 403, message: 'quota', errors: [{ reason: 'quotaExceeded' }] } }, 403),
+  ]);
+  await assert.rejects(
+    fetchShortCandidates('SECRET', 'x', { days: 7, fetchImpl, now }),
+    (error: Error) => error instanceof YouTubeQuotaError && !error.message.includes('SECRET'),
+  );
+});
+
+test('other http errors throw youtube_http_<status>', async () => {
+  const { fetchImpl } = fakeFetch([() => json({ error: { message: 'bad' } }, 500)]);
+  await assert.rejects(fetchShortCandidates('SECRET', 'x', { days: 7, fetchImpl, now }), {
+    message: 'youtube_http_500',
+  });
+  const forbidden = fakeFetch([() => json({ error: { errors: [{ reason: 'forbidden' }] } }, 403)]);
+  await assert.rejects(fetchShortCandidates('SECRET', 'x', { days: 7, fetchImpl: forbidden.fetchImpl, now }), {
+    message: 'youtube_http_403',
+  });
+});
