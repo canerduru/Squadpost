@@ -15,6 +15,7 @@ import type {
   CarouselContent,
   CastMember,
   ContentPack,
+  EpisodeSuggestion,
   FormatSelection,
   OutputLanguage,
   PackProduction,
@@ -235,6 +236,8 @@ export interface BrandDb {
   listRemotePosts(packId?: string): RemotePost[];
   getUploadedMediaUrl(sha256: string): string | null;
   saveUploadedMediaUrl(sha256: string, url: string): void;
+  saveEpisodeSuggestions(brandId: string, suggestions: EpisodeSuggestion[], createdAt?: string): string;
+  getEpisodeSuggestions(brandId: string): { createdAt: string; suggestions: EpisodeSuggestion[] } | null;
   resetDemoData(): { brands: BrandProfile[]; packs: ContentPack[] };
   close(): void;
 }
@@ -351,6 +354,12 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
       sha256 TEXT PRIMARY KEY,
       url TEXT NOT NULL,
       created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS episode_suggestions (
+      brand_id TEXT NOT NULL PRIMARY KEY,
+      created_at TEXT NOT NULL,
+      suggestions_json TEXT NOT NULL
     );
   `);
 
@@ -608,6 +617,7 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
           db.prepare('DELETE FROM remote_posts WHERE pack_id = ?').run(row.id);
         }
         db.prepare('DELETE FROM packs WHERE brand_id = ?').run(brandId);
+        db.prepare('DELETE FROM episode_suggestions WHERE brand_id = ?').run(brandId);
         const result = db.prepare('DELETE FROM brands WHERE id = ?').run(brandId);
         return Number(result.changes) > 0;
       });
@@ -879,11 +889,32 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
       ).run(sha256, url, new Date().toISOString());
     },
 
+    saveEpisodeSuggestions(brandId: string, suggestions: EpisodeSuggestion[], createdAt = new Date().toISOString()): string {
+      db.prepare(
+        'INSERT INTO episode_suggestions (brand_id, created_at, suggestions_json) VALUES (?, ?, ?) ON CONFLICT(brand_id) DO UPDATE SET created_at = excluded.created_at, suggestions_json = excluded.suggestions_json',
+      ).run(brandId, createdAt, JSON.stringify(suggestions));
+      return createdAt;
+    },
+
+    getEpisodeSuggestions(brandId: string): { createdAt: string; suggestions: EpisodeSuggestion[] } | null {
+      const row = db
+        .prepare('SELECT created_at, suggestions_json FROM episode_suggestions WHERE brand_id = ?')
+        .get(brandId) as { created_at: string; suggestions_json: string } | undefined;
+      if (!row) return null;
+      try {
+        const suggestions = JSON.parse(row.suggestions_json);
+        return Array.isArray(suggestions) ? { createdAt: row.created_at, suggestions } : null;
+      } catch {
+        return null;
+      }
+    },
+
     resetDemoData(): { brands: BrandProfile[]; packs: ContentPack[] } {
       runInTransaction(() => {
         db.exec('DELETE FROM publish_logs;');
         db.exec('DELETE FROM remote_posts;');
         db.exec('DELETE FROM render_artifacts;');
+        db.exec('DELETE FROM episode_suggestions;');
         db.exec('DELETE FROM packs;');
         db.exec('DELETE FROM brands;');
         insertSeedData();

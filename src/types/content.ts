@@ -155,6 +155,14 @@ export interface TrendEvidence {
   subscribers: number | null;
 }
 
+export interface EpisodeSuggestion {
+  title: string;
+  story: string;
+  slots: string[];
+  durationSec: number;
+  evidence: TrendEvidence[];
+}
+
 export interface PackProduction {
   path: ProductionPath;
   plan: ShotPlan;

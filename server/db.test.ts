@@ -569,3 +569,22 @@ test('the AI imagery flag is saved with content and survives reopening an older 
     db.close();
   }
 });
+
+test('episode suggestions are cached per brand, replaced on save and removed with the brand', () => {
+  const db = createBrandDb(':memory:');
+  try {
+    const brandId = SEED_BRANDS[0].id;
+    const evidence = { url: 'https://youtube.com/shorts/x', title: 't', channel: 'c', publishedAt: '2026-12-01', views: 10, subscribers: null };
+    const first = [{ title: 'A', story: 's', slots: ['Mira'], durationSec: 8, evidence: [evidence] }];
+    assert.equal(db.getEpisodeSuggestions(brandId), null);
+    assert.equal(db.saveEpisodeSuggestions(brandId, first, '2026-12-20T00:00:00.000Z'), '2026-12-20T00:00:00.000Z');
+    assert.deepEqual(db.getEpisodeSuggestions(brandId), { createdAt: '2026-12-20T00:00:00.000Z', suggestions: first });
+    const second = [{ ...first[0], title: 'B' }];
+    const createdAt = db.saveEpisodeSuggestions(brandId, second);
+    assert.deepEqual(db.getEpisodeSuggestions(brandId), { createdAt, suggestions: second });
+    db.deleteBrand(brandId);
+    assert.equal(db.getEpisodeSuggestions(brandId), null);
+  } finally {
+    db.close();
+  }
+});
