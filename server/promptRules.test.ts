@@ -67,24 +67,39 @@ test('system instruction requires example labels in every field, including voice
   }
 });
 
+const personaFields = {
+  enabled: true,
+  storyWorld: '',
+  narratorMode: 'character_speaks' as const,
+  narratorPersona: '',
+  ttsVoiceId: '',
+  ttsVoiceLabel: '',
+};
+
 test('system instruction allows ai_broll_hook only for persona brands', () => {
   const persona = buildBrandSystemInstruction(
     brand({
-      storyPersona: {
-        enabled: true,
-        characterName: 'Ada',
-        characterRole: '',
-        storyWorld: '',
-        visualIdentityPrompt: 'navy coat',
-        narratorMode: 'character_speaks',
-        narratorPersona: '',
-        ttsVoiceId: '',
-        ttsVoiceLabel: '',
-      },
+      storyPersona: personaFields,
+      cast: [{ id: 'c1', name: 'Ada', role: '', personality: '', look: 'navy coat', voice: '', references: [] }],
     }),
   );
   assert.match(persona, /use "ai_broll_hook"/);
+  assert.match(persona, /Ada/);
+  assert.match(persona, /navy coat/);
   assert.doesNotMatch(buildBrandSystemInstruction(brand()), /use "ai_broll_hook"/);
+});
+
+test('system instruction lists the other cast members after the main character', () => {
+  const text = buildBrandSystemInstruction(
+    brand({
+      storyPersona: personaFields,
+      cast: [
+        { id: 'c1', name: 'Ada', role: '', personality: '', look: 'navy coat', voice: '', references: [] },
+        { id: 'c2', name: 'Bo', role: 'sidekick', personality: '', look: '', voice: '', references: [] },
+      ],
+    }),
+  );
+  assert.match(text, /- Other characters: Bo \(sidekick\)/);
 });
 
 test('promo restriction depends on angle', () => {

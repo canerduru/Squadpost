@@ -51,7 +51,6 @@ export function BrandManager({
   const [newForbiddenWord, setNewForbiddenWord] = useState('');
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
-  const [uploadingRefImage, setUploadingRefImage] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [logoUploadError, setLogoUploadError] = useState<string | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
@@ -60,10 +59,7 @@ export function BrandManager({
   const ensurePersona = (profile: BrandProfile): BrandStoryPersona =>
     profile.storyPersona ?? {
       enabled: false,
-      characterName: '',
-      characterRole: '',
       storyWorld: '',
-      visualIdentityPrompt: '',
       narratorMode: 'character_speaks',
       narratorPersona: '',
       ttsVoiceId: '',
@@ -148,24 +144,6 @@ export function BrandManager({
         },
       },
     });
-  };
-
-  const handleUploadRefImage = async (file: File) => {
-    if (!draft) return;
-    setUploadingRefImage(true);
-    try {
-      const uploaded = await renderAdapter.uploadSceneMedia(file);
-      updatePersona(
-        {
-          enabled: true,
-          referenceImagePath: uploaded.mediaPath,
-          referenceImagePublicUrl: uploaded.mediaPublicUrl,
-        },
-        true,
-      );
-    } finally {
-      setUploadingRefImage(false);
-    }
   };
 
   const selectedBrand = brands.find((b) => b.id === selectedId) ?? brands[0] ?? null;
@@ -821,35 +799,6 @@ export function BrandManager({
 
                 {draft.storyPersona?.enabled && (
                   <div className="space-y-4 border-t border-[#EAEAEA] pt-4">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-medium text-[#666666] mb-1">
-                          {t.brands.characterNameLabel}
-                        </label>
-                        <input
-                          type="text"
-                          value={draft.storyPersona.characterName}
-                          onChange={(e) => updatePersona({ characterName: e.target.value })}
-                          onBlur={() => commitDraft(draft)}
-                          placeholder={t.brands.characterNamePlaceholder}
-                          className="w-full rounded-lg border border-[#EAEAEA] bg-white px-3 py-2 text-sm text-[#111111] focus:border-[#111111] focus:outline-none"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-medium text-[#666666] mb-1">
-                          {t.brands.characterRoleLabel}
-                        </label>
-                        <input
-                          type="text"
-                          value={draft.storyPersona.characterRole}
-                          onChange={(e) => updatePersona({ characterRole: e.target.value })}
-                          onBlur={() => commitDraft(draft)}
-                          placeholder={t.brands.characterRolePlaceholder}
-                          className="w-full rounded-lg border border-[#EAEAEA] bg-white px-3 py-2 text-sm text-[#111111] focus:border-[#111111] focus:outline-none"
-                        />
-                      </div>
-                    </div>
-
                     <div>
                       <label className="block text-xs font-medium text-[#666666] mb-1">
                         {t.brands.storyWorldLabel}
@@ -862,63 +811,6 @@ export function BrandManager({
                         placeholder={t.brands.storyWorldPlaceholder}
                         className="w-full rounded-lg border border-[#EAEAEA] bg-white px-3 py-2 text-sm text-[#111111] focus:border-[#111111] focus:outline-none"
                       />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-medium text-[#666666] mb-1">
-                        {t.brands.visualPromptLabel}
-                      </label>
-                      <textarea
-                        rows={2}
-                        value={draft.storyPersona.visualIdentityPrompt}
-                        onChange={(e) => updatePersona({ visualIdentityPrompt: e.target.value })}
-                        onBlur={() => commitDraft(draft)}
-                        placeholder={t.brands.visualPromptPlaceholder}
-                        className="w-full rounded-lg border border-[#EAEAEA] bg-white px-3 py-2 font-mono text-xs text-[#111111] focus:border-[#111111] focus:outline-none"
-                      />
-                    </div>
-
-                    {/* Reference Character Photo */}
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-[#EAEAEA] bg-white px-3 py-2.5">
-                      <div className="flex items-center gap-3 min-w-0">
-                        {draft.storyPersona.referenceImagePublicUrl ? (
-                          <img
-                            src={draft.storyPersona.referenceImagePublicUrl}
-                            alt={draft.storyPersona.characterName || draft.name}
-                            className="h-10 w-10 rounded-lg object-cover border border-[#EAEAEA] shrink-0"
-                          />
-                        ) : (
-                          <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] font-mono text-xs text-[#666666] shrink-0">
-                            ID
-                          </div>
-                        )}
-                        <div className="min-w-0">
-                          <div className="text-xs font-medium text-[#111111]">
-                            {t.brands.refImageLabel}
-                          </div>
-                          <div className="truncate font-mono text-[11px] text-[#666666]">
-                            {draft.storyPersona.referenceImagePath ?? '—'}
-                          </div>
-                        </div>
-                      </div>
-                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[#EAEAEA] bg-[#FAFAFA] px-2.5 py-1.5 text-xs font-medium text-[#111111] hover:border-[#111111]">
-                        {uploadingRefImage ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Upload className="h-3.5 w-3.5" />
-                        )}
-                        <span>{t.brands.refImageUpload}</span>
-                        <input
-                          type="file"
-                          accept=".png,.jpg,.jpeg,.webp"
-                          className="hidden"
-                          onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            if (file) void handleUploadRefImage(file);
-                            e.target.value = '';
-                          }}
-                        />
-                      </label>
                     </div>
 
                     {/* Separate Narrator vs Character Speaks + Dedicated TTS Voice ID */}

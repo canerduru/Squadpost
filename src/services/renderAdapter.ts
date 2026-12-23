@@ -158,6 +158,8 @@ export function buildWorkerRenderPayload(
   if (pack.reels) {
     const timing = calculateReelsTiming(pack.reels.scenes);
     const persona = brand.storyPersona?.enabled ? brand.storyPersona : undefined;
+    const mainLook = persona ? brand.cast?.[0]?.look : undefined;
+    const mainRefPath = persona ? brand.cast?.[0]?.references[0]?.path : undefined;
     const falTasks: FalMediaTask[] = [
       {
         sceneNumber: 0,
@@ -176,14 +178,12 @@ export function buildWorkerRenderPayload(
           provider: 'fal.ai' as const,
           endpoint: 'fal-ai/wan/v3/text-to-video',
           input: {
-            prompt: persona?.visualIdentityPrompt
-              ? `${persona.visualIdentityPrompt}. ${scene.visualPrompt}`
+            prompt: mainLook
+              ? `${mainLook}. ${scene.visualPrompt}`
               : scene.visualPrompt,
             aspect_ratio: '9:16',
             duration_sec: Math.max(3, Math.min(5, scene.endSec - scene.startSec)),
-            ...(persona?.referenceImagePath
-              ? { reference_image_path: persona.referenceImagePath }
-              : {}),
+            ...(mainRefPath ? { reference_image_path: mainRefPath } : {}),
           },
         })),
     ];

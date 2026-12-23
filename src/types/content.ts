@@ -11,12 +11,7 @@ export type NarratorMode = 'character_speaks' | 'separate_narrator';
 
 export interface BrandStoryPersona {
   enabled: boolean;
-  characterName: string;
-  characterRole: string;
   storyWorld: string;
-  visualIdentityPrompt: string;
-  referenceImagePath?: string;
-  referenceImagePublicUrl?: string;
   narratorMode: NarratorMode;
   narratorPersona: string;
   ttsVoiceId: string;

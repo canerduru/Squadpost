@@ -19,18 +19,22 @@ export function buildBrandSystemInstruction(brand: BrandProfile): string {
 
   const persona = brand.storyPersona;
   const personaEnabled = Boolean(persona && persona.enabled);
+  const main = brand.cast?.[0];
+  const others = (brand.cast ?? [])
+    .slice(1)
+    .map((member) => `${member.name}${member.role ? ` (${member.role})` : ''}`);
   const personaBlock =
     persona && persona.enabled
       ? `
 CHARACTER, STORY WORLD & NARRATOR ISOLATION:
 - Project Archetype: ${brand.projectType ?? 'custom'}
-- Main On-Screen Character / Influencer: ${persona.characterName || 'Unnamed Character'}${persona.characterRole ? ` (${persona.characterRole})` : ''}
+- Main On-Screen Character / Influencer: ${main?.name || 'Unnamed Character'}${main?.role ? ` (${main.role})` : ''}${others.length > 0 ? `\n- Other characters: ${others.join('; ')}` : ''}
 - Story World & Ongoing Arc: ${persona.storyWorld || 'Keep consistent with brand voice.'}
-- Visual Identity Prompt (MUST include in ai_broll_hook visualPrompt for face/style consistency): ${persona.visualIdentityPrompt || 'Not specified'}
+- Visual Identity Prompt (MUST include in ai_broll_hook visualPrompt for face/style consistency): ${main?.look || 'Not specified'}
 - Narrator Mode: ${
           persona.narratorMode === 'separate_narrator'
             ? `SEPARATE NARRATOR (The on-screen character is visual/acted while a DIFFERENT voiceover narrator speaks: ${persona.narratorPersona || 'calm third-person narrator'}). Never confuse on-screen character actions with narrator voice.`
-            : `CHARACTER SPEAKS DIRECTLY (First-person voiceover spoken by ${persona.characterName || 'the main character'}).`
+            : `CHARACTER SPEAKS DIRECTLY (First-person voiceover spoken by ${main?.name || 'the main character'}).`
         }`
       : '';
 

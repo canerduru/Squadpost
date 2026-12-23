@@ -800,9 +800,9 @@ export function MissionCockpit({
                       >
                         <div className="flex items-center justify-between gap-1.5 min-w-0">
                           <span className="flex items-center gap-1.5 min-w-0">
-                            {item.brand.storyPersona?.referenceImagePublicUrl ? (
+                            {item.brand.cast?.[0]?.references[0]?.publicUrl ? (
                               <img
-                                src={item.brand.storyPersona.referenceImagePublicUrl}
+                                src={item.brand.cast[0].references[0].publicUrl}
                                 alt=""
                                 className="h-4 w-4 rounded-full object-cover shrink-0 border border-white/20"
                               />
@@ -819,8 +819,8 @@ export function MissionCockpit({
                         </div>
                         <div className="mt-0.5 flex items-center justify-between gap-1 font-mono text-[9.5px] text-[#94A3B8]">
                           <span className="truncate">
-                            {item.brand.storyPersona?.enabled && item.brand.storyPersona.characterName
-                              ? item.brand.storyPersona.characterName
+                            {item.brand.storyPersona?.enabled && item.brand.cast?.[0]?.name
+                              ? item.brand.cast[0].name
                               : `${item.brand.outputLanguage} · ${item.total}p`}
                           </span>
                           {archTag && (
