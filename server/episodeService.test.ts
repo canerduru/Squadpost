@@ -1,16 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { SEED_BRANDS, SEED_PACKS } from '../src/data/seedData.ts';
-import type { BrandProfile, CastMember, ContentPack, EpisodeInfo, ShotPlan } from '../src/types/content.ts';
+import type { BrandProfile, CastMember, ContentPack, EpisodeInfo, ShotPlan, TrendEvidence } from '../src/types/content.ts';
 import { maxWords } from '../src/utils/episodeRules.ts';
 import {
   EPISODE_PLAN_SCHEMA,
   PlanInvalidError,
+  analyzeShort,
   buildEpisodePlanPrompt,
   describeLook,
   generateEpisodePlan,
   recentEpisodes,
+  suggestEpisodes,
   type GenAiLike,
+  type ShortAnalysis,
 } from './episodeService.ts';
 import { buildBrandSystemInstruction } from './promptRules.ts';
 
@@ -159,4 +162,55 @@ test('describeLook sends one image part per reference plus the prompt and trims 
   assert.equal(parts.length, 3);
   assert.ok(parts[2].text.includes('at most 60 words'));
   await assert.rejects(describeLook(fakeAi([{ text: ' ' }]).ai, 'lite', images));
+});
+
+const analysis: ShortAnalysis = {
+  hook: '0–2 s: a door slams', turns: 2, ending: 'cliffhanger', structure: '0–2 s door; 2–8 s chase', whyItWorks: 'Guess: instant threat.',
+};
+
+test('analyzeShort sends the video URL as fileData and returns the analysis', async () => {
+  const url = 'https://www.youtube.com/shorts/abc123';
+  const { ai, requests } = fakeAi([{ text: JSON.stringify(analysis) }]);
+  assert.deepEqual(await analyzeShort(ai, 'm', url), analysis);
+  const parts = requests[0].contents[0].parts;
+  assert.equal(parts[0].fileData.fileUri, url);
+  assert.ok(parts[1].text.includes('Guess:'));
+  assert.equal(requests[0].config.responseMimeType, 'application/json');
+  assert.ok(requests[0].config.responseSchema);
+});
+
+test('analyzeShort returns null for malformed answers', async () => {
+  for (const text of ['not json', JSON.stringify({ ...analysis, turns: 5 }), JSON.stringify({ ...analysis, turns: 1.5 }),
+    JSON.stringify({ ...analysis, ending: 'twist' }), JSON.stringify({ ...analysis, hook: undefined })]) {
+    assert.equal(await analyzeShort(fakeAi([{ text }]).ai, 'm', 'https://youtu.be/x'), null, text);
+  }
+});
+
+const evidence: TrendEvidence = {
+  url: 'https://www.youtube.com/shorts/src1', title: 'Src', channel: 'Ch', publishedAt: '2026-12-01', views: 1000, subscribers: 50,
+};
+
+test('suggestEpisodes makes no AI call without items', async () => {
+  const { ai, requests } = fakeAi([]);
+  assert.deepEqual(await suggestEpisodes(ai, 'lite', brand, []), []);
+  assert.equal(requests.length, 0);
+});
+
+test('suggestEpisodes post-processes slots, duration and evidence in code', async () => {
+  const raw = { suggestions: [
+    { title: 'Kapı', story: 'Mira kapıyı açar', slots: ['mira', 'Ghost'], turns: 4, sourceIndex: 1, url: 'https://evil.test' },
+    { title: 'Robot', story: 'Bolt kaçar', slots: ['BOLT'], turns: 1, sourceIndex: 9 },
+    { title: '', story: 'boş', slots: [], turns: 1, sourceIndex: 1 },
+  ] };
+  const { ai, requests } = fakeAi([{ text: JSON.stringify(raw) }]);
+  const out = await suggestEpisodes(ai, 'lite', brand, [{ analysis, evidence }]);
+  assert.equal(requests[0].model, 'lite');
+  assert.ok(requests[0].contents.includes('Mira | agent | sharp and dry | woman, red coat'));
+  assert.ok(requests[0].contents.includes('Turkish'));
+  assert.equal(out.length, 2);
+  assert.deepEqual(out[0], {
+    title: 'Kapı', story: 'Mira kapıyı açar (İki bölüme bölün.)', slots: ['Mira'], durationSec: 16, evidence: [evidence],
+  });
+  assert.notEqual(out[0].evidence[0], evidence);
+  assert.deepEqual(out[1], { title: 'Robot', story: 'Bolt kaçar', slots: ['Bolt'], durationSec: 8, evidence: [] });
 });

@@ -1,6 +1,6 @@
 import { Type, type GoogleGenAI } from '@google/genai';
-import type { BrandProfile, ContentPack, EpisodeInfo, Shot, ShotPlan } from '../src/types/content.ts';
-import { allowedDurations, maxWords, validateShotPlan, type PlanIssue } from '../src/utils/episodeRules.ts';
+import type { BrandProfile, ContentPack, EpisodeInfo, EpisodeSuggestion, Shot, ShotPlan, TrendEvidence } from '../src/types/content.ts';
+import { allowedDurations, durationForTurns, maxWords, validateShotPlan, type PlanIssue } from '../src/utils/episodeRules.ts';
 import { buildBrandSystemInstruction } from './promptRules.ts';
 
 export type GenAiLike = Pick<GoogleGenAI, 'models'>;
@@ -223,4 +223,117 @@ export async function describeLook(ai: GenAiLike, model: string, images: { mimeT
   const look = (response.text ?? '').trim();
   if (!look) throw new Error('Gemini returned no look description.');
   return look;
+}
+
+export interface ShortAnalysis {
+  hook: string;
+  turns: number;
+  ending: 'cliffhanger' | 'payoff';
+  structure: string;
+  whyItWorks: string;
+}
+
+const ANALYZE_PROMPT = [
+  'Analyze this short vertical video. Describe only what is visible and audible.',
+  '- hook: what happens in the first 3 seconds, with its second range (e.g. "0–2 s: ...").',
+  '- turns: the number of dramatic turns (1-4). A turn is a reversal, a reveal or a rise in stakes.',
+  '- ending: "cliffhanger" or "payoff".',
+  '- structure: a beat-by-beat outline with second ranges.',
+  '- whyItWorks: one sentence that starts with "Guess:".',
+  'Do not quote dialogue and do not name the characters or the creator. Describe patterns.',
+].join('\n');
+
+const ANALYSIS_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    hook: str,
+    turns: int,
+    ending: { type: Type.STRING, enum: ['cliffhanger', 'payoff'] },
+    structure: str,
+    whyItWorks: str,
+  },
+  required: ['hook', 'turns', 'ending', 'structure', 'whyItWorks'],
+};
+
+export async function analyzeShort(ai: GenAiLike, model: string, url: string): Promise<ShortAnalysis | null> {
+  const response = await ai.models.generateContent({
+    model,
+    contents: [{ role: 'user', parts: [{ fileData: { fileUri: url } }, { text: ANALYZE_PROMPT }] }],
+    config: { responseMimeType: 'application/json', responseSchema: ANALYSIS_SCHEMA },
+  });
+  const raw = parse(response.text);
+  if (!raw) return null;
+  const { hook, turns, ending, structure, whyItWorks } = raw;
+  const ok = [hook, structure, whyItWorks].every((v) => typeof v === 'string')
+    && Number.isInteger(turns) && turns >= 1 && turns <= 4
+    && (ending === 'cliffhanger' || ending === 'payoff');
+  return ok ? { hook, turns, ending, structure, whyItWorks } : null;
+}
+
+const SUGGESTIONS_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    suggestions: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: { title: str, story: str, slots: { type: Type.ARRAY, items: str }, turns: int, sourceIndex: int },
+        required: ['title', 'story', 'slots', 'turns', 'sourceIndex'],
+      },
+    },
+  },
+  required: ['suggestions'],
+};
+
+export async function suggestEpisodes(
+  ai: GenAiLike,
+  liteModel: string,
+  brand: BrandProfile,
+  items: { analysis: ShortAnalysis; evidence: TrendEvidence }[],
+): Promise<EpisodeSuggestion[]> {
+  if (items.length === 0) return [];
+  const tr = brand.outputLanguage === 'TR';
+  const cast = brand.cast ?? [];
+  const world = brand.storyPersona?.storyWorld?.trim();
+  const prompt = [
+    `Suggest exactly 3 short vertical video episodes for the brand "${brand.name}" using its own characters.`,
+    '',
+    'Cast (name | role | personality | look):',
+    cast.length ? cast.map((m) => `${m.name} | ${m.role} | ${m.personality} | ${m.look}`).join('\n') : 'No cast defined.',
+    ...(world ? ['', `Story world: ${world}`] : []),
+    '',
+    'Analyses of trending videos:',
+    ...items.map(({ analysis: a }, i) =>
+      `${i + 1}. hook: ${a.hook} | turns: ${a.turns} | ending: ${a.ending} | structure: ${a.structure} | why: ${a.whyItWorks}`),
+    '',
+    'Rules:',
+    '- Each suggestion adapts one analysis: keep its number of turns, its ending type and its hook mechanism. Set sourceIndex to that analysis number.',
+    '- Use only the brand\'s cast. Never reuse the source video\'s characters, names, lines or exact plot.',
+    '- slots lists the cast member names the suggestion uses.',
+    `- Write title and story in ${tr ? 'Turkish' : 'English'}. Keep the story to 2-3 sentences.`,
+  ].join('\n');
+  const response = await ai.models.generateContent({
+    model: liteModel,
+    contents: prompt,
+    config: { responseMimeType: 'application/json', responseSchema: SUGGESTIONS_SCHEMA },
+  });
+  const list = parse(response.text)?.suggestions;
+  if (!Array.isArray(list)) return [];
+  const names = new Map(cast.map((m) => [m.name.toLowerCase(), m.name]));
+  return list
+    .filter((s: Raw) => typeof s?.title === 'string' && s.title.trim() && typeof s.story === 'string' && s.story.trim())
+    .slice(0, 3)
+    .map((s: Raw) => {
+      const duration = durationForTurns(Number(s.turns), false);
+      const source = Number.isInteger(s.sourceIndex) ? items[s.sourceIndex - 1] : undefined;
+      return {
+        title: s.title.trim(),
+        story: duration === null ? `${s.story.trim()}${tr ? ' (İki bölüme bölün.)' : ' (Split into two episodes.)'}` : s.story.trim(),
+        slots: (Array.isArray(s.slots) ? s.slots : [])
+          .map((n: unknown) => names.get(String(n).toLowerCase()))
+          .filter((n: string | undefined): n is string => Boolean(n)),
+        durationSec: duration ?? 16,
+        evidence: source ? [{ ...source.evidence }] : [],
+      };
+    });
 }
