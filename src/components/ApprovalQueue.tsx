@@ -222,8 +222,9 @@ export function ApprovalQueue({
 
   useEffect(() => {
     if (!selectedPack) return;
-    setShowOverview(true);
-    if (selectedPack.xPost) setActiveTab('x');
+    setShowOverview(!selectedPack.production);
+    if (selectedPack.production) setActiveTab('reels');
+    else if (selectedPack.xPost) setActiveTab('x');
     else if (selectedPack.carousel) setActiveTab('carousel');
     else if (selectedPack.reels) setActiveTab('reels');
   }, [selectedPack?.id]);
