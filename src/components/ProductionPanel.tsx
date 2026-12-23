@@ -8,10 +8,12 @@ import { planToReels, validateShotPlan, type PlanIssue } from '../utils/episodeR
 import {
   buildClipPrompt,
   buildReferencePrompt,
+  buildScenePrompt,
   castBySlot,
   draftCredits,
   episodeCredits,
   lintClip,
+  lintScene,
 } from '../utils/flowClips';
 
 interface ProductionPanelProps {
@@ -237,6 +239,9 @@ export function ProductionPanel({ pack, brand, onUpdatePack, onPatchPack, onFlus
   const modelLabel = (clip: FlowClip) =>
     clip.model === 'omni-1.2' ? t.production.modelOmni : t.production.modelLite;
   const issueText = (code: PlanIssue) => (t.production.planIssue as Record<string, string>)[code] ?? code;
+  const clipIssueText = (code: string) => (t.production.clipIssue as Record<string, string>)[code] ?? code;
+  const scenePrompt = buildScenePrompt(plan, cast);
+  const sceneIssues = lintScene(plan, cast);
 
   return (
     <section data-testid="production-panel" className="space-y-6 rounded-xl border border-[#EAEAEA] bg-white p-5">
@@ -378,6 +383,29 @@ export function ProductionPanel({ pack, brand, onUpdatePack, onPatchPack, onFlus
             </div>
           )}
 
+          <div className="space-y-2 rounded-lg border border-[#EAEAEA] p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-medium text-[#111111]">{t.production.sceneTitle}</span>
+                <span className="rounded-md bg-[#111111] px-1.5 py-0.5 font-mono text-[10.5px] text-white">
+                  {t.production.sceneModel}
+                </span>
+              </div>
+              <CopyButton text={scenePrompt} warn={sceneIssues.length > 0} />
+            </div>
+            {sceneIssues.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {sceneIssues.map((code) => (
+                  <span key={code} className={chipClass}>
+                    {clipIssueText(code)}
+                  </span>
+                ))}
+              </div>
+            )}
+            <textarea readOnly rows={6} value={scenePrompt} aria-label={t.production.sceneTitle} className={monoBoxClass} />
+            <p className="text-[11px] text-[#666666]">{t.production.sceneHint}</p>
+          </div>
+
           <div className="space-y-3">
             <SectionTitle>{t.production.clipsTitle}</SectionTitle>
             {production.clips.map((clip) => {
@@ -412,7 +440,7 @@ export function ProductionPanel({ pack, brand, onUpdatePack, onPatchPack, onFlus
                     <div className="flex flex-wrap gap-1.5">
                       {clipIssues.map((code) => (
                         <span key={code} className={chipClass}>
-                          {(t.production.clipIssue as Record<string, string>)[code] ?? code}
+                          {clipIssueText(code)}
                         </span>
                       ))}
                     </div>
