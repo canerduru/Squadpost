@@ -659,7 +659,7 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
                         }
                         className="rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1 text-xs text-[#111111] focus:border-[#111111] focus:outline-none"
                       >
-                        {sceneTypeOptions.map((opt) => (
+                        {sceneTypeOptions.filter((opt) => opt.value !== 'ai_broll_hook' || !pack?.production || scene.type === opt.value).map((opt) => (
                           <option key={opt.value} value={opt.value}>
                             {opt.label}
                           </option>
