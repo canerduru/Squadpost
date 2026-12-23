@@ -735,7 +735,7 @@ export function MissionCockpit({
                     {
                       key: 'input',
                       label: t.cockpit.stageInput,
-                      sub: `${item.total} packs`,
+                      sub: fmt(t.cockpit.packsCountShort, { count: item.total }),
                       tone: item.total > 0 ? 'live' : 'idle',
                       icon: PenLine,
                       onClick: () => onNavigateCreate(item.brand.id),
@@ -743,7 +743,7 @@ export function MissionCockpit({
                     {
                       key: 'gemini',
                       label: t.cockpit.stageGemini,
-                      sub: `${item.drafts} draft`,
+                      sub: fmt(t.cockpit.draftCountShort, { count: item.drafts }),
                       tone: item.drafts > 0 ? 'warn' : item.total > 0 ? 'live' : 'idle',
                       icon: Sparkles,
                       onClick: () =>
@@ -769,7 +769,7 @@ export function MissionCockpit({
                       key: 'render',
                       label: t.cockpit.stageRender,
                       sub: !needsVisualRender
-                        ? 'X-only'
+                        ? t.cockpit.xOnlyShort
                         : item.renderedCount > 0
                           ? fmt(t.cockpit.renderedCountShort, { count: item.renderedCount })
                           : item.approved > 0
@@ -791,7 +791,7 @@ export function MissionCockpit({
                     {
                       key: 'zernio',
                       label: t.cockpit.stagePublish,
-                      sub: `${item.scheduled} sched`,
+                      sub: fmt(t.cockpit.scheduledCountShort, { count: item.scheduled }),
                       tone: item.scheduled > 0 ? 'live' : 'idle',
                       icon: Send,
                       onClick: () =>
@@ -888,7 +888,7 @@ export function MissionCockpit({
             <div className="absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-lg border border-[#232C3F] bg-[#121722]/95 px-2 py-1 font-mono text-[11px] text-[#CBD5E1] shadow-lg backdrop-blur-sm">
               <button
                 type="button"
-                aria-label="Zoom out"
+                aria-label={t.cockpit.zoomOut}
                 onClick={() =>
                   setZoomMultiplier((z) => Math.max(0.65, Number((z - 0.1).toFixed(2))))
                 }
@@ -906,7 +906,7 @@ export function MissionCockpit({
               </button>
               <button
                 type="button"
-                aria-label="Zoom in"
+                aria-label={t.cockpit.zoomIn}
                 onClick={() =>
                   setZoomMultiplier((z) => Math.min(1.6, Number((z + 0.1).toFixed(2))))
                 }
@@ -1156,7 +1156,7 @@ export function MissionCockpit({
                       {firstReelScene?.onScreenText ?? pack.reels?.hookTitle ?? pack.title}
                     </div>
                     <span className="font-mono text-[8px] text-[#4ADE80]">
-                      {pack.reels ? `${pack.reels.scenes.length} scenes` : 'X only'}
+                      {pack.reels ? fmt(t.cockpit.scenesCountShort, { count: pack.reels.scenes.length }) : t.cockpit.xOnlyShort}
                     </span>
                   </div>
                 </div>

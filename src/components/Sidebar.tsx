@@ -180,8 +180,8 @@ export function Sidebar({
           <button
             type="button"
             onClick={onToggleCollapse}
-            title="Expand Sidebar"
-            aria-label="Expand Sidebar"
+            title={t.nav.expandSidebar}
+            aria-label={t.nav.expandSidebar}
             className="flex h-8 w-8 items-center justify-center rounded-lg text-[#7C8EA6] hover:bg-[#181F2E] hover:text-[#F1F5F9] transition-colors"
           >
             <PanelLeftOpen className="h-4 w-4" />
