@@ -403,12 +403,7 @@ export function ApprovalQueue({
         ? parsedDate.toISOString()
         : undefined;
     try {
-      const result = await publishAdapter.scheduleViaServer(
-        selectedPack,
-        selectedBrand,
-        targetIso,
-        { acceptRisks },
-      );
+      const result = await publishAdapter.scheduleViaServer(selectedPack, targetIso, { acceptRisks });
       setPendingRisks(null);
       // /api/publish/schedule already persisted status='scheduled' in SQLite
       onUpdateStatus(selectedPack.id, 'scheduled', result.scheduledFor, { persist: false });

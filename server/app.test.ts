@@ -130,14 +130,17 @@ test('a content save for a pack that no longer exists is refused instead of recr
 test('schedule returns 409 with risks on a red risk and goes through with acceptRisks', async () => {
   const h = await startApp();
   try {
-    const pack = xPack({ xPost: { mainPost: 'We shipped the local render worker today #buildinpublic', thread: [], bioOrReplyNote: '' } });
+    const pack = xPack({
+      status: 'approved',
+      xPost: { mainPost: 'We shipped the local render worker today #buildinpublic', thread: [], bioOrReplyNote: '' },
+    });
     await fetch(`${h.base}/api/packs`, json('POST', pack));
 
     const blocked = await fetch(`${h.base}/api/publish/schedule`, json('POST', { packId: pack.id }));
     assert.equal(blocked.status, 409);
     const blockedBody = await blocked.json();
     assert.ok(blockedBody.risks.some((r: { rule: string; severity: string }) => r.rule === 'hashtags' && r.severity === 'red'));
-    assert.equal(h.db.getPack(pack.id)!.status, 'draft');
+    assert.equal(h.db.getPack(pack.id)!.status, 'approved');
 
     const accepted = await fetch(`${h.base}/api/publish/schedule`, json('POST', { packId: pack.id, acceptRisks: true }));
     assert.equal(accepted.status, 200);

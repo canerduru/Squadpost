@@ -19,11 +19,8 @@ import {
   renderReelsToMp4,
   renderXCardToJpeg,
 } from './server/renderWorker.ts';
-import {
-  getZernioStatus,
-  listZernioAccounts,
-  publishToZernio,
-} from './server/zernioService.ts';
+import { getZernioStatus, ZernioError, zernioClientFromEnv, type ZernioClient } from './server/zernioService.ts';
+import { cancelScheduledRemotePosts, checkHardGuardrails, dispatchPosts } from './server/publishService.ts';
 import { createTelegramBridge, type TelegramBridge } from './server/telegramBridge.ts';
 import {
   draftVisualWorld,
@@ -49,6 +46,7 @@ import {
 import { buildCriticPrompt, buildRevisionNotes, parseCriticResponse, runQualityGate, type CriticScores } from './server/packCritic.ts';
 import { POST_ANGLES } from './src/utils/postAngles.ts';
 import { evaluateScheduleGate } from './src/utils/publishRisk.ts';
+import { availableTargets, buildPublishPlan, toZernioBody, type PlanArtifacts } from './src/utils/publishPlan.ts';
 import { markAssetsUsed } from './src/utils/reelsWorld.ts';
 import {
   buildPackReviewText,
@@ -65,7 +63,6 @@ import {
 } from './src/utils/contentGuardrails.ts';
 import { resolveBrandVisualDna } from './src/utils/studioHelpers.ts';
 import { assignPlates, limitScenes, mergeClientWorld, worldUsesImages } from './src/utils/visualWorld.ts';
-import type { CarouselRenderResult, ReelsRenderResult } from './src/services/renderAdapter.ts';
 import type {
   BrandProfile,
   CarouselSlide,
@@ -541,11 +538,13 @@ export function createApp({
   rootDir,
   backupDir,
   telegramBridge,
+  zernioClient = zernioClientFromEnv,
 }: {
   db: BrandDb;
   rootDir: string;
   backupDir: string;
   telegramBridge: Pick<TelegramBridge, 'getStatus'>;
+  zernioClient?: () => ZernioClient | null;
 }): express.Express {
   const app = express();
   const generatePackWithPlates = createPackGenerator(db);
@@ -632,7 +631,7 @@ export function createApp({
   });
 
   // =========================================================================
-  // Zernio Publishing REST API (POST /v1/posts — X + Creator Instagram)
+  // Publishing REST API: Zernio API v2 when ZERNIO_API_KEY is set, local-only scheduling otherwise
   // =========================================================================
 
   app.get('/api/publish/status', (_req: Request, res: Response) => {
@@ -640,11 +639,16 @@ export function createApp({
   });
 
   app.get('/api/publish/accounts', async (_req: Request, res: Response) => {
+    const client = zernioClient();
+    if (!client) {
+      res.status(400).json({ code: 'zernio_not_configured', error: 'ZERNIO_API_KEY is not configured in .env.local.' });
+      return;
+    }
     try {
-      const result = await listZernioAccounts();
-      res.json(result);
+      res.json({ accounts: await client.listAccounts() });
     } catch (err) {
-      res.status(400).json({
+      res.status(502).json({
+        code: err instanceof ZernioError ? err.code : 'zernio_error',
         error: err instanceof Error ? err.message : 'Failed to fetch Zernio accounts.',
       });
     }
@@ -654,66 +658,148 @@ export function createApp({
     res.json(db.listPublishLogs(req.params.packId));
   });
 
+  app.get('/api/publish/remote/:packId', (req: Request, res: Response) => {
+    res.json(db.listRemotePosts(req.params.packId));
+  });
+
   app.post('/api/publish/schedule', async (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as {
+      packId?: unknown;
+      pack?: ContentPack;
+      scheduledFor?: unknown;
+      dryRun?: unknown;
+      acceptRisks?: unknown;
+      targets?: unknown;
+    };
+    const fail = (status: number, code: string, error: string, extra: Record<string, unknown> = {}) =>
+      res.status(status).json({ code, error, ...extra });
     try {
-      const body = (req.body ?? {}) as {
-        packId?: string;
-        pack?: ContentPack;
-        brand?: BrandProfile;
-        scheduledFor?: string;
-        dryRun?: boolean;
-        acceptRisks?: boolean;
-      };
-      const pack = body.pack ?? (body.packId ? db.getPack(body.packId) : null);
-      if (!pack) {
-        res.status(400).json({ error: 'Content pack not found for publishing.' });
+      const packId =
+        typeof body.packId === 'string' ? body.packId : typeof body.pack?.id === 'string' ? body.pack.id : '';
+      // The pack and brand always come from SQLite. A sent pack is saved first, as a normal content save
+      // (status untouched), so an edit still waiting in the client's debounce is what gets checked and posted.
+      if (packId && body.pack?.id === packId && body.pack.brandId && body.pack.title && db.getPack(packId)) {
+        db.savePack({ ...body.pack, id: packId });
+      }
+      const pack = packId ? db.getPack(packId) : null;
+      if (!pack) return fail(404, 'pack_not_found', 'Content pack not found for publishing.');
+      const brand = db.getBrand(pack.brandId);
+      if (!brand) return fail(400, 'brand_not_found', 'Brand profile not found for publishing.');
+      if (pack.status !== 'approved' && pack.status !== 'scheduled') {
+        return fail(409, 'pack_not_approved', 'Approve the pack before scheduling it.');
+      }
+
+      const scheduledFor =
+        typeof body.scheduledFor === 'string' && body.scheduledFor
+          ? body.scheduledFor
+          : new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+      if (Number.isNaN(Date.parse(scheduledFor))) return fail(400, 'invalid_schedule_time', 'Invalid schedule time.');
+      const requested = Array.isArray(body.targets) ? (body.targets as unknown[]) : null;
+      const targets = availableTargets(pack).filter((target) => !requested || requested.includes(target));
+      if (targets.length === 0) return fail(400, 'no_targets', 'Choose at least one post to schedule.');
+
+      const plan = buildPublishPlan(pack, brand, db.getRenderArtifacts(pack.id) as PlanArtifacts, targets);
+      const gate = evaluateScheduleGate(pack, db.listPacks({ brandId: pack.brandId }), scheduledFor, body.acceptRisks === true);
+      const guardrailError = checkHardGuardrails(pack, brand, targets);
+      const client = zernioClient();
+
+      if (body.dryRun === true) {
+        res.json({
+          mode: 'dry-run',
+          live: Boolean(client),
+          scheduledFor,
+          bodies: plan.posts.map((post) =>
+            toZernioBody(post, post.media.map((media) => `local:${media.path}`), {
+              packId: pack.id,
+              brandId: brand.id,
+              scheduledFor,
+            }),
+          ),
+          problems: plan.problems,
+          warnings: plan.warnings,
+          risks: gate.risks,
+          guardrailError,
+        });
         return;
       }
-      const brand = body.brand ?? db.getBrand(pack.brandId);
-      if (!brand) {
-        res.status(400).json({ error: 'Brand profile not found for publishing.' });
+      if (gate.blocked) return fail(409, 'publish_risks', 'Publish risks need confirmation.', { risks: gate.risks });
+      if (guardrailError) return fail(400, 'guardrail_blocked', guardrailError);
+
+      const remotePosts = db.listRemotePosts(pack.id);
+      const pendingRemote = remotePosts.filter((row) => row.status === 'scheduled');
+      if (pendingRemote.length > 0 && !client) {
+        return fail(409, 'zernio_not_configured', 'This pack has posts scheduled on Zernio, but ZERNIO_API_KEY is not set to cancel them.');
+      }
+      const notConnected = new Set(plan.problems.filter((p) => p.code === 'not_connected').map((p) => p.target));
+      const published = new Set(remotePosts.filter((row) => row.status === 'published').map((row) => row.target));
+      const livePosts = client
+        ? plan.posts.filter((post) => !notConnected.has(post.target) && !published.has(post.target))
+        : [];
+      const warnings: string[] = [
+        ...plan.warnings,
+        ...(client ? targets.filter((t) => notConnected.has(t)).map((t) => `not_connected:${t}`) : []),
+        ...targets.filter((t) => published.has(t)).map((t) => `already_published:${t}`),
+      ];
+
+      if (!client || livePosts.length === 0) {
+        db.updatePackStatus(pack.id, 'scheduled', scheduledFor);
+        db.recordPublishLog({ packId: pack.id, mode: 'local-schedule-only', scheduledFor, response: { targets, warnings } });
+        res.json({ mode: 'local-schedule-only', scheduledFor, dispatchedTargets: 0, skippedTargets: plan.posts.length, warnings, results: [] });
         return;
       }
 
-      const scheduledForIso =
-        body.scheduledFor ?? new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
-      const gate = evaluateScheduleGate(
-        pack,
-        db.listPacks({ brandId: pack.brandId }),
-        scheduledForIso,
-        body.acceptRisks === true,
+      const blocking = plan.problems.filter(
+        (p) => p.code !== 'not_connected' && livePosts.some((post) => post.target === p.target),
       );
-      if (gate.blocked) {
-        res.status(409).json({ error: 'Publish risks need confirmation.', risks: gate.risks });
-        return;
+      if (blocking.length > 0) {
+        return fail(409, blocking[0].code, 'Render the posts again before scheduling them on Zernio.', { problems: blocking });
       }
 
-      const rawArtifacts = db.getRenderArtifacts(pack.id);
-      const result = await publishToZernio({
-        pack,
-        brand,
-        scheduledFor: body.scheduledFor,
-        dryRun: body.dryRun,
-        artifacts: {
-          carousel: rawArtifacts.carousel as CarouselRenderResult | null,
-          reels: rawArtifacts.reels as ReelsRenderResult | null,
-        },
-      });
+      try {
+        await cancelScheduledRemotePosts(db, client, pack.id);
+      } catch (err) {
+        return fail(502, 'remote_cancel_failed', `Could not cancel the earlier Zernio posts: ${err instanceof Error ? err.message : 'unknown error'}`);
+      }
 
-      db.updatePackStatus(pack.id, 'scheduled', result.scheduledFor);
       db.recordPublishLog({
         packId: pack.id,
-        mode: result.mode,
-        scheduledFor: result.scheduledFor,
-        remotePostId: result.remotePostId,
-        response: result,
+        mode: 'zernio-attempt',
+        scheduledFor,
+        response: { targets: livePosts.map((post) => post.target) },
       });
-
-      res.json(result);
+      const results = await dispatchPosts({
+        db,
+        client,
+        rootDir,
+        packId: pack.id,
+        brandId: brand.id,
+        posts: livePosts,
+        scheduledFor,
+      });
+      const dispatched = results.filter((r) => r.ok).length;
+      db.recordPublishLog({
+        packId: pack.id,
+        mode: dispatched > 0 ? 'zernio-live' : 'zernio-failed',
+        scheduledFor,
+        remotePostId: results.find((r) => r.ok)?.remoteId,
+        response: { results, warnings },
+      });
+      if (dispatched === 0) {
+        // Earlier posts were cancelled above, so nothing is scheduled anywhere now.
+        if (pack.status === 'scheduled') db.updatePackStatus(pack.id, 'approved');
+        return fail(502, 'publish_failed', results[0]?.error ?? 'Zernio refused every post.', { results });
+      }
+      db.updatePackStatus(pack.id, 'scheduled', scheduledFor);
+      res.json({
+        mode: 'zernio-live',
+        scheduledFor,
+        dispatchedTargets: dispatched,
+        skippedTargets: plan.posts.length - livePosts.length,
+        warnings,
+        results,
+      });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Zernio scheduling failed.';
-      const status = message.startsWith('Guardrail blocked') ? 400 : 500;
-      res.status(status).json({ error: message });
+      fail(500, 'publish_error', err instanceof Error ? err.message : 'Scheduling failed.');
     }
   });
 

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SEED_BRANDS, SEED_PACKS } from '../data/seedData';
 import { buildWorkerRenderPayload } from './renderAdapter';
-import { buildZernioPostPayload, publishAdapter, PublishRiskError } from './publishAdapter';
+import { publishAdapter, PublishRequestError, PublishRiskError } from './publishAdapter';
 
 test('buildWorkerRenderPayload builds Playwright carousel and Remotion + fal.ai Reels jobs', () => {
   const brand = SEED_BRANDS[0];
@@ -60,42 +60,50 @@ test('buildWorkerRenderPayload gives every pack its own render folder, even with
   assert.ok(!hostile.includes('..'), hostile);
 });
 
-test('buildZernioPostPayload constructs POST /v1/posts with twitter and instagram targets', () => {
-  const brand = SEED_BRANDS[0];
-  const pack = SEED_PACKS[0];
-  const zernio = buildZernioPostPayload(pack, brand, '2026-11-25T10:00:00.000Z');
-
-  assert.equal(zernio.endpoint, 'POST /v1/posts');
-  assert.equal(zernio.scheduledFor, '2026-11-25T10:00:00.000Z');
-  assert.equal(zernio.targets.length, 3);
-  assert.equal(zernio.targets[0].platform, 'twitter');
-  assert.equal(zernio.targets[1].contentType, 'carousel');
-  assert.equal(zernio.targets[2].contentType, 'reel');
-});
-
-test('publishAdapter.buildCompleteWorkerBundle includes both render and publish contracts', () => {
+test('publishAdapter.buildCompleteWorkerBundle includes the render job and the publish plan', () => {
   const bundle = publishAdapter.buildCompleteWorkerBundle(SEED_PACKS[1], SEED_BRANDS[1]);
   assert.equal(bundle.render.brand.outputLanguage, 'TR');
-  assert.equal(bundle.publish.metadata.brandId, SEED_BRANDS[1].id);
+  assert.equal(bundle.publish.brandId, SEED_BRANDS[1].id);
+  assert.ok(bundle.publish.posts.length > 0);
 });
 
-test('scheduleViaServer forwards acceptRisks and turns a 409 risk response into PublishRiskError', async () => {
+test('scheduleViaServer sends the pack id, acceptRisks and targets, and turns a 409 risk response into PublishRiskError', async () => {
   const original = globalThis.fetch;
-  const bodies: Array<{ acceptRisks?: boolean }> = [];
+  const bodies: Array<Record<string, unknown>> = [];
   const risks = [{ rule: 'promptLeak', severity: 'red', platform: 'x', match: 'as an ai' }];
   globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
     bodies.push(JSON.parse(String(init?.body)));
-    return new Response(JSON.stringify({ error: 'Publish risks need confirmation.', risks }), {
+    return new Response(JSON.stringify({ code: 'publish_risks', error: 'Publish risks need confirmation.', risks }), {
       status: 409,
       headers: { 'Content-Type': 'application/json' },
     });
   }) as typeof fetch;
   try {
     await assert.rejects(
-      publishAdapter.scheduleViaServer(SEED_PACKS[0], SEED_BRANDS[0], undefined, { acceptRisks: true }),
+      publishAdapter.scheduleViaServer(SEED_PACKS[0], undefined, { acceptRisks: true, targets: ['x'] }),
       (err: unknown) => err instanceof PublishRiskError && err.risks.length === 1,
     );
+    assert.equal(bodies[0].packId, SEED_PACKS[0].id);
     assert.equal(bodies[0].acceptRisks, true);
+    assert.deepEqual(bodies[0].targets, ['x']);
+    assert.equal(bodies[0].brand, undefined, 'the server reads the brand from SQLite');
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test('publish errors keep the server error code so the UI can translate them', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response(JSON.stringify({ code: 'pack_not_approved', error: 'Approve the pack before scheduling it.' }), {
+      status: 409,
+      headers: { 'Content-Type': 'application/json' },
+    })) as typeof fetch;
+  try {
+    await assert.rejects(
+      publishAdapter.scheduleViaServer(SEED_PACKS[0]),
+      (err: unknown) => err instanceof PublishRequestError && err.code === 'pack_not_approved',
+    );
   } finally {
     globalThis.fetch = original;
   }
