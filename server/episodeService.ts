@@ -213,7 +213,9 @@ export async function generateEpisodePlan(
 }
 
 const LOOK_PROMPT =
-  'Describe this character for a video model in one English paragraph of at most 60 words: body or species, face, hair, outfit, colors, art style. Describe only what is visible. No names, no story.';
+  'Describe this character for a video model in one English paragraph of at most 60 words: body or species, face, hair, outfit, colors, art style. ' +
+  'Describe the character itself only: leave out the background, pose, action, text, logos and other objects. ' +
+  'Describe only what is visible, without names or story. Use positive phrasing only (say what is there, never what is missing).';
 
 export async function describeLook(ai: GenAiLike, model: string, images: { mimeType: string; data: string }[]): Promise<string> {
   const response = await ai.models.generateContent({

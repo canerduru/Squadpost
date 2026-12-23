@@ -161,6 +161,8 @@ test('describeLook sends one image part per reference plus the prompt and trims 
   assert.deepEqual(parts.slice(0, 2), images.map((i) => ({ inlineData: i })));
   assert.equal(parts.length, 3);
   assert.ok(parts[2].text.includes('at most 60 words'));
+  assert.match(parts[2].text, /character itself.*background/i, 'the look must leave out the background and other objects');
+  assert.match(parts[2].text, /positive/i, 'the look is copied into clip prompts, which must not contain negations');
   await assert.rejects(describeLook(fakeAi([{ text: ' ' }]).ai, 'lite', images));
 });
 
