@@ -56,19 +56,15 @@ export function CastEditor({ cast, onChange, onCommit }: CastEditorProps) {
     };
   }, []);
 
-  const addMember = () =>
-    onCommit((current) => [
-      ...current,
-      {
-        id: `cast-${crypto.randomUUID()}`,
-        name: '',
-        role: '',
-        personality: '',
-        look: '',
-        voice: '',
-        references: [],
-      },
-    ]);
+  const addMember = () => {
+    const id = `cast-${crypto.randomUUID()}`;
+    onCommit((current) =>
+      withUniqueName(id)([
+        ...current,
+        { id, name: '', role: '', personality: '', look: '', voice: '', references: [] },
+      ]),
+    );
+  };
 
   const uploadReference = async (member: CastMember, file: File) => {
     setUploadErrorId(null);
@@ -132,7 +128,7 @@ export function CastEditor({ cast, onChange, onCommit }: CastEditorProps) {
         <p className="text-xs text-[#666666]">{t.brands.castHint}</p>
       </div>
 
-      {cast.map((member) => (
+      {cast.map((member, memberIndex) => (
         <div key={member.id} className="rounded-xl border border-[#EAEAEA] bg-white p-4 space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
@@ -200,7 +196,7 @@ export function CastEditor({ cast, onChange, onCommit }: CastEditorProps) {
                     <div className="relative">
                       <img
                         src={ref.publicUrl}
-                        alt={`${member.name} – ${t.brands.castRefView[ref.view]}`}
+                        alt={`${member.name || `Character ${memberIndex + 1}`} – ${t.brands.castRefView[ref.view]}`}
                         className="h-24 w-24 rounded-lg border border-[#EAEAEA] object-cover"
                       />
                       <button
