@@ -21,7 +21,8 @@ Local-first, human-in-the-loop content studio for one founder running several br
    Every key stays on the server. Never prefix one with `VITE_`.
    - `GEMINI_API_KEY` *(required)*: content packs, voice notes, sharpening, hooks and slide images.
    - `FAL_KEY` *(optional, pay-per-use)*: Reels voiceover and B-roll clips. Without it, Reels render as a local preview with no voice. Media is cached by content hash in `renders/.cache/`.
-   - `ZERNIO_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_CHAT_ID` *(optional, not in use)*: the Zernio publishing and Telegram bridge code is kept but not connected.
+   - `ZERNIO_API_KEY` *(optional, not connected yet)*: auto-posting to X and Instagram through Zernio's API v2. Without it, scheduling stays local.
+   - `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_CHAT_ID` *(optional, not in use)*: the Telegram bridge code is kept but not connected.
 3. Start the studio (binds to `127.0.0.1:3000`):
    ```bash
    npm run dev
@@ -31,6 +32,8 @@ Local-first, human-in-the-loop content studio for one founder running several br
 ## Publishing
 
 Publishing is manual. Scheduling an approved pack marks it `scheduled` in the local database (`local-schedule-only`). Post it yourself with the copy buttons, the rendered JPEGs/MP4 and the `alt-text.md` written next to each carousel render. Then mark the pack as posted and paste the link of each post; the calendar keeps it on its day. A pre-publish check flags duplicate copy, posting cadence, hashtags and prompt leaks before scheduling.
+
+Auto-posting is ready but off. To switch it on: connect the brand accounts in Zernio (the first 2 are free; X posts need a small prepaid balance there), add `ZERNIO_API_KEY` to `.env.local`, restart, pick the accounts in Brand Manager, and use "Preview what will be sent" before the first real post. Only approved packs can be scheduled; Squadpost uploads the rendered files, creates one Zernio post per X post, carousel and Reel, cancels them if the pack leaves the schedule, and marks the pack posted with its links once Zernio has published them.
 
 ## Scripts
 
