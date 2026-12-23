@@ -10,9 +10,10 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
-import { fileToAudioPayload, generateContentPack, generatePostIdeas } from '../services/geminiService';
+import { fileToAudioPayload, generateContentPack, generatePostIdeas, generateTrendIdeas } from '../services/geminiService';
 import type { AudioInputPayload } from '../services/geminiService';
-import type { BrandProfile, ContentPack, FormatSelection, PostAngle, PostIdea } from '../types/content';
+import type { BrandProfile, ContentPack, FormatSelection, PostAngle, PostIdea, TrendSource } from '../types/content';
+import { isHttpUrl } from '../utils/posting';
 import { POST_ANGLES, postAngleLabel } from '../utils/postAngles';
 import { FORMAT_KEYS, applySuggestion, suggestFormats } from '../utils/formatRouter';
 import type { FormatKey } from '../utils/formatRouter';
@@ -101,6 +102,11 @@ export function CreateStudio({
   const [ideas, setIdeas] = useState<PostIdea[]>([]);
   const [isLoadingIdeas, setIsLoadingIdeas] = useState(false);
   const [ideasError, setIdeasError] = useState<string | null>(null);
+  const [ideasNotice, setIdeasNotice] = useState<string | null>(null);
+  const [isLoadingTrends, setIsLoadingTrends] = useState(false);
+  const [trendSuggestionsHtml, setTrendSuggestionsHtml] = useState('');
+  const [pickedTrendSource, setPickedTrendSource] = useState<TrendSource | undefined>();
+  const hasTrendTopics = Boolean(activeBrand?.customMetadata?.trendKeywords?.trim());
 
   const chooseAngle = (angle: PostAngle | 'auto') => {
     setPostAngle(angle);
@@ -118,6 +124,9 @@ export function CreateStudio({
     setPostAngle('auto');
     setIdeas([]);
     setIdeasError(null);
+    setIdeasNotice(null);
+    setTrendSuggestionsHtml('');
+    setPickedTrendSource(undefined);
   }, [activeBrand?.id]);
 
   const handleSuggestIdeas = async () => {
@@ -125,9 +134,13 @@ export function CreateStudio({
     const requestedBrandId = activeBrand.id;
     setIsLoadingIdeas(true);
     setIdeasError(null);
+    setIdeasNotice(null);
     try {
       const result = await generatePostIdeas(activeBrand);
-      if (activeBrandIdRef.current === requestedBrandId) setIdeas(result);
+      if (activeBrandIdRef.current === requestedBrandId) {
+        setIdeas(result);
+        setTrendSuggestionsHtml('');
+      }
     } catch {
       if (activeBrandIdRef.current === requestedBrandId) setIdeasError(t.create.postIdeasError);
     } finally {
@@ -135,7 +148,29 @@ export function CreateStudio({
     }
   };
 
+  const handleTrendIdeas = async () => {
+    if (!activeBrand) return;
+    const requestedBrandId = activeBrand.id;
+    setIsLoadingTrends(true);
+    setIdeasError(null);
+    setIdeasNotice(null);
+    try {
+      const result = await generateTrendIdeas(requestedBrandId);
+      if (activeBrandIdRef.current !== requestedBrandId) return;
+      setIdeas(result.ideas);
+      setTrendSuggestionsHtml(result.searchSuggestionsHtml);
+      if (result.code === 'no_trends') setIdeasNotice(t.create.trendNoneToday);
+    } catch (err) {
+      if (activeBrandIdRef.current !== requestedBrandId) return;
+      const code = (err as { code?: string }).code;
+      setIdeasError(code === 'grounding_unavailable' ? t.create.trendGroundingUnavailable : t.create.trendIdeasError);
+    } finally {
+      setIsLoadingTrends(false);
+    }
+  };
+
   const handlePickIdea = (idea: PostIdea) => {
+    setPickedTrendSource(idea.source);
     setInputTab('text');
     setTextInput(idea.core);
     chooseAngle(idea.angle);
@@ -339,6 +374,7 @@ export function CreateStudio({
         formats: { ...formats },
         angle: result.angle,
         quality: result.quality,
+        ...(inputTab === 'text' && pickedTrendSource ? { trendSource: pickedTrendSource } : {}),
         xPost: result.xPost,
         carousel: result.carousel
           ? {
@@ -605,14 +641,27 @@ export function CreateStudio({
                 {isLoadingIdeas && <Loader2 className="h-3 w-3 animate-spin" />}
                 <span>{isLoadingIdeas ? t.create.postIdeasLoading : t.create.postIdeasButton}</span>
               </button>
+              {hasTrendTopics && (
+                <button
+                  type="button"
+                  data-testid="trend-ideas-btn"
+                  onClick={() => void handleTrendIdeas()}
+                  disabled={isLoadingTrends}
+                  className="inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2 py-0.5 text-[11.5px] font-medium text-[#111111] hover:border-[#111111] disabled:opacity-50 transition-colors"
+                >
+                  {isLoadingTrends && <Loader2 className="h-3 w-3 animate-spin" />}
+                  <span>{isLoadingTrends ? t.create.trendIdeasLoading : t.create.trendIdeasButton}</span>
+                </button>
+              )}
             </div>
             {ideasError && <p className="text-xs text-[#B45309]">{ideasError}</p>}
+            {ideasNotice && <p className="text-xs text-[#666666]">{ideasNotice}</p>}
             {ideas.length > 0 && (
               <div className="space-y-1">
                 <p className="text-[11px] text-[#666666]">{t.create.postIdeasHint}</p>
                 {ideas.map((idea, idx) => (
+                <div key={`${idea.angle}-${idx}`} className="space-y-0.5">
                   <button
-                    key={`${idea.angle}-${idx}`}
                     type="button"
                     onClick={() => handlePickIdea(idea)}
                     className="flex w-full items-start gap-2 rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1.5 text-left text-xs text-[#111111] hover:border-[#111111] transition-colors"
@@ -622,7 +671,26 @@ export function CreateStudio({
                     </span>
                     <span>{idea.core}</span>
                   </button>
+                  {idea.source && isHttpUrl(idea.source.url) && (
+                    <a
+                      href={idea.source.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="block truncate pl-2.5 text-[11px] text-[#3B82F6] hover:underline"
+                    >
+                      {t.create.trendSourceLabel}: {idea.source.title}
+                    </a>
+                  )}
+                </div>
                 ))}
+                {trendSuggestionsHtml && (
+                  <iframe
+                    title={t.create.trendSuggestionsTitle}
+                    sandbox="allow-popups allow-popups-to-escape-sandbox"
+                    srcDoc={trendSuggestionsHtml}
+                    className="h-16 w-full rounded-md border border-[#EAEAEA]"
+                  />
+                )}
               </div>
             )}
           </div>
@@ -638,6 +706,7 @@ export function CreateStudio({
                 value={textInput}
                 onChange={(e) => {
                   setTextInput(e.target.value);
+                  if (!e.target.value.trim()) setPickedTrendSource(undefined);
                   if (formError) setFormError(null);
                 }}
                 onKeyDown={(e) => {

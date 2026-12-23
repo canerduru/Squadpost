@@ -4,6 +4,7 @@ import { useLanguage } from '../i18n/LanguageContext';
 import { renderAdapter, type PackRenderArtifacts } from '../services/renderAdapter';
 import type { BrandProfile, ContentPack, PlatformTab } from '../types/content';
 import { MAX_X_CHARS } from '../utils/contentGuardrails';
+import { isHttpUrl } from '../utils/posting';
 import {
   applyXCardResult,
   buildOverviewModel,
@@ -187,6 +188,20 @@ export function PackOverview({ pack, brand, onEdit, onPatchPack }: PackOverviewP
 
   return (
     <div className="space-y-4" data-testid="pack-overview">
+      {pack.trendSource && (
+        <div className="rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-3 py-2 text-xs text-[#111111]" data-testid="overview-trend-source">
+          <span className="font-medium">{t.queue.trendSourceLabel}: </span>
+          {isHttpUrl(pack.trendSource.url) ? (
+            <a href={pack.trendSource.url} target="_blank" rel="noopener noreferrer" className="text-[#3B82F6] hover:underline">
+              {pack.trendSource.title}
+            </a>
+          ) : (
+            pack.trendSource.title
+          )}
+          <p className="mt-0.5 text-[#666666]">{pack.trendSource.topic}</p>
+          <p className="mt-0.5 text-[#B45309]">{t.queue.trendManualXNote}</p>
+        </div>
+      )}
       {model.needsPreviews && (
         <button
           type="button"

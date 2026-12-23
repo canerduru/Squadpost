@@ -90,6 +90,31 @@ export async function generatePostIdeas(brand: BrandProfile): Promise<PostIdea[]
   return Array.isArray(data?.ideas) ? (data.ideas as PostIdea[]) : [];
 }
 
+export interface TrendIdeasResult {
+  ideas: PostIdea[];
+  code?: string;
+  searchSuggestionsHtml: string;
+}
+
+export async function generateTrendIdeas(brandId: string): Promise<TrendIdeasResult> {
+  const response = await fetch('/api/gemini/trend-ideas', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ brandId }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw Object.assign(new Error(typeof data?.error === 'string' ? data.error : 'Failed to fetch trend ideas.'), {
+      code: typeof data?.code === 'string' ? data.code : undefined,
+    });
+  }
+  return {
+    ideas: Array.isArray(data?.ideas) ? (data.ideas as PostIdea[]) : [],
+    ...(typeof data?.code === 'string' ? { code: data.code } : {}),
+    searchSuggestionsHtml: typeof data?.searchSuggestionsHtml === 'string' ? data.searchSuggestionsHtml : '',
+  };
+}
+
 export async function sharpenPlatformCopy(
   params: SharpenPlatformParams,
 ): Promise<Partial<Pick<ContentPack, 'xPost' | 'carousel' | 'reels'>>> {

@@ -1006,6 +1006,25 @@ export function BrandManager({
                 onBlur={() => commitDraft(draft)}
                 className="w-full rounded-lg border border-[#EAEAEA] bg-white px-3 py-2 text-sm text-[#111111] focus:border-[#111111] focus:outline-none"
               />
+              <label
+                htmlFor="brand-trend-keywords"
+                className="block pt-3 font-display text-sm font-semibold text-[#111111]"
+              >
+                {t.brands.trendKeywordsLabel}
+              </label>
+              <p className="text-xs text-[#666666]">{t.brands.trendKeywordsHint}</p>
+              <input
+                id="brand-trend-keywords"
+                type="text"
+                maxLength={500}
+                value={draft.customMetadata?.trendKeywords ?? ''}
+                placeholder={t.brands.trendKeywordsPlaceholder}
+                onChange={(e) =>
+                  setDraft({ ...draft, customMetadata: { ...draft.customMetadata, trendKeywords: e.target.value } })
+                }
+                onBlur={() => commitDraft(draft)}
+                className="w-full rounded-lg border border-[#EAEAEA] bg-white px-3 py-2 text-sm text-[#111111] focus:border-[#111111] focus:outline-none"
+              />
             </section>
 
             {/* voice.md Editor */}
