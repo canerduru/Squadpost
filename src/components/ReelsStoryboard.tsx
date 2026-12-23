@@ -313,7 +313,7 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
           <span className="font-mono text-[11.5px] text-[#666666] tabular-nums">
             {t.reels.blueprintMeta}
           </span>
-          {pack && (
+          {pack && !pack.production && (
             <button
               type="button"
               onClick={handleRenderMp4}

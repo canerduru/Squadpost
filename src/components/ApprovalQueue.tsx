@@ -68,6 +68,7 @@ import { planProblemText, publishErrorText, publishTargetLabel, publishWarningTe
 import { availableTargets, type PublishTarget } from '../utils/publishPlan';
 import { CarouselRenderer } from './CarouselRenderer';
 import { PackOverview } from './PackOverview';
+import { ProductionPanel } from './ProductionPanel';
 import { PublishReview } from './PublishReview';
 import { PublishRiskList } from './PublishRiskList';
 import { assessContentRisks, type PublishRisk } from '../utils/publishRisk';
@@ -2337,6 +2338,15 @@ export function ApprovalQueue({
                           ))}
                         </div>
                       </div>
+                    )}
+
+                    {selectedPack.production && (
+                      <ProductionPanel
+                        key={selectedPack.id}
+                        pack={selectedPack}
+                        brand={selectedBrand}
+                        onUpdatePack={onUpdatePack}
+                      />
                     )}
 
                     <ReelsStoryboard

@@ -1,0 +1,434 @@
+import { Check, Copy, Film, FolderOpen, Loader2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLanguage } from '../i18n/LanguageContext';
+import { exportBlender, uploadEpisodeVideo } from '../services/episodeAdapter';
+import { renderAdapter, type ReelsRenderResult } from '../services/renderAdapter';
+import type { BrandProfile, ContentPack, FlowClip, Shot, ShotPlan } from '../types/content';
+import { planToReels, validateShotPlan, type PlanIssue } from '../utils/episodeRules';
+import {
+  buildClipPrompt,
+  buildReferencePrompt,
+  castBySlot,
+  draftCredits,
+  episodeCredits,
+  lintClip,
+  splitIntoClips,
+} from '../utils/flowClips';
+
+interface ProductionPanelProps {
+  pack: ContentPack;
+  brand: BrandProfile;
+  onUpdatePack: (pack: ContentPack) => void;
+}
+
+const fieldClass =
+  'w-full rounded-md border border-[#EAEAEA] bg-white px-2 py-1 text-xs text-[#111111] focus:border-[#111111] focus:outline-none';
+const buttonClass =
+  'inline-flex items-center gap-1.5 rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1 font-mono text-[11px] font-medium text-[#111111] transition-colors hover:border-[#111111] disabled:opacity-50 whitespace-nowrap';
+const chipClass =
+  'rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2 py-0.5 text-[11px] text-[#B45309]';
+const monoBoxClass =
+  'w-full rounded-md border border-[#EAEAEA] bg-[#FAFAFA] p-2.5 font-mono text-[11px] leading-relaxed text-[#111111]';
+
+function BlurField({
+  value,
+  onCommit,
+  multiline = false,
+}: {
+  value: string;
+  onCommit: (next: string) => void;
+  multiline?: boolean;
+}) {
+  const props = {
+    defaultValue: value,
+    className: fieldClass,
+    onBlur: (e: { target: { value: string } }) => {
+      if (e.target.value !== value) onCommit(e.target.value);
+    },
+  };
+  return multiline ? <textarea key={value} rows={2} {...props} /> : <input key={value} type="text" {...props} />;
+}
+
+function CopyButton({ text, warn }: { text: string; warn: boolean }) {
+  const { t } = useLanguage();
+  const [armed, setArmed] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const handleClick = async () => {
+    if (warn && !armed) {
+      setArmed(true);
+      return;
+    }
+    await navigator.clipboard.writeText(text);
+    setArmed(false);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+
+  return (
+    <button type="button" onClick={() => void handleClick()} className={buttonClass}>
+      {copied ? <Check className="h-3 w-3 text-[#15803D]" /> : <Copy className="h-3 w-3 text-[#666666]" />}
+      <span>{copied ? t.common.copied : armed ? t.production.copyAnyway : t.production.copy}</span>
+    </button>
+  );
+}
+
+function SectionTitle({ children }: { children: React.ReactNode }) {
+  return <h4 className="text-xs font-semibold uppercase tracking-wide text-[#666666]">{children}</h4>;
+}
+
+export function ProductionPanel({ pack, brand, onUpdatePack }: ProductionPanelProps) {
+  const { t, fmt } = useLanguage();
+  const production = pack.production;
+  const [exporting, setExporting] = useState(false);
+  const [exportedDir, setExportedDir] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [video, setVideo] = useState<ReelsRenderResult | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    renderAdapter
+      .getPackRenderArtifacts(pack.id)
+      .then((artifacts) => {
+        if (mounted && artifacts.reels) setVideo(artifacts.reels);
+      })
+      .catch(() => {
+        // no artifact yet
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [pack.id]);
+
+  const plan = production?.plan;
+  const needsVoice = production?.needsVoice ?? false;
+  const issues = useMemo(() => (plan ? validateShotPlan(plan, needsVoice) : []), [plan, needsVoice]);
+  const cast = useMemo(() => (plan ? castBySlot(plan, brand.cast) : {}), [plan, brand.cast]);
+
+  if (!production || !plan) return null;
+
+  const nameOf = (slot: string) => `@${cast[slot]?.name || slot}`;
+
+  const applyPlan = (nextPlan: ShotPlan) => {
+    const clips = splitIntoClips(nextPlan, needsVoice).map((clip): FlowClip => {
+      const previous = production.clips.find(
+        (c) => c.n === clip.n && c.startSec === clip.startSec && c.endSec === clip.endSec,
+      );
+      return previous?.producedAt ? { ...clip, producedAt: previous.producedAt } : clip;
+    });
+    onUpdatePack({
+      ...pack,
+      production: { ...production, plan: nextPlan, clips },
+      reels: planToReels(nextPlan, pack.reels?.caption ?? ''),
+    });
+  };
+
+  const editShot = (n: number, patch: Partial<Shot>) =>
+    applyPlan({ ...plan, shots: plan.shots.map((s) => (s.n === n ? { ...s, ...patch } : s)) });
+
+  const mapCast = (index: number, castId: string) =>
+    applyPlan({
+      ...plan,
+      characters: plan.characters.map((c, i) => {
+        if (i !== index) return c;
+        const { castId: _old, ...rest } = c;
+        return castId ? { ...rest, castId } : rest;
+      }),
+    });
+
+  const toggleProduced = (clip: FlowClip) => {
+    const clips = production.clips.map((c) => {
+      if (c.n !== clip.n) return c;
+      if (c.producedAt) {
+        const { producedAt: _removed, ...rest } = c;
+        return rest;
+      }
+      return { ...c, producedAt: new Date().toISOString() };
+    });
+    onUpdatePack({ ...pack, production: { ...production, clips } });
+  };
+
+  const handleExport = async () => {
+    setExporting(true);
+    setMessage(null);
+    try {
+      const { relativeDir, exportedAt } = await exportBlender(pack.id);
+      setExportedDir(relativeDir);
+      onUpdatePack({ ...pack, production: { ...production, exportedAt } });
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : t.production.exportError);
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleUpload = async (file: File) => {
+    setUploading(true);
+    setMessage(null);
+    try {
+      setVideo(await uploadEpisodeVideo(pack.id, file));
+    } catch (err) {
+      const code = (err as { code?: string }).code;
+      const errors = t.production.uploadError as Record<string, string>;
+      setMessage((code && errors[code]) || t.production.uploadErrorFallback);
+    } finally {
+      setUploading(false);
+      if (fileInput.current) fileInput.current.value = '';
+    }
+  };
+
+  const clipsCredits = episodeCredits(production.clips);
+  const draft = draftCredits(production.clips);
+  const missingReferences = plan.characters.filter((c) => !(cast[c.slot]?.references.length ?? 0));
+  const hasDialogue = plan.shots.some((s) => s.dialogue.length > 0);
+  const modelLabel = (clip: FlowClip) =>
+    clip.model === 'omni-1.2' ? t.production.modelOmni : t.production.modelLite;
+  const issueText = (code: PlanIssue) => (t.production.planIssue as Record<string, string>)[code] ?? code;
+
+  return (
+    <section data-testid="production-panel" className="space-y-6 rounded-xl border border-[#EAEAEA] bg-white p-5">
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <SectionTitle>{t.production.planTitle}</SectionTitle>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-[#666666]">
+            <span>{fmt(t.production.durationValue, { sec: plan.durationSec })}</span>
+            <span>{fmt(t.production.turnsValue, { n: plan.turns })}</span>
+            <span>{plan.ending === 'cliffhanger' ? t.production.endingCliffhanger : t.production.endingPayoff}</span>
+            {plan.episode && <span>{`${plan.episode.series} · ${plan.episode.n}`}</span>}
+            {production.path === 'flow' && (
+              <>
+                <span>{fmt(t.production.creditsEstimate, { n: clipsCredits })}</span>
+                {draft > 0 && <span>{fmt(t.production.draftFirst, { n: draft })}</span>}
+              </>
+            )}
+          </div>
+        </div>
+
+        {issues.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {issues.map((code) => (
+              <span key={code} className={chipClass}>
+                {issueText(code)}
+              </span>
+            ))}
+          </div>
+        )}
+
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[720px] border-separate border-spacing-y-1.5 text-left text-xs">
+            <thead className="text-[11px] text-[#666666]">
+              <tr>
+                <th className="w-16 font-medium">{t.production.colTime}</th>
+                <th className="font-medium">{t.production.colCamera}</th>
+                <th className="font-medium">{t.production.colAction}</th>
+                <th className="w-28 font-medium">{t.production.colCharacters}</th>
+                <th className="font-medium">{t.production.colDialogue}</th>
+                <th className="font-medium">{t.production.colText}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {plan.shots.map((shot) => (
+                <tr key={shot.n} className="align-top">
+                  <td className="pr-2 pt-1.5 font-mono text-[11px] text-[#666666]">
+                    {shot.startSec}–{shot.endSec}
+                  </td>
+                  <td className="pr-2">
+                    <BlurField value={shot.camera} onCommit={(camera) => editShot(shot.n, { camera })} multiline />
+                  </td>
+                  <td className="pr-2">
+                    <BlurField value={shot.action} onCommit={(action) => editShot(shot.n, { action })} multiline />
+                  </td>
+                  <td className="pr-2 pt-1.5 font-mono text-[11px] text-[#111111]">
+                    {shot.characterSlots.map(nameOf).join(', ')}
+                  </td>
+                  <td className="space-y-1 pr-2">
+                    {shot.dialogue.map((d, i) => (
+                      <div key={i} className="flex items-center gap-1.5">
+                        <span className="shrink-0 font-mono text-[11px] text-[#666666]">{nameOf(d.slot)}:</span>
+                        <BlurField
+                          value={d.line}
+                          onCommit={(line) =>
+                            editShot(shot.n, {
+                              dialogue: shot.dialogue.map((x, j) => (j === i ? { ...x, line } : x)),
+                            })
+                          }
+                        />
+                      </div>
+                    ))}
+                  </td>
+                  <td>
+                    <BlurField
+                      value={shot.onScreenText}
+                      onCommit={(onScreenText) => editShot(shot.n, { onScreenText })}
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="space-y-1.5">
+          <SectionTitle>{t.production.castMapTitle}</SectionTitle>
+          <div className="flex flex-wrap gap-3">
+            {plan.characters.map((character, index) => (
+              <label key={character.slot} className="flex items-center gap-1.5 text-xs text-[#111111]">
+                <span className="font-mono text-[11px] text-[#666666]">{character.slot}</span>
+                <select
+                  value={character.castId ?? ''}
+                  onChange={(e) => mapCast(index, e.target.value)}
+                  className={`${fieldClass} w-auto`}
+                >
+                  <option value="">{t.production.castNew}</option>
+                  {(brand.cast ?? []).map((member) => (
+                    <option key={member.id} value={member.id}>
+                      @{member.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {production.path === 'flow' && (
+        <div className="space-y-4">
+          {plan.language === 'TR' && hasDialogue && (
+            <div className="rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2.5 text-xs text-[#B45309]">
+              {t.production.trSpeechWarning}
+            </div>
+          )}
+
+          {missingReferences.length > 0 && (
+            <div className="space-y-2">
+              <SectionTitle>{t.production.referencesTitle}</SectionTitle>
+              {missingReferences.map((character) => {
+                const prompt = buildReferencePrompt(character.description, brand.storyPersona?.storyWorld ?? '');
+                return (
+                  <div key={character.slot} className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[11px] text-[#666666]">{character.slot}</span>
+                      <CopyButton text={prompt} warn={false} />
+                    </div>
+                    <textarea readOnly rows={5} value={prompt} className={monoBoxClass} />
+                  </div>
+                );
+              })}
+              <p className="text-[11px] text-[#666666]">{t.production.referenceHint}</p>
+            </div>
+          )}
+
+          <div className="space-y-3">
+            <SectionTitle>{t.production.clipsTitle}</SectionTitle>
+            {production.clips.map((clip) => {
+              const prompt = buildClipPrompt(clip, plan, cast);
+              const clipIssues = lintClip(clip, plan, cast);
+              return (
+                <div key={clip.n} className="space-y-2 rounded-lg border border-[#EAEAEA] p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="font-medium text-[#111111]">{fmt(t.production.clipLabel, { n: clip.n })}</span>
+                      <span className="rounded-md bg-[#111111] px-1.5 py-0.5 font-mono text-[10.5px] text-white">
+                        {modelLabel(clip)}
+                      </span>
+                      <span className="font-mono text-[11px] text-[#666666]">
+                        {fmt(t.production.clipSeconds, { sec: clip.endSec - clip.startSec })} ·{' '}
+                        {fmt(t.production.clipCredits, { n: clip.credits })}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <label className="flex items-center gap-1.5 text-xs text-[#111111]">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(clip.producedAt)}
+                          onChange={() => toggleProduced(clip)}
+                        />
+                        {t.production.produced}
+                      </label>
+                      <CopyButton text={prompt} warn={clipIssues.length > 0} />
+                    </div>
+                  </div>
+                  {clipIssues.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {clipIssues.map((code) => (
+                        <span key={code} className={chipClass}>
+                          {(t.production.clipIssue as Record<string, string>)[code] ?? code}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <textarea readOnly rows={6} value={prompt} className={monoBoxClass} />
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {production.path === 'blender' && (
+        <div className="space-y-2">
+          <SectionTitle>{t.production.blenderTitle}</SectionTitle>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={() => void handleExport()} disabled={exporting} className={buttonClass}>
+              {exporting ? <Loader2 className="h-3 w-3 animate-spin" /> : <Film className="h-3 w-3 text-[#666666]" />}
+              <span>{exporting ? t.production.exporting : t.production.exportBlender}</span>
+            </button>
+            {exportedDir && (
+              <>
+                <span className="font-mono text-[11px] text-[#15803D]">
+                  {fmt(t.production.exportedTo, { dir: exportedDir })}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void renderAdapter.openRenderFolder(exportedDir)}
+                  className={buttonClass}
+                >
+                  <FolderOpen className="h-3 w-3 text-[#666666]" />
+                  <span>{t.production.openFolder}</span>
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      <div className="space-y-2">
+        <SectionTitle>{t.production.videoTitle}</SectionTitle>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            ref={fileInput}
+            type="file"
+            accept="video/mp4"
+            disabled={uploading}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) void handleUpload(file);
+            }}
+            className="text-xs text-[#111111] file:mr-2 file:rounded-md file:border file:border-[#EAEAEA] file:bg-white file:px-2.5 file:py-1 file:text-[11px]"
+          />
+          {uploading && (
+            <span className="inline-flex items-center gap-1.5 text-xs text-[#666666]">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              {t.production.uploading}
+            </span>
+          )}
+        </div>
+        {message && (
+          <div className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-xs text-[#B91C1C]">
+            {message}
+          </div>
+        )}
+        {video && (
+          <video
+            controls
+            src={`${video.publicUrl}?t=${encodeURIComponent(video.renderedAt)}`}
+            className="max-h-[420px] rounded-lg border border-[#EAEAEA] bg-black"
+          />
+        )}
+      </div>
+    </section>
+  );
+}
