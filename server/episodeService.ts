@@ -34,6 +34,7 @@ function durationsText(needsVoice: boolean): string {
 export function buildEpisodePlanPrompt(brand: BrandProfile, input: EpisodeInput): string {
   const { needsVoice } = input;
   const clipSec = needsVoice ? 10 : 8;
+  const budgets = allowedDurations(needsVoice).map((d) => `${d} s: ${maxWords(d)} words`).join(', ');
   const language = brand.outputLanguage === 'TR' ? 'Turkish' : 'English';
   const cast = brand.cast ?? [];
   const castLines = cast.length
@@ -53,7 +54,7 @@ export function buildEpisodePlanPrompt(brand: BrandProfile, input: EpisodeInput)
     : ['On a 16 second plan one shot must end exactly at 8 seconds.'];
   const voiceNote = needsVoice
     ? 'Characters speak in this video.'
-    : 'Characters do not speak on camera; keep dialogue minimal and short.';
+    : 'Characters do not lip-sync in this video: any dialogue is shown as short on-screen subtitles, so keep it minimal.';
 
   return [
     `Write a short vertical video episode (9:16) for the brand "${brand.name}" as a shot plan.`,
@@ -79,7 +80,8 @@ export function buildEpisodePlanPrompt(brand: BrandProfile, input: EpisodeInput)
     '- Use integer seconds. Shots are contiguous from 0 to durationSec.',
     `- Use each shot at most ${clipSec} seconds.`,
     ...lite.map((l) => `- ${l}`),
-    `- Spoken words must fit: at most ${maxWords(16)} words in a 16 second episode (${maxWords(8)} for 8 seconds, about 2.3 words per second), and the dialogue in each clip must fit the clip.`,
+    `- Spoken words must fit. Word budget for the whole episode: ${budgets}.`,
+    `- Dialogue in each clip must fit the clip: at most ${maxWords(clipSec)} words in any ${clipSec} second stretch.`,
     '',
     'Language rules:',
     '- Write camera, action and sfx in English, because they go into a video model.',

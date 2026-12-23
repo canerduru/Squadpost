@@ -52,7 +52,9 @@ test('prompt includes idea, cast, rules and series context', () => {
     'Write camera, action and sfx in English',
     'Write dialogue and onScreenText in Turkish',
     'Describe what should be visible instead of using negative words',
-    String(maxWords(16)),
+    '8 s: 18 words, 16 s: 37 words',
+    'at most 18 words in any 8 second stretch',
+    'Characters do not lip-sync in this video: any dialogue is shown as short on-screen subtitles, so keep it minimal.',
     'each shot at most 8 seconds',
     'one shot must end exactly at 8 seconds',
   ]) assert.ok(p.includes(s), s);
@@ -62,6 +64,9 @@ test('voice path prompt', () => {
   const p = buildEpisodePlanPrompt(brand, { ...input, needsVoice: true });
   assert.ok(p.includes('Allowed durations: 8, 12, 15, 16 or 20 seconds'));
   assert.ok(p.includes('each shot at most 10 seconds'));
+  assert.ok(p.includes('8 s: 18 words, 12 s: 28 words, 15 s: 35 words, 16 s: 37 words, 20 s: 46 words'));
+  assert.ok(p.includes(`at most ${maxWords(10)} words in any 10 second stretch`));
+  assert.ok(!p.includes('lip-sync'));
   assert.ok(!p.includes('one shot must end exactly at 8 seconds'));
 });
 
