@@ -727,7 +727,9 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
                         htmlFor={`scene-vo-${scene.id}`}
                         className="block text-[11px] font-medium text-[#666666] mb-1"
                       >
-                        {t.reels.voiceoverLabel}
+                        {pack?.production && !pack.production.needsVoice
+                          ? t.reels.silentTextLabel
+                          : t.reels.voiceoverLabel}
                       </label>
                       <textarea
                         id={`scene-vo-${scene.id}`}
