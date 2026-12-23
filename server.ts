@@ -786,6 +786,7 @@ export function createApp({
         : [];
       const warnings: string[] = [
         ...plan.warnings,
+        ...plan.problems.filter((p) => p.code === 'trend_manual').map((p) => `trend_manual:${p.target}`),
         ...(client ? targets.filter((t) => notConnected.has(t)).map((t) => `not_connected:${t}`) : []),
         ...targets.filter((t) => published.has(t)).map((t) => `already_published:${t}`),
       ];

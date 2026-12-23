@@ -151,3 +151,10 @@ test('buildPublishPlan marks Instagram posts as AI-generated when the pack says 
   assert.deepEqual(reels.platformOptions, { shareToFeed: true, isAiGenerated: true });
   assert.equal(buildPublishPlan(pack(), brand, artifacts(pack())).posts[1].platformOptions, undefined);
 });
+
+test('buildPublishPlan never plans the X post of a trend pack', () => {
+  const p = pack({ trendSource: { topic: 'News', title: 'Source', url: 'https://example.com/a' } });
+  const plan = buildPublishPlan(p, brand, artifacts(p), ['x', 'carousel']);
+  assert.deepEqual(plan.posts.map((post) => post.target), ['carousel']);
+  assert.deepEqual(plan.problems, [{ target: 'x', code: 'trend_manual' }]);
+});

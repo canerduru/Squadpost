@@ -24,5 +24,7 @@ test('plan problems and warnings name the post they are about', () => {
   assert.equal(publishWarningText(en, 'reply_note_not_posted'), en.publish.warningReplyNote);
   assert.equal(publishWarningText(en, 'not_connected:reels'), en.publish.warningNotConnected.replace('{target}', en.publish.targetReels));
   assert.equal(publishWarningText(en, 'already_published:x'), en.publish.warningAlreadyPublished.replace('{target}', en.publish.targetX));
+  assert.equal(planProblemText(en, { target: 'x', code: 'trend_manual' }), `${en.publish.targetX}: ${en.publish.problemTrendManual}`);
+  assert.equal(publishWarningText(en, 'trend_manual:x'), en.publish.warningTrendManual);
   assert.equal(publishWarningText(en, 'something_new'), 'something_new');
 });

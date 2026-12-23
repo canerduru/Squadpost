@@ -30,18 +30,19 @@ export function publishErrorText(t: TranslationDictionary, err: unknown, fallbac
 }
 
 export function planProblemText(t: TranslationDictionary, problem: PlanProblem): string {
-  const reason =
-    problem.code === 'not_connected'
-      ? t.publish.problemNotConnected
-      : problem.code === 'render_missing'
-        ? t.publish.problemRenderMissing
-        : t.publish.problemRenderStale;
-  return `${publishTargetLabel(t, problem.target)}: ${reason}`;
+  const reasons: Record<PlanProblem['code'], string> = {
+    not_connected: t.publish.problemNotConnected,
+    render_missing: t.publish.problemRenderMissing,
+    render_stale: t.publish.problemRenderStale,
+    trend_manual: t.publish.problemTrendManual,
+  };
+  return `${publishTargetLabel(t, problem.target)}: ${reasons[problem.code]}`;
 }
 
-// Warnings come as 'reply_note_not_posted', 'not_connected:<target>' or 'already_published:<target>'.
+// Warnings come as 'reply_note_not_posted', 'trend_manual:x', 'not_connected:<target>' or 'already_published:<target>'.
 export function publishWarningText(t: TranslationDictionary, warning: string): string {
   if (warning === 'reply_note_not_posted') return t.publish.warningReplyNote;
+  if (warning === 'trend_manual:x') return t.publish.warningTrendManual;
   const [kind, target] = warning.split(':');
   if ((target === 'x' || target === 'carousel' || target === 'reels') && (kind === 'not_connected' || kind === 'already_published')) {
     const template = kind === 'not_connected' ? t.publish.warningNotConnected : t.publish.warningAlreadyPublished;

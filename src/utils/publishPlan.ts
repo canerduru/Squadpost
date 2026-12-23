@@ -21,7 +21,7 @@ export interface PlannedPost {
   platformOptions?: Record<string, unknown>;
 }
 
-export type PlanProblemCode = 'not_connected' | 'render_missing' | 'render_stale';
+export type PlanProblemCode = 'not_connected' | 'render_missing' | 'render_stale' | 'trend_manual';
 export interface PlanProblem {
   target: PublishTarget;
   code: PlanProblemCode;
@@ -64,6 +64,11 @@ export function buildPublishPlan(
   const aiLabel = pack.aiImagery ? { isAiGenerated: true } : undefined;
 
   for (const target of chosen) {
+    // X's automation rules forbid automatic posts about trending topics.
+    if (target === 'x' && pack.trendSource) {
+      problems.push({ target, code: 'trend_manual' });
+      continue;
+    }
     if (target === 'x' && pack.xPost) {
       const xPost = pack.xPost;
       if (!xAccount) problems.push({ target, code: 'not_connected' });

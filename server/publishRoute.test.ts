@@ -494,3 +494,24 @@ test('POST /api/publish/sync refreshes remote post states on demand', async () =
     await off.close();
   }
 });
+
+test('a trend pack never sends its X post to Zernio and says so', async () => {
+  const zernio = fakeZernio();
+  const h = await startApp(zernio.client);
+  try {
+    h.db.saveBrand({
+      ...SEED_BRANDS[0],
+      forbiddenWords: [],
+      socialAccounts: { ...SEED_BRANDS[0].socialAccounts, zernioXAccountId: 'acc-x', zernioIgAccountId: '' },
+    });
+    savePack(h.db, { trendSource: { topic: 'News', title: 'Source', url: 'https://example.com/a' } });
+    const res = await post(h.base, '/api/publish/schedule', { packId: PACK_ID, targets: ['x'] });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.mode, 'local-schedule-only');
+    assert.ok(body.warnings.includes('trend_manual:x'));
+    assert.equal(zernio.calls.creates.length, 0);
+  } finally {
+    await h.close();
+  }
+});
