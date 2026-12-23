@@ -49,7 +49,7 @@ for (const status of [429, 503]) {
 
     assert.deepEqual(await ai.models.generateContent(params), { text: 'ok' });
     assert.deepEqual(calls, [params, { ...params, model: 'gemini-3.8-flash' }]);
-    assert.equal(logs.length, 1);
+    assert.equal(logs.length, 2);
     assert.match(logs[0], /gemini-3\.5-flash.*gemini-3\.8-flash/);
   });
 }
@@ -75,13 +75,42 @@ test('installModelFallback surfaces the fallback error when the fallback also fa
   assert.equal(calls.length, 2);
 });
 
-test('installModelFallback makes a single call on success and logs nothing', async () => {
+test('installModelFallback makes a single call on success and logs only the token line', async () => {
   const logs: string[] = [];
   const { ai, calls } = fakeAi(() => ({ text: 'ok' }));
   installModelFallback(ai, FALLBACKS, (m) => logs.push(m));
   await ai.models.generateContent({ model: 'gemini-3.5-flash' });
   assert.equal(calls.length, 1);
-  assert.equal(logs.length, 0);
+  assert.deepEqual(logs, ['[gemini] gemini-3.5-flash tokens in=0 out=0 thinking=0 total=0']);
+});
+
+test('installModelFallback logs the model and token counts from usageMetadata', async () => {
+  const logs: string[] = [];
+  const usageMetadata = { promptTokenCount: 1234, candidatesTokenCount: 567, thoughtsTokenCount: 890, totalTokenCount: 2691 };
+  const { ai } = fakeAi(() => ({ text: 'secret answer', usageMetadata }));
+  installModelFallback(ai, FALLBACKS, (m) => logs.push(m));
+  await ai.models.generateContent({ model: 'gemini-3.5-flash', contents: 'secret prompt' });
+  assert.deepEqual(logs, ['[gemini] gemini-3.5-flash tokens in=1234 out=567 thinking=890 total=2691']);
+});
+
+test('installModelFallback logs zeros for the counts usageMetadata leaves out', async () => {
+  const logs: string[] = [];
+  const { ai } = fakeAi(() => ({ usageMetadata: { promptTokenCount: 10, totalTokenCount: 10 } }));
+  installModelFallback(ai, FALLBACKS, (m) => logs.push(m));
+  await ai.models.generateContent({ model: 'gemini-3.5-flash-lite' });
+  assert.deepEqual(logs, ['[gemini] gemini-3.5-flash-lite tokens in=10 out=0 thinking=0 total=10']);
+});
+
+test('installModelFallback logs the fallback model when the fallback call succeeds', async () => {
+  const logs: string[] = [];
+  const { ai } = fakeAi((model) =>
+    model === 'gemini-3.5-flash' ? apiError(503) : { usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 6, thoughtsTokenCount: 7, totalTokenCount: 18 } },
+  );
+  installModelFallback(ai, FALLBACKS, (m) => logs.push(m));
+  await ai.models.generateContent({ model: 'gemini-3.5-flash' });
+  assert.equal(logs.length, 2);
+  assert.match(logs[0], /retrying with gemini-3\.8-flash/);
+  assert.equal(logs[1], '[gemini] gemini-3.8-flash tokens in=5 out=6 thinking=7 total=18');
 });
 
 test('installModelFallback skips a fallback that equals the primary model', async () => {

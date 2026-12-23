@@ -23,21 +23,34 @@ function describeError(err: unknown): string {
   return err instanceof Error ? err.message.slice(0, 80) : 'unknown error';
 }
 
+function logTokens(log: (message: string) => void, model: string, response: unknown): void {
+  const usage = (response as { usageMetadata?: Record<string, number | undefined> } | null)?.usageMetadata;
+  const n = (key: string) => usage?.[key] ?? 0;
+  log(
+    `[gemini] ${model} tokens in=${n('promptTokenCount')} out=${n('candidatesTokenCount')} thinking=${n('thoughtsTokenCount')} total=${n('totalTokenCount')}`,
+  );
+}
+
 export function installModelFallback<T extends GenerateContentHost>(
   ai: T,
   fallbacks: Record<string, string>,
-  log: (message: string) => void = console.warn,
+  log: (message: string) => void = console.log,
 ): T {
   const original = ai.models.generateContent.bind(ai.models);
   ai.models.generateContent = async (params: { model: string }) => {
+    let model = params.model;
+    let response: unknown;
     try {
-      return await original(params);
+      response = await original(params);
     } catch (err) {
       const fallback = fallbacks[params.model];
       if (!fallback || fallback === params.model || !isRetryableGeminiError(err)) throw err;
       log(`[gemini] ${params.model} failed (${describeError(err)}) → retrying with ${fallback}`);
-      return original({ ...params, model: fallback });
+      model = fallback;
+      response = await original({ ...params, model });
     }
+    logTokens(log, model, response);
+    return response;
   };
   return ai;
 }
