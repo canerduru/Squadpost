@@ -668,6 +668,8 @@ function youtubeFake(opts: { quota?: boolean; two?: boolean; badKey?: boolean } 
   return { impl, urls };
 }
 
+const trendInputKey = JSON.stringify([['kapı', 'gizem'], episodeCast.map((member) => member.name).sort()]);
+
 const withTrendCast = (h: Harness) =>
   h.db.saveBrand({ ...SEED_BRANDS[0], outputLanguage: 'TR', cast: episodeCast, customMetadata: { ...SEED_BRANDS[0].customMetadata, trendKeywords: 'kapı, gizem' } });
 
@@ -716,7 +718,7 @@ test('POST /api/episodes/suggestions returns today\'s cached row without calls',
   try {
     withTrendCast(h);
     const cached = [{ title: 'Eski', story: 's', slots: ['Mira'], durationSec: 16, evidence: [] }];
-    const createdAt = h.db.saveEpisodeSuggestions(SEED_BRANDS[0].id, cached);
+    const createdAt = h.db.saveEpisodeSuggestions(SEED_BRANDS[0].id, cached, trendInputKey);
     await withYoutubeKey('yt-key', async () => {
       const res = await fetch(`${h.base}/api/episodes/suggestions`, json('POST', { brandId: SEED_BRANDS[0].id }));
       assert.equal(res.status, 200);
@@ -743,7 +745,7 @@ test('POST /api/episodes/suggestions searches, analyzes and saves suggestions', 
       assert.equal(body.suggestions.length, 1);
       assert.equal(body.suggestions[0].evidence[0].url, 'https://www.youtube.com/shorts/vid1');
       assert.equal(body.suggestions[0].evidence[0].channel, 'Chan');
-      assert.deepEqual(h.db.getEpisodeSuggestions(SEED_BRANDS[0].id), { createdAt: body.createdAt, suggestions: body.suggestions });
+      assert.deepEqual(h.db.getEpisodeSuggestions(SEED_BRANDS[0].id), { createdAt: body.createdAt, suggestions: body.suggestions, inputKey: trendInputKey });
       assert.ok(!JSON.stringify(body).includes('yt-key'));
     });
     const searches = yt.urls.filter((u) => new URL(u).pathname.endsWith('/search')).map((u) => new URL(u));
@@ -782,13 +784,33 @@ test('POST /api/episodes/suggestions skips a short Gemini cannot analyze and fai
   }
 });
 
+test('POST /api/episodes/suggestions ignores a cached row saved for other topics or cast', async () => {
+  const ai = suggestionAi();
+  const yt = youtubeFake();
+  const h = await startApp({ aiClient: ai.client, youtubeFetch: yt.impl });
+  try {
+    withTrendCast(h);
+    h.db.saveEpisodeSuggestions(SEED_BRANDS[0].id, [{ title: 'Eski', story: 's', slots: [], durationSec: 16, evidence: [] }], 'other topics');
+    await withYoutubeKey('yt-key', async () => {
+      const res = await fetch(`${h.base}/api/episodes/suggestions`, json('POST', { brandId: SEED_BRANDS[0].id }));
+      const body = await res.json();
+      assert.equal(body.cached, false);
+      assert.equal(body.suggestions[0].title, 'Kapı');
+      assert.equal('inputKey' in body, false);
+    });
+    assert.ok(yt.urls.length > 0);
+  } finally {
+    await h.close();
+  }
+});
+
 test('POST /api/episodes/suggestions: refresh ignores the cached row', async () => {
   const ai = suggestionAi();
   const yt = youtubeFake();
   const h = await startApp({ aiClient: ai.client, youtubeFetch: yt.impl });
   try {
     withTrendCast(h);
-    h.db.saveEpisodeSuggestions(SEED_BRANDS[0].id, [{ title: 'Eski', story: 's', slots: [], durationSec: 16, evidence: [] }]);
+    h.db.saveEpisodeSuggestions(SEED_BRANDS[0].id, [{ title: 'Eski', story: 's', slots: [], durationSec: 16, evidence: [] }], trendInputKey);
     await withYoutubeKey('yt-key', async () => {
       const res = await fetch(`${h.base}/api/episodes/suggestions`, json('POST', { brandId: SEED_BRANDS[0].id, refresh: true }));
       const body = await res.json();

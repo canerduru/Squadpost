@@ -577,11 +577,11 @@ test('episode suggestions are cached per brand, replaced on save and removed wit
     const evidence = { url: 'https://youtube.com/shorts/x', title: 't', channel: 'c', publishedAt: '2026-12-01', views: 10, subscribers: null };
     const first = [{ title: 'A', story: 's', slots: ['Mira'], durationSec: 8, evidence: [evidence] }];
     assert.equal(db.getEpisodeSuggestions(brandId), null);
-    assert.equal(db.saveEpisodeSuggestions(brandId, first, '2026-12-20T00:00:00.000Z'), '2026-12-20T00:00:00.000Z');
-    assert.deepEqual(db.getEpisodeSuggestions(brandId), { createdAt: '2026-12-20T00:00:00.000Z', suggestions: first });
+    assert.equal(db.saveEpisodeSuggestions(brandId, first, 'k1', '2026-12-20T00:00:00.000Z'), '2026-12-20T00:00:00.000Z');
+    assert.deepEqual(db.getEpisodeSuggestions(brandId), { createdAt: '2026-12-20T00:00:00.000Z', suggestions: first, inputKey: 'k1' });
     const second = [{ ...first[0], title: 'B' }];
-    const createdAt = db.saveEpisodeSuggestions(brandId, second);
-    assert.deepEqual(db.getEpisodeSuggestions(brandId), { createdAt, suggestions: second });
+    const createdAt = db.saveEpisodeSuggestions(brandId, second, 'k2');
+    assert.deepEqual(db.getEpisodeSuggestions(brandId), { createdAt, suggestions: second, inputKey: 'k2' });
     db.deleteBrand(brandId);
     assert.equal(db.getEpisodeSuggestions(brandId), null);
   } finally {

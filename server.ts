@@ -1698,9 +1698,10 @@ export function createApp({
       res.status(400).json({ error: 'Add characters to this brand first.', code: 'cast_missing' });
       return;
     }
+    const inputKey = JSON.stringify([keywords, brand.cast.map((member) => member.name).sort()]);
     const cached = db.getEpisodeSuggestions(brand.id);
-    if (cached && refresh !== true && new Date(cached.createdAt).toDateString() === new Date().toDateString()) {
-      res.json({ ...cached, cached: true });
+    if (cached && refresh !== true && cached.inputKey === inputKey && new Date(cached.createdAt).toDateString() === new Date().toDateString()) {
+      res.json({ suggestions: cached.suggestions, createdAt: cached.createdAt, cached: true });
       return;
     }
     try {
@@ -1732,7 +1733,7 @@ export function createApp({
         res.json({ suggestions: [], createdAt: null, cached: false });
         return;
       }
-      res.json({ suggestions, createdAt: db.saveEpisodeSuggestions(brand.id, suggestions), cached: false });
+      res.json({ suggestions, createdAt: db.saveEpisodeSuggestions(brand.id, suggestions, inputKey), cached: false });
     } catch (err) {
       if (err instanceof YouTubeQuotaError) {
         res.status(429).json({ error: 'YouTube API daily quota reached. Try again tomorrow.', code: 'youtube_quota' });

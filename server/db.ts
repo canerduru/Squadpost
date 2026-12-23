@@ -236,8 +236,8 @@ export interface BrandDb {
   listRemotePosts(packId?: string): RemotePost[];
   getUploadedMediaUrl(sha256: string): string | null;
   saveUploadedMediaUrl(sha256: string, url: string): void;
-  saveEpisodeSuggestions(brandId: string, suggestions: EpisodeSuggestion[], createdAt?: string): string;
-  getEpisodeSuggestions(brandId: string): { createdAt: string; suggestions: EpisodeSuggestion[] } | null;
+  saveEpisodeSuggestions(brandId: string, suggestions: EpisodeSuggestion[], inputKey: string, createdAt?: string): string;
+  getEpisodeSuggestions(brandId: string): { createdAt: string; suggestions: EpisodeSuggestion[]; inputKey: string } | null;
   resetDemoData(): { brands: BrandProfile[]; packs: ContentPack[] };
   close(): void;
 }
@@ -359,7 +359,8 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
     CREATE TABLE IF NOT EXISTS episode_suggestions (
       brand_id TEXT NOT NULL PRIMARY KEY,
       created_at TEXT NOT NULL,
-      suggestions_json TEXT NOT NULL
+      suggestions_json TEXT NOT NULL,
+      input_key TEXT NOT NULL DEFAULT ''
     );
   `);
 
@@ -889,21 +890,21 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
       ).run(sha256, url, new Date().toISOString());
     },
 
-    saveEpisodeSuggestions(brandId: string, suggestions: EpisodeSuggestion[], createdAt = new Date().toISOString()): string {
+    saveEpisodeSuggestions(brandId: string, suggestions: EpisodeSuggestion[], inputKey: string, createdAt = new Date().toISOString()): string {
       db.prepare(
-        'INSERT INTO episode_suggestions (brand_id, created_at, suggestions_json) VALUES (?, ?, ?) ON CONFLICT(brand_id) DO UPDATE SET created_at = excluded.created_at, suggestions_json = excluded.suggestions_json',
-      ).run(brandId, createdAt, JSON.stringify(suggestions));
+        'INSERT INTO episode_suggestions (brand_id, created_at, suggestions_json, input_key) VALUES (?, ?, ?, ?) ON CONFLICT(brand_id) DO UPDATE SET created_at = excluded.created_at, suggestions_json = excluded.suggestions_json, input_key = excluded.input_key',
+      ).run(brandId, createdAt, JSON.stringify(suggestions), inputKey);
       return createdAt;
     },
 
-    getEpisodeSuggestions(brandId: string): { createdAt: string; suggestions: EpisodeSuggestion[] } | null {
+    getEpisodeSuggestions(brandId: string): { createdAt: string; suggestions: EpisodeSuggestion[]; inputKey: string } | null {
       const row = db
-        .prepare('SELECT created_at, suggestions_json FROM episode_suggestions WHERE brand_id = ?')
-        .get(brandId) as { created_at: string; suggestions_json: string } | undefined;
+        .prepare('SELECT created_at, suggestions_json, input_key FROM episode_suggestions WHERE brand_id = ?')
+        .get(brandId) as { created_at: string; suggestions_json: string; input_key: string } | undefined;
       if (!row) return null;
       try {
         const suggestions = JSON.parse(row.suggestions_json);
-        return Array.isArray(suggestions) ? { createdAt: row.created_at, suggestions } : null;
+        return Array.isArray(suggestions) ? { createdAt: row.created_at, suggestions, inputKey: row.input_key } : null;
       } catch {
         return null;
       }
