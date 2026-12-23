@@ -16,7 +16,7 @@ const isSmall = (s: ShortCandidate) => s.subscribers !== null && s.subscribers <
 
 export function rankShorts(items: ShortCandidate[], limit = 3): ShortCandidate[] {
   const ranked = items
-    .filter((s) => s.durationSec <= 60 && s.views !== null)
+    .filter((s) => s.durationSec > 0 && s.durationSec <= 60 && s.views !== null)
     .sort((a, b) => score(b) - score(a) || Number(isSmall(b)) - Number(isSmall(a)));
   const seen = new Set<string>();
   return ranked

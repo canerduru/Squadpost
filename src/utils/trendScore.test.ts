@@ -16,10 +16,11 @@ const short = (id: string, extra: Partial<ShortCandidate> = {}): ShortCandidate 
 
 const ids = (items: ShortCandidate[]) => items.map((s) => s.videoId);
 
-test('drops videos over 60 seconds and videos without views', () => {
+test('drops videos over 60 seconds, unknown durations and videos without views', () => {
   const result = rankShorts([
     short('ok'),
     short('long', { durationSec: 61 }),
+    short('unknown', { durationSec: 0 }),
     short('edge', { durationSec: 60 }),
     short('noviews', { views: null }),
   ]);
