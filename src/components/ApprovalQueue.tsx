@@ -32,7 +32,12 @@ import {
   generateHookVariations,
   sharpenPlatformCopy,
 } from '../services/geminiService';
-import { publishAdapter, PublishRiskError } from '../services/publishAdapter';
+import {
+  publishAdapter,
+  PublishRiskError,
+  type PublishPreview,
+  type RemotePostView,
+} from '../services/publishAdapter';
 import { renderAdapter } from '../services/renderAdapter';
 import type {
   BrandProfile,
@@ -59,6 +64,8 @@ import {
 import { applyXCardResult, countGuardrailWarnings, mergeRenderedXPost, qualityAverage } from '../utils/packOverview';
 import { postAngleLabel } from '../utils/postAngles';
 import { isHttpUrl } from '../utils/posting';
+import { planProblemText, publishErrorText, publishTargetLabel, publishWarningText } from '../utils/publishErrors';
+import { availableTargets, type PublishTarget } from '../utils/publishPlan';
 import { CarouselRenderer } from './CarouselRenderer';
 import { PackOverview } from './PackOverview';
 import { PublishReview } from './PublishReview';
@@ -78,8 +85,9 @@ interface ApprovalQueueProps {
     status: QueueStatus,
     scheduledFor?: string,
     options?: { persist?: boolean },
-  ) => void;
-  onDeletePack: (packId: string) => void;
+  ) => Promise<void>;
+  onDeletePack: (packId: string) => Promise<void>;
+  onPacksSynced: (packs: ContentPack[]) => void;
   onSaveBrand?: (brand: BrandProfile) => void;
   onNavigateCreate: () => void;
 }
@@ -92,6 +100,7 @@ export function ApprovalQueue({
   onUpdatePack,
   onUpdateStatus,
   onDeletePack,
+  onPacksSynced,
   onSaveBrand,
   onNavigateCreate,
 }: ApprovalQueueProps) {
@@ -126,6 +135,10 @@ export function ApprovalQueue({
   const [schedulePopoverOpen, setSchedulePopoverOpen] = useState(false);
   const [pendingRisks, setPendingRisks] = useState<PublishRisk[] | null>(null);
   const [scheduleInput, setScheduleInput] = useState<string>(() => getDefaultScheduleInputValue());
+  const [scheduleTargets, setScheduleTargets] = useState<PublishTarget[]>([]);
+  const [publishPreview, setPublishPreview] = useState<PublishPreview | null>(null);
+  const [remotePosts, setRemotePosts] = useState<RemotePostView[]>([]);
+  const [remoteVersion, setRemoteVersion] = useState(0);
   const schedulePopoverRef = useRef<HTMLDivElement | null>(null);
 
   // Cost breakdown popover state (hover previews, click pins open cleanly)
@@ -158,6 +171,13 @@ export function ApprovalQueue({
     scheduled: t.queue.statusScheduled,
     posted: t.queue.statusPosted,
     rejected: t.queue.statusRejected,
+  };
+
+  const remoteStatusLabels: Record<RemotePostView['status'], string> = {
+    scheduled: t.publish.remoteScheduled,
+    published: t.publish.remotePublished,
+    failed: t.publish.remoteFailed,
+    cancelled: t.publish.remoteCancelled,
   };
 
   const brandMap = useMemo(() => {
@@ -222,8 +242,10 @@ export function ApprovalQueue({
   useEffect(() => {
     if (!schedulePopoverOpen && !costPinned) return;
     const handlePointerDown = (event: MouseEvent) => {
+      // The publish preview opens over the popover; clicks inside it must not close the popover.
       if (
         schedulePopoverOpen &&
+        !publishPreview &&
         schedulePopoverRef.current &&
         !schedulePopoverRef.current.contains(event.target as Node)
       ) {
@@ -239,6 +261,10 @@ export function ApprovalQueue({
       }
     };
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && publishPreview) {
+        setPublishPreview(null);
+        return;
+      }
       if (event.key === 'Escape') {
         setSchedulePopoverOpen(false);
         setCostPinned(false);
@@ -251,7 +277,7 @@ export function ApprovalQueue({
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [schedulePopoverOpen, costPinned]);
+  }, [schedulePopoverOpen, costPinned, publishPreview]);
 
   const guardrails = useMemo(() => {
     if (!selectedPack || !selectedBrand) return null;
@@ -278,6 +304,57 @@ export function ApprovalQueue({
     window.setTimeout(() => {
       setActionNotice((current) => (current === msg ? null : current));
     }, 3200);
+  };
+
+  const selectedPackKey = selectedPack?.id;
+  const selectedPackStatus = selectedPack?.status;
+  useEffect(() => {
+    if (!selectedPackKey) {
+      setRemotePosts([]);
+      return;
+    }
+    let active = true;
+    publishAdapter
+      .getRemotePosts(selectedPackKey)
+      .then((rows) => {
+        if (active) setRemotePosts(rows);
+      })
+      .catch(() => {
+        if (active) setRemotePosts([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedPackKey, selectedPackStatus, remoteVersion]);
+
+  // Status changes and deletes can be refused while a Zernio post cannot be cancelled.
+  const changeStatus = async (status: QueueStatus, notice: string) => {
+    if (!selectedPack) return;
+    try {
+      await onUpdateStatus(selectedPack.id, status);
+      showNotice(notice);
+    } catch (err) {
+      showNotice(publishErrorText(t, err, String(err)));
+    }
+  };
+
+  const handleDeleteSelectedPack = async () => {
+    if (!selectedPack) return;
+    try {
+      await onDeletePack(selectedPack.id);
+    } catch (err) {
+      showNotice(fmt(t.publish.deleteFailed, { error: publishErrorText(t, err, String(err)) }));
+    }
+  };
+
+  const handleRefreshRemote = async () => {
+    try {
+      onPacksSynced(await publishAdapter.syncRemote());
+      setRemoteVersion((v) => v + 1);
+      showNotice(t.publish.remoteRefreshed);
+    } catch (err) {
+      showNotice(publishErrorText(t, err, String(err)));
+    }
   };
 
   const handleMoveXLinksToReply = () => {
@@ -391,24 +468,52 @@ export function ApprovalQueue({
     if (!selectedPack) return;
     const existing = isoToDatetimeLocal(selectedPack.scheduledFor);
     setScheduleInput(existing ?? getDefaultScheduleInputValue());
+    setScheduleTargets(availableTargets(selectedPack));
     setPendingRisks(null);
     setSchedulePopoverOpen((prev) => !prev);
   };
 
+  const scheduleIso = (): string | undefined => {
+    const parsedDate = scheduleInput ? new Date(scheduleInput) : null;
+    return parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate.toISOString() : undefined;
+  };
+
+  const handlePreviewPublish = async () => {
+    if (!selectedPack) return;
+    try {
+      setPublishPreview(await publishAdapter.previewViaServer(selectedPack, scheduleIso(), scheduleTargets));
+    } catch (err) {
+      showNotice(publishErrorText(t, err, String(err)));
+    }
+  };
+
+  const toggleScheduleTarget = (target: PublishTarget) => {
+    setScheduleTargets((prev) => (prev.includes(target) ? prev.filter((x) => x !== target) : [...prev, target]));
+    setPendingRisks(null);
+  };
+
   const submitSchedule = async (acceptRisks: boolean) => {
     if (!selectedPack || !selectedBrand) return;
-    const parsedDate = scheduleInput ? new Date(scheduleInput) : null;
-    const targetIso =
-      parsedDate && !Number.isNaN(parsedDate.getTime())
-        ? parsedDate.toISOString()
-        : undefined;
     try {
-      const result = await publishAdapter.scheduleViaServer(selectedPack, targetIso, { acceptRisks });
+      const result = await publishAdapter.scheduleViaServer(selectedPack, scheduleIso(), {
+        acceptRisks,
+        targets: scheduleTargets,
+      });
       setPendingRisks(null);
       // /api/publish/schedule already persisted status='scheduled' in SQLite
-      onUpdateStatus(selectedPack.id, 'scheduled', result.scheduledFor, { persist: false });
+      void onUpdateStatus(selectedPack.id, 'scheduled', result.scheduledFor, { persist: false });
       setSchedulePopoverOpen(false);
-      if (result.mode === 'zernio-live') {
+      setRemoteVersion((v) => v + 1);
+      const failed = result.results.filter((r) => !r.ok);
+      if (result.mode === 'zernio-live' && failed.length > 0) {
+        showNotice(
+          fmt(t.publish.noticeScheduledPartial, {
+            date: formatScheduledDate(result.scheduledFor),
+            ok: result.dispatchedTargets,
+            failed: failed.map((r) => `${publishTargetLabel(t, r.target)} (${r.error ?? r.code ?? ''})`).join(', '),
+          }),
+        );
+      } else if (result.mode === 'zernio-live') {
         showNotice(
           fmt(t.queue.noticeScheduledLive, {
             date: formatScheduledDate(result.scheduledFor),
@@ -424,7 +529,7 @@ export function ApprovalQueue({
         return;
       }
       setSchedulePopoverOpen(false);
-      showNotice(err instanceof Error ? err.message : t.queue.noticeScheduleError);
+      showNotice(publishErrorText(t, err, t.queue.noticeScheduleError));
     }
   };
 
@@ -1039,6 +1144,61 @@ export function ApprovalQueue({
                       </div>
                     )}
 
+                    {remotePosts.length > 0 && (
+                      <div data-testid="remote-posts" className="mt-3 space-y-1.5 rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-3 py-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="text-[11px] font-semibold text-[#111111]">{t.publish.remoteTitle}</div>
+                          <button
+                            type="button"
+                            onClick={() => void handleRefreshRemote()}
+                            className="inline-flex items-center gap-1 text-[11px] font-medium text-[#2563EB] hover:underline"
+                          >
+                            <RefreshCw className="h-3 w-3" />
+                            <span>{t.publish.remoteRefresh}</span>
+                          </button>
+                        </div>
+                        {remotePosts.map((row) => (
+                          <div key={row.target} className="text-[11px] text-[#444444]">
+                            <span className="font-medium text-[#111111]">{publishTargetLabel(t, row.target)}</span>
+                            <span aria-hidden="true"> · </span>
+                            <span
+                              className={
+                                row.status === 'failed'
+                                  ? 'text-[#B91C1C]'
+                                  : row.status === 'published'
+                                    ? 'text-[#15803D]'
+                                    : 'text-[#666666]'
+                              }
+                            >
+                              {remoteStatusLabels[row.status]}
+                            </span>
+                            {row.postUrl && isHttpUrl(row.postUrl) && (
+                              <>
+                                <span aria-hidden="true"> · </span>
+                                <a href={row.postUrl} target="_blank" rel="noopener noreferrer" className="text-[#2563EB] underline">
+                                  {t.publish.remoteOpen}
+                                </a>
+                              </>
+                            )}
+                            {row.status === 'failed' && row.error && (
+                              <span className="text-[#B91C1C]"> · {row.error}</span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {(selectedPack.carousel || selectedPack.reels) && (
+                      <label className="mt-2 flex items-center gap-2 text-xs text-[#444444]">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(selectedPack.aiImagery)}
+                          onChange={(e) => onUpdatePack({ ...selectedPack, aiImagery: e.target.checked || undefined })}
+                        />
+                        <span>{t.publish.aiImageryLabel}</span>
+                      </label>
+                    )}
+
                     {/* Collapsible Original Founder Note Disclosure */}
                     <div className="mt-2">
                       <button
@@ -1187,7 +1347,7 @@ export function ApprovalQueue({
 
                     <button
                       type="button"
-                      onClick={() => onDeletePack(selectedPack.id)}
+                      onClick={() => void handleDeleteSelectedPack()}
                       aria-label={fmt(t.queue.deletePackAria, { title: selectedPack.title })}
                       className="rounded-md p-2 text-[#999999] hover:bg-[#FAFAFA] hover:text-[#DC2626] transition-colors"
                     >
@@ -2194,15 +2354,76 @@ export function ApprovalQueue({
                 )}
               </div>
 
+              {publishPreview && (
+                <div
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label={t.publish.previewTitle}
+                  className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+                  onClick={() => setPublishPreview(null)}
+                >
+                  <div
+                    className="max-h-[85vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-xl border border-[#EAEAEA] bg-white p-5"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <h3 className="font-display text-sm font-semibold text-[#111111]">{t.publish.previewTitle}</h3>
+                      <button
+                        type="button"
+                        onClick={() => setPublishPreview(null)}
+                        className="rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1 text-xs font-medium text-[#666666] hover:text-[#111111] transition-colors"
+                      >
+                        {t.publish.previewClose}
+                      </button>
+                    </div>
+                    <p className="text-xs text-[#444444]">
+                      {publishPreview.live ? t.publish.previewLive : t.publish.previewLocal}
+                    </p>
+                    <section className="space-y-1">
+                      <h4 className="text-[11px] font-semibold text-[#111111]">{t.publish.previewProblems}</h4>
+                      {publishPreview.problems.length === 0 && !publishPreview.guardrailError ? (
+                        <p className="text-xs text-[#15803D]">{t.publish.previewNothingToFix}</p>
+                      ) : (
+                        <ul className="list-disc space-y-0.5 pl-4 text-xs text-[#B91C1C]">
+                          {publishPreview.guardrailError && <li>{publishPreview.guardrailError}</li>}
+                          {publishPreview.problems.map((problem) => (
+                            <li key={`${problem.target}-${problem.code}`}>{planProblemText(t, problem)}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </section>
+                    {publishPreview.warnings.length > 0 && (
+                      <section className="space-y-1">
+                        <h4 className="text-[11px] font-semibold text-[#111111]">{t.publish.previewNotes}</h4>
+                        <ul className="list-disc space-y-0.5 pl-4 text-xs text-[#444444]">
+                          {publishPreview.warnings.map((warning) => (
+                            <li key={warning}>{publishWarningText(t, warning)}</li>
+                          ))}
+                        </ul>
+                      </section>
+                    )}
+                    {publishPreview.risks.length > 0 && (
+                      <section className="space-y-1">
+                        <h4 className="text-[11px] font-semibold text-[#111111]">{t.publish.previewChecks}</h4>
+                        <PublishRiskList risks={publishPreview.risks} />
+                      </section>
+                    )}
+                    <section className="space-y-1">
+                      <h4 className="text-[11px] font-semibold text-[#111111]">{t.publish.previewBodies}</h4>
+                      <pre className="max-h-80 overflow-auto rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] p-3 font-mono text-[10.5px] text-[#111111]">
+                        {JSON.stringify(publishPreview.bodies, null, 2)}
+                      </pre>
+                    </section>
+                  </div>
+                </div>
+              )}
+
               {/* Bottom Sticky Review Action Bar */}
               <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-b-xl border-t border-[#EAEAEA] bg-white/95 px-6 py-3.5 backdrop-blur-sm">
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      onUpdateStatus(selectedPack.id, 'approved');
-                      showNotice(t.queue.noticeApproved);
-                    }}
+                    onClick={() => void changeStatus('approved', t.queue.noticeApproved)}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-[#111111] px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-[#262626] whitespace-nowrap"
                   >
                     <Check className="h-3.5 w-3.5" />
@@ -2215,7 +2436,13 @@ export function ApprovalQueue({
                       aria-expanded={schedulePopoverOpen}
                       aria-haspopup="dialog"
                       onClick={handleOpenSchedulePopover}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#EAEAEA] bg-white px-3.5 py-2 text-xs font-medium text-[#111111] transition-colors hover:bg-[#FAFAFA] whitespace-nowrap"
+                      disabled={selectedPack.status !== 'approved' && selectedPack.status !== 'scheduled'}
+                      title={
+                        selectedPack.status !== 'approved' && selectedPack.status !== 'scheduled'
+                          ? t.publish.scheduleNeedsApproval
+                          : undefined
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#EAEAEA] bg-white px-3.5 py-2 text-xs font-medium text-[#111111] transition-colors hover:bg-[#FAFAFA] whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <CalendarClock className="h-3.5 w-3.5" />
                       <span>{t.queue.scheduleButton}</span>
@@ -2250,6 +2477,31 @@ export function ApprovalQueue({
                             className="w-full rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-2.5 py-1.5 font-mono text-xs text-[#111111] focus:border-[#111111] focus:bg-white focus:outline-none"
                           />
                         </div>
+                        <fieldset>
+                          <legend className="block text-[11px] font-medium text-[#666666] mb-1">
+                            {t.publish.scheduleTargetsLabel}
+                          </legend>
+                          <div className="space-y-1">
+                            {availableTargets(selectedPack).map((target) => (
+                              <label key={target} className="flex items-center gap-2 text-xs text-[#111111]">
+                                <input
+                                  type="checkbox"
+                                  checked={scheduleTargets.includes(target)}
+                                  onChange={() => toggleScheduleTarget(target)}
+                                />
+                                <span>{publishTargetLabel(t, target)}</span>
+                              </label>
+                            ))}
+                          </div>
+                        </fieldset>
+                        <button
+                          type="button"
+                          onClick={() => void handlePreviewPublish()}
+                          disabled={scheduleTargets.length === 0}
+                          className="w-full rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1.5 text-xs font-medium text-[#111111] hover:bg-[#FAFAFA] transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {t.publish.previewButton}
+                        </button>
                         {pendingRisks && (
                           <div role="alert" className="space-y-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] p-2.5">
                             <div className="text-[11px] font-semibold text-[#B91C1C]">
@@ -2275,7 +2527,8 @@ export function ApprovalQueue({
                           </button>
                           <button
                             type="submit"
-                            className="rounded-md bg-[#111111] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#262626] transition-colors"
+                            disabled={scheduleTargets.length === 0}
+                            className="rounded-md bg-[#111111] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#262626] transition-colors disabled:cursor-not-allowed disabled:opacity-50"
                           >
                             {t.queue.scheduleConfirmButton}
                           </button>
@@ -2287,10 +2540,7 @@ export function ApprovalQueue({
                   {(selectedPack.status === 'approved' || selectedPack.status === 'scheduled') && (
                     <button
                       type="button"
-                      onClick={() => {
-                        onUpdateStatus(selectedPack.id, 'posted');
-                        showNotice(t.queue.noticePosted);
-                      }}
+                      onClick={() => void changeStatus('posted', t.queue.noticePosted)}
                       className="inline-flex items-center gap-1.5 rounded-lg border border-[#EAEAEA] bg-white px-3.5 py-2 text-xs font-medium text-[#6D28D9] transition-colors hover:bg-[#F5F3FF] whitespace-nowrap"
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" />
@@ -2300,10 +2550,7 @@ export function ApprovalQueue({
 
                   <button
                     type="button"
-                    onClick={() => {
-                      onUpdateStatus(selectedPack.id, 'rejected');
-                      showNotice(t.queue.noticeRejected);
-                    }}
+                    onClick={() => void changeStatus('rejected', t.queue.noticeRejected)}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-[#EAEAEA] bg-white px-3.5 py-2 text-xs font-medium text-[#666666] transition-colors hover:border-[#FECACA] hover:bg-[#FEF2F2] hover:text-[#B91C1C] whitespace-nowrap"
                   >
                     <XCircle className="h-3.5 w-3.5" />

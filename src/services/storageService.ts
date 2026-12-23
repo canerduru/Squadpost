@@ -33,13 +33,16 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 
   if (!response.ok) {
     let errorMessage = `Storage API error (${response.status})`;
+    let code: string | undefined;
     try {
-      const payload = (await response.json()) as { error?: string };
+      const payload = (await response.json()) as { error?: string; code?: string };
       if (payload?.error) errorMessage = payload.error;
+      code = payload?.code;
     } catch {
       // ignore non-JSON error body
     }
-    throw new Error(errorMessage);
+    // The code (e.g. remote_cancel_failed) lets the UI show a translated message.
+    throw Object.assign(new Error(errorMessage), { code });
   }
 
   if (response.status === 204) {

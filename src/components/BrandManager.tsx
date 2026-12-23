@@ -2,6 +2,7 @@ import { AlertCircle, Check, Copy, Download, Loader2, Plus, Sparkles, Trash2, Up
 import { useEffect, useRef, useState } from 'react';
 import { DEFAULT_FORBIDDEN_WORDS } from '../data/seedData';
 import { useLanguage } from '../i18n/LanguageContext';
+import { publishAdapter, type ZernioAccountView } from '../services/publishAdapter';
 import { renderAdapter } from '../services/renderAdapter';
 import VisualWorldPanel from './VisualWorldPanel';
 import type {
@@ -16,6 +17,7 @@ import type {
   OutputLanguage,
 } from '../types/content';
 import { slugifyFilename } from '../utils/contentGuardrails';
+import { publishErrorText } from '../utils/publishErrors';
 import {
   DEFAULT_LOGO_PLACEMENT,
   duplicateBrandProfile,
@@ -28,7 +30,7 @@ interface BrandManagerProps {
   activeBrandId: string;
   onSelectActiveBrand: (brandId: string) => void;
   onSaveBrand: (brand: BrandProfile) => void;
-  onDeleteBrand: (brandId: string) => void;
+  onDeleteBrand: (brandId: string) => Promise<void>;
 }
 
 const ACCENT_PRESETS = ['#2563EB', '#D97706', '#059669', '#7C3AED', '#DC2626', '#0F172A'];
@@ -43,6 +45,9 @@ export function BrandManager({
   const { t, fmt } = useLanguage();
   const [selectedId, setSelectedId] = useState<string>(activeBrandId || brands[0]?.id || '');
   const [draft, setDraft] = useState<BrandProfile | null>(null);
+  const [zernioAccounts, setZernioAccounts] = useState<ZernioAccountView[] | null>(null);
+  const [socialMessage, setSocialMessage] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [newForbiddenWord, setNewForbiddenWord] = useState('');
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
@@ -184,6 +189,66 @@ export function BrandManager({
     if (notice) triggerNotice(notice);
   };
 
+  const handleLoadAccounts = async () => {
+    setSocialMessage(null);
+    try {
+      const accounts = await publishAdapter.listAccounts();
+      setZernioAccounts(accounts);
+      setSocialMessage(fmt(t.publish.accountsLoaded, { count: accounts.length }));
+    } catch (err) {
+      setZernioAccounts(null);
+      setSocialMessage(fmt(t.publish.accountsLoadFailed, { error: publishErrorText(t, err, String(err)) }));
+    }
+  };
+
+  // A dropdown of connected Zernio accounts once they are loaded; a plain ID field before that.
+  const renderAccountField = (
+    field: 'zernioXAccountId' | 'zernioIgAccountId',
+    id: string,
+    label: string,
+    platforms: string[],
+  ) => {
+    if (!draft) return null;
+    const value = draft.socialAccounts[field];
+    const withValue = (nextValue: string): BrandProfile => ({
+      ...draft,
+      socialAccounts: { ...draft.socialAccounts, [field]: nextValue },
+    });
+    const options = zernioAccounts?.filter((account) => platforms.includes(account.platform)) ?? null;
+    const fieldClass =
+      'w-full rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-3 py-2 font-mono text-xs text-[#111111] placeholder:text-[#999999] focus:border-[#111111] focus:bg-white focus:outline-none';
+    return (
+      <div>
+        <label htmlFor={id} className="block text-xs font-medium text-[#666666] mb-1">
+          {label}
+        </label>
+        {options ? (
+          <select id={id} value={value} onChange={(e) => commitDraft(withValue(e.target.value))} className={fieldClass}>
+            <option value="">{t.publish.accountNone}</option>
+            {value && !options.some((account) => account.id === value) && <option value={value}>{value}</option>}
+            {options.map((account) => (
+              <option key={account.id} value={account.id}>
+                {`@${account.username}${account.displayName ? ` (${account.displayName})` : ''}${
+                  account.status !== 'connected' ? ` · ${account.status}` : ''
+                }`}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <input
+            id={id}
+            type="text"
+            placeholder={t.brands.connectAfterExportPlaceholder}
+            value={value}
+            onChange={(e) => setDraft(withValue(e.target.value))}
+            onBlur={() => commitDraft(draft)}
+            className={fieldClass}
+          />
+        )}
+      </div>
+    );
+  };
+
   const handleAddBrand = () => {
     const nextNum = String(brands.length + 1).padStart(2, '0');
     const accent = ACCENT_PRESETS[brands.length % ACCENT_PRESETS.length];
@@ -222,10 +287,17 @@ export function BrandManager({
     triggerNotice(fmt(t.brands.noticeCreated, { name: created.name }));
   };
 
-  const handleDeleteCurrent = () => {
+  // The delete is refused while a scheduled Zernio post of this brand cannot be cancelled.
+  const handleDeleteCurrent = async () => {
     if (!draft || brands.length <= 1) return;
     const remaining = brands.filter((b) => b.id !== draft.id);
-    onDeleteBrand(draft.id);
+    setDeleteError(null);
+    try {
+      await onDeleteBrand(draft.id);
+    } catch (err) {
+      setDeleteError(fmt(t.publish.deleteFailed, { error: publishErrorText(t, err, String(err)) }));
+      return;
+    }
     if (remaining[0]) {
       setSelectedId(remaining[0].id);
       if (activeBrandId === draft.id) {
@@ -474,12 +546,17 @@ export function BrandManager({
                 {brands.length > 1 && (
                   <button
                     type="button"
-                    onClick={handleDeleteCurrent}
+                    onClick={() => void handleDeleteCurrent()}
                     aria-label={fmt(t.brands.deleteBrandAria, { name: draft.name })}
                     className="rounded-md p-1.5 text-[#999999] hover:text-[#DC2626] transition-colors"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
+                )}
+                {deleteError && (
+                  <span role="alert" className="text-xs text-[#B91C1C]">
+                    {deleteError}
+                  </span>
                 )}
               </div>
             </div>
@@ -1356,6 +1433,16 @@ export function BrandManager({
                 </h3>
                 <span className="text-xs text-[#999999]">{t.brands.socialHelper}</span>
               </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleLoadAccounts()}
+                  className="rounded-md border border-[#EAEAEA] bg-white px-3 py-1.5 text-xs font-medium text-[#111111] hover:bg-[#FAFAFA] transition-colors"
+                >
+                  {t.publish.loadAccountsButton}
+                </button>
+                {socialMessage && <span className="text-xs text-[#666666]">{socialMessage}</span>}
+              </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
@@ -1407,57 +1494,8 @@ export function BrandManager({
                   />
                 </div>
 
-                <div>
-                  <label
-                    htmlFor="social-zernio-x"
-                    className="block text-xs font-medium text-[#666666] mb-1"
-                  >
-                    {t.brands.zernioXLabel}
-                  </label>
-                  <input
-                    id="social-zernio-x"
-                    type="text"
-                    placeholder={t.brands.connectAfterExportPlaceholder}
-                    value={draft.socialAccounts.zernioXAccountId}
-                    onChange={(e) =>
-                      setDraft({
-                        ...draft,
-                        socialAccounts: {
-                          ...draft.socialAccounts,
-                          zernioXAccountId: e.target.value,
-                        },
-                      })
-                    }
-                    onBlur={() => commitDraft(draft)}
-                    className="w-full rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-3 py-2 font-mono text-xs text-[#111111] placeholder:text-[#999999] focus:border-[#111111] focus:bg-white focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="social-zernio-ig"
-                    className="block text-xs font-medium text-[#666666] mb-1"
-                  >
-                    {t.brands.zernioIgLabel}
-                  </label>
-                  <input
-                    id="social-zernio-ig"
-                    type="text"
-                    placeholder={t.brands.connectAfterExportPlaceholder}
-                    value={draft.socialAccounts.zernioIgAccountId}
-                    onChange={(e) =>
-                      setDraft({
-                        ...draft,
-                        socialAccounts: {
-                          ...draft.socialAccounts,
-                          zernioIgAccountId: e.target.value,
-                        },
-                      })
-                    }
-                    onBlur={() => commitDraft(draft)}
-                    className="w-full rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-3 py-2 font-mono text-xs text-[#111111] placeholder:text-[#999999] focus:border-[#111111] focus:bg-white focus:outline-none"
-                  />
-                </div>
+                {renderAccountField('zernioXAccountId', 'social-zernio-x', t.brands.zernioXLabel, ['twitter', 'x'])}
+                {renderAccountField('zernioIgAccountId', 'social-zernio-ig', t.brands.zernioIgLabel, ['instagram'])}
               </div>
             </section>
           </div>

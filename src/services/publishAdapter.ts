@@ -95,6 +95,7 @@ export interface PublishAdapter {
   getPublishLogs(packId: string): Promise<PublishLogEntry[]>;
   getRemotePosts(packId: string): Promise<RemotePostView[]>;
   listAccounts(): Promise<ZernioAccountView[]>;
+  syncRemote(): Promise<ContentPack[]>;
 }
 
 export class PublishRiskError extends Error {
@@ -189,5 +190,9 @@ export const publishAdapter: PublishAdapter = {
   async listAccounts(): Promise<ZernioAccountView[]> {
     const data = await requestPublishJson<{ accounts: ZernioAccountView[] }>('/api/publish/accounts');
     return data.accounts;
+  },
+  async syncRemote(): Promise<ContentPack[]> {
+    const data = await requestPublishJson<{ packs: ContentPack[] }>('/api/publish/sync', { method: 'POST' });
+    return data.packs;
   },
 };

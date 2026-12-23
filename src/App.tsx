@@ -150,8 +150,9 @@ export default function App() {
   };
 
   const handleDeleteBrand = async (brandId: string) => {
-    packs.filter((p) => p.brandId === brandId).forEach((p) => clearPendingSaves(p.id));
+    // Pending edits are dropped only once the delete succeeded (it is refused while a Zernio cancel fails).
     await storageService.deleteBrand(brandId);
+    packs.filter((p) => p.brandId === brandId).forEach((p) => clearPendingSaves(p.id));
     setBrands((prev) => {
       const next = prev.filter((b) => b.id !== brandId);
       if (activeBrandId === brandId && next[0]) {
@@ -221,9 +222,29 @@ export default function App() {
     );
   };
 
+  // The status sync may have posted packs and filled their links on the server; take those fields only.
+  const handlePacksSynced = (synced: ContentPack[]) => {
+    const byId = new Map(synced.map((pack) => [pack.id, pack]));
+    setPacks((prev) =>
+      prev.map((p) => {
+        const s = byId.get(p.id);
+        return s
+          ? {
+              ...p,
+              status: s.status,
+              scheduledFor: s.scheduledFor,
+              postedAt: s.postedAt,
+              postedLinks: s.postedLinks,
+              updatedAt: s.updatedAt,
+            }
+          : p;
+      }),
+    );
+  };
+
   const handleDeletePack = async (packId: string) => {
-    clearPendingSaves(packId);
     await storageService.deletePack(packId);
+    clearPendingSaves(packId);
     setPacks((prev) => {
       const next = prev.filter((p) => p.id !== packId);
       if (selectedPackId === packId) {
@@ -356,6 +377,7 @@ export default function App() {
               onUpdatePack={handleUpdatePack}
               onUpdateStatus={handleUpdatePackStatus}
               onDeletePack={handleDeletePack}
+              onPacksSynced={handlePacksSynced}
               onSaveBrand={handleSaveBrand}
               onNavigateCreate={() => setActiveSection('create')}
             />

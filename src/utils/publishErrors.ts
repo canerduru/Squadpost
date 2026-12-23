@@ -1,0 +1,51 @@
+import { formatMessage, type TranslationDictionary } from '../i18n/translations';
+import type { PlanProblem, PublishTarget } from './publishPlan';
+
+export function publishTargetLabel(t: TranslationDictionary, target: PublishTarget): string {
+  return target === 'x' ? t.publish.targetX : target === 'carousel' ? t.publish.targetCarousel : t.publish.targetReels;
+}
+
+// Server errors carry a code; known codes get a translated message, others keep the server's own message.
+export function publishErrorText(t: TranslationDictionary, err: unknown, fallback: string): string {
+  const code = (err as { code?: unknown } | null)?.code;
+  const message = err instanceof Error && err.message ? err.message : fallback;
+  switch (code) {
+    case 'pack_not_approved':
+      return t.publish.errorPackNotApproved;
+    case 'render_missing':
+      return t.publish.errorRenderMissing;
+    case 'render_stale':
+      return t.publish.errorRenderStale;
+    case 'remote_cancel_failed':
+      return t.publish.errorRemoteCancelFailed;
+    case 'zernio_not_configured':
+      return t.publish.errorZernioNotConfigured;
+    case 'publish_failed':
+      return formatMessage(t.publish.errorPublishFailed, { error: message });
+    case 'no_targets':
+      return t.publish.errorNoTargets;
+    default:
+      return message;
+  }
+}
+
+export function planProblemText(t: TranslationDictionary, problem: PlanProblem): string {
+  const reason =
+    problem.code === 'not_connected'
+      ? t.publish.problemNotConnected
+      : problem.code === 'render_missing'
+        ? t.publish.problemRenderMissing
+        : t.publish.problemRenderStale;
+  return `${publishTargetLabel(t, problem.target)}: ${reason}`;
+}
+
+// Warnings come as 'reply_note_not_posted', 'not_connected:<target>' or 'already_published:<target>'.
+export function publishWarningText(t: TranslationDictionary, warning: string): string {
+  if (warning === 'reply_note_not_posted') return t.publish.warningReplyNote;
+  const [kind, target] = warning.split(':');
+  if ((target === 'x' || target === 'carousel' || target === 'reels') && (kind === 'not_connected' || kind === 'already_published')) {
+    const template = kind === 'not_connected' ? t.publish.warningNotConnected : t.publish.warningAlreadyPublished;
+    return formatMessage(template, { target: publishTargetLabel(t, target) });
+  }
+  return warning;
+}
