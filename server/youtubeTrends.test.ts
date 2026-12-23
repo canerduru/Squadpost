@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { YouTubeQuotaError, fetchShortCandidates, parseIsoDuration } from './youtubeTrends.ts';
+import { YouTubeKeyError, YouTubeQuotaError, fetchShortCandidates, parseIsoDuration } from './youtubeTrends.ts';
 
 const now = new Date('2026-12-23T12:00:00.000Z');
 
@@ -133,8 +133,22 @@ test('other http errors throw youtube_http_<status>', async () => {
   await assert.rejects(fetchShortCandidates('SECRET', 'x', { days: 7, fetchImpl, now }), {
     message: 'youtube_http_500',
   });
-  const forbidden = fakeFetch([() => json({ error: { errors: [{ reason: 'forbidden' }] } }, 403)]);
-  await assert.rejects(fetchShortCandidates('SECRET', 'x', { days: 7, fetchImpl: forbidden.fetchImpl, now }), {
-    message: 'youtube_http_403',
+});
+
+test('a 400 or a non-quota 403 accessNotConfigured throws YouTubeKeyError', async () => {
+  const bad = fakeFetch([() => json({ error: { message: 'API key not valid', errors: [{ reason: 'badRequest' }] } }, 400)]);
+  await assert.rejects(fetchShortCandidates('SECRET', 'x', { days: 7, fetchImpl: bad.fetchImpl, now }), (error: Error) => {
+    return error instanceof YouTubeKeyError && error.message === 'youtube_key_invalid';
   });
+  const off = fakeFetch([() => json({ error: { message: 'API has not been used', errors: [{ reason: 'accessNotConfigured' }] } }, 403)]);
+  await assert.rejects(fetchShortCandidates('SECRET', 'x', { days: 7, fetchImpl: off.fetchImpl, now }), YouTubeKeyError);
+});
+
+test('a rejected fetch is rethrown as youtube_network', async () => {
+  for (const error of [new TypeError('fetch failed'), new DOMException('timed out', 'TimeoutError')]) {
+    const fetchImpl = (async () => {
+      throw error;
+    }) as typeof fetch;
+    await assert.rejects(fetchShortCandidates('SECRET', 'x', { days: 7, fetchImpl, now }), { message: 'youtube_network' });
+  }
 });

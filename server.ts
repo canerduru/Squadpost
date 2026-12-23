@@ -56,7 +56,7 @@ import {
 import { buildCriticPrompt, buildRevisionNotes, parseCriticResponse, runQualityGate, type CriticScores } from './server/packCritic.ts';
 import { POST_ANGLES } from './src/utils/postAngles.ts';
 import { analyzeShort, describeLook, generateEpisodePlan, PlanInvalidError, recentEpisodes, suggestEpisodes } from './server/episodeService.ts';
-import { fetchShortCandidates, YouTubeQuotaError } from './server/youtubeTrends.ts';
+import { fetchShortCandidates, YouTubeKeyError, YouTubeQuotaError } from './server/youtubeTrends.ts';
 import { rankShorts, type ShortCandidate } from './src/utils/trendScore.ts';
 import { nextEpisodeNumber, planToReels } from './src/utils/episodeRules.ts';
 import { castBySlot, splitIntoClips } from './src/utils/flowClips.ts';
@@ -1738,7 +1738,14 @@ export function createApp({
         res.status(429).json({ error: 'YouTube API daily quota reached. Try again tomorrow.', code: 'youtube_quota' });
         return;
       }
-      if (err instanceof Error && err.message.startsWith('youtube_http_')) {
+      if (err instanceof YouTubeKeyError) {
+        res.status(400).json({
+          error: 'YouTube rejected the API key. Check the key and that YouTube Data API v3 is enabled.',
+          code: 'youtube_key_invalid',
+        });
+        return;
+      }
+      if (err instanceof Error && (err.message === 'youtube_network' || err.message.startsWith('youtube_http_'))) {
         res.status(502).json({ error: 'YouTube search failed. Please try again.', code: 'youtube_failed' });
         return;
       }

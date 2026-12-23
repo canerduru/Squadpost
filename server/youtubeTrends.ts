@@ -1,6 +1,7 @@
 import type { ShortCandidate } from '../src/utils/trendScore.ts';
 
 export class YouTubeQuotaError extends Error {}
+export class YouTubeKeyError extends Error {}
 
 const API = 'https://www.googleapis.com/youtube/v3';
 
@@ -17,7 +18,9 @@ interface QuotaProbe {
 async function getJson<T>(fetchImpl: typeof fetch, path: string, params: Record<string, string>): Promise<T> {
   const url = new URL(`${API}/${path}`);
   for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
-  const response = await fetchImpl(url, { signal: AbortSignal.timeout(30_000) });
+  const response = await fetchImpl(url, { signal: AbortSignal.timeout(30_000) }).catch(() => {
+    throw new Error('youtube_network');
+  });
   if (response.ok) return (await response.json()) as T;
   if (response.status === 403) {
     const body = (await response.json().catch(() => ({}))) as QuotaProbe;
@@ -25,7 +28,9 @@ async function getJson<T>(fetchImpl: typeof fetch, path: string, params: Record<
       body.error?.errors?.some((e) => e.reason === 'quotaExceeded') ||
       /quota/i.test(`${body.error?.status ?? ''} ${body.error?.message ?? ''}`);
     if (quota) throw new YouTubeQuotaError('youtube_quota_exceeded');
+    throw new YouTubeKeyError('youtube_key_invalid');
   }
+  if (response.status === 400) throw new YouTubeKeyError('youtube_key_invalid');
   throw new Error(`youtube_http_${response.status}`);
 }
 

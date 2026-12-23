@@ -640,13 +640,14 @@ function suggestionAi(opts: { failAnalysisOf?: string } = {}) {
   return { client: () => client, requests };
 }
 
-function youtubeFake(opts: { quota?: boolean; two?: boolean } = {}) {
+function youtubeFake(opts: { quota?: boolean; two?: boolean; badKey?: boolean } = {}) {
   const urls: string[] = [];
   const impl = (async (input: string | URL) => {
     const url = new URL(String(input));
     urls.push(url.toString());
     const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
     if (opts.quota) return new Response(JSON.stringify({ error: { errors: [{ reason: 'quotaExceeded' }] } }), { status: 403 });
+    if (opts.badKey) return new Response(JSON.stringify({ error: { message: 'API key not valid' } }), { status: 400 });
     if (url.pathname.endsWith('/search')) {
       const items = [{ id: { videoId: 'vid1' }, snippet: { title: 'Door', channelId: 'ch1', channelTitle: 'Chan', publishedAt: '2026-12-20T00:00:00Z' } }];
       if (opts.two) items.push({ id: { videoId: 'vid2' }, snippet: { title: 'Key', channelId: 'ch2', channelTitle: 'Chan2', publishedAt: '2026-12-21T00:00:00Z' } });
@@ -812,6 +813,22 @@ test('POST /api/episodes/suggestions maps YouTube quota to 429', async () => {
     });
     assert.equal(ai.requests.length, 0);
     assert.equal(h.db.getEpisodeSuggestions(SEED_BRANDS[0].id), null);
+  } finally {
+    await h.close();
+  }
+});
+
+test('POST /api/episodes/suggestions maps a rejected YouTube key to 400 youtube_key_invalid', async () => {
+  const ai = suggestionAi();
+  const h = await startApp({ aiClient: ai.client, youtubeFetch: youtubeFake({ badKey: true }).impl });
+  try {
+    withTrendCast(h);
+    await withYoutubeKey('yt-key', async () => {
+      const res = await fetch(`${h.base}/api/episodes/suggestions`, json('POST', { brandId: SEED_BRANDS[0].id }));
+      assert.equal(res.status, 400);
+      assert.equal((await res.json()).code, 'youtube_key_invalid');
+    });
+    assert.equal(ai.requests.length, 0);
   } finally {
     await h.close();
   }
