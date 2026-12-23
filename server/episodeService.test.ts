@@ -1,0 +1,144 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { SEED_BRANDS, SEED_PACKS } from '../src/data/seedData.ts';
+import type { BrandProfile, CastMember, ContentPack, EpisodeInfo, ShotPlan } from '../src/types/content.ts';
+import { maxWords } from '../src/utils/episodeRules.ts';
+import {
+  EPISODE_PLAN_SCHEMA,
+  PlanInvalidError,
+  buildEpisodePlanPrompt,
+  generateEpisodePlan,
+  recentEpisodes,
+  type GenAiLike,
+} from './episodeService.ts';
+import { buildBrandSystemInstruction } from './promptRules.ts';
+
+const cast: CastMember[] = [
+  { id: 'c1', name: 'Mira', role: 'agent', personality: 'sharp and dry', look: 'woman, red coat', voice: '', references: [] },
+  { id: 'c2', name: 'Bolt', role: 'robot sidekick', personality: 'anxious', look: 'small yellow robot', voice: '', references: [] },
+];
+const brand: BrandProfile = { ...SEED_BRANDS[0], outputLanguage: 'TR', cast };
+const recent: EpisodeInfo[] = [{ series: 'Kayıp Anahtar', n: 2, summary: 'Door opens', cliffhanger: 'Someone is inside' }];
+
+const shot = (n: number, startSec: number, endSec: number, extra: object = {}) => ({
+  n, startSec, endSec, camera: 'close up', action: 'Mira opens the door', characterSlots: ['A'],
+  onScreenText: 'Kim var?', dialogue: [], sfx: 'creak', transition: 'cut', ...extra,
+});
+const validPlan = (): ShotPlan => ({
+  durationSec: 16, turns: 2, language: 'TR', hook: 'Kapı açık', ending: 'cliffhanger',
+  episode: { series: 'Kayıp Anahtar', n: 3, summary: 's', cliffhanger: 'c' },
+  characters: [{ slot: 'A', castId: 'c1', description: 'Mira' }],
+  shots: [shot(1, 0, 8), shot(2, 8, 16)],
+});
+const respond = (plan: object, extra: object = {}) => ({ text: JSON.stringify({ ...plan, title: 'T', caption: 'C', ...extra }) });
+
+function fakeAi(responses: Array<{ text: string }>) {
+  const requests: any[] = [];
+  const ai = { models: { generateContent: async (req: any) => { requests.push(req); return responses.shift(); } } } as unknown as GenAiLike;
+  return { ai, requests };
+}
+
+const input = { idea: 'Mira finds a hidden door', continueSeries: true, needsVoice: false, recent };
+
+test('prompt includes idea, cast, rules and series context', () => {
+  const p = buildEpisodePlanPrompt(brand, input);
+  for (const s of [
+    'Mira finds a hidden door',
+    'Allowed durations: 8 or 16 seconds',
+    'c1 | @Mira | agent | sharp and dry | woman, red coat',
+    'c2 | @Bolt | robot sidekick | anxious | small yellow robot',
+    'Someone is inside',
+    'The first seconds must answer the previous cliffhanger with a real result',
+    'Write camera, action and sfx in English',
+    'Write dialogue and onScreenText in Turkish',
+    'Describe what should be visible instead of using negative words',
+    String(maxWords(16)),
+    'each shot at most 8 seconds',
+    'one shot must end exactly at 8 seconds',
+  ]) assert.ok(p.includes(s), s);
+});
+
+test('voice path prompt', () => {
+  const p = buildEpisodePlanPrompt(brand, { ...input, needsVoice: true });
+  assert.ok(p.includes('Allowed durations: 8, 12, 15, 16 or 20 seconds'));
+  assert.ok(p.includes('each shot at most 10 seconds'));
+  assert.ok(!p.includes('one shot must end exactly at 8 seconds'));
+});
+
+test('no cliffhanger context without continueSeries', () => {
+  const p = buildEpisodePlanPrompt(brand, { ...input, continueSeries: false });
+  assert.ok(!p.includes('Someone is inside'));
+  assert.ok(!p.toLowerCase().includes('previous cliffhanger'));
+});
+
+test('generateEpisodePlan returns plan, title and caption', async () => {
+  const { ai, requests } = fakeAi([respond(validPlan())]);
+  const out = await generateEpisodePlan(ai, 'm-1', brand, input);
+  assert.equal(out.title, 'T');
+  assert.equal(out.caption, 'C');
+  assert.equal(out.plan.durationSec, 16);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].model, 'm-1');
+  assert.equal(requests[0].config.responseMimeType, 'application/json');
+  assert.equal(requests[0].config.responseSchema, EPISODE_PLAN_SCHEMA);
+  assert.equal(requests[0].config.systemInstruction, buildBrandSystemInstruction(brand));
+});
+
+test('normalizes the plan before validating', async () => {
+  const raw = validPlan() as any;
+  raw.language = 'EN';
+  raw.characters = [{ slot: 'A', castId: 'ghost', description: 'x' }];
+  raw.shots = [
+    { n: 9, startSec: 8, endSec: 16, camera: 'c', action: 'a', onScreenText: '' },
+    { n: 7, startSec: 0, endSec: 8, camera: 'c', action: 'a', onScreenText: '' },
+  ];
+  const { ai } = fakeAi([respond(raw)]);
+  const { plan } = await generateEpisodePlan(ai, 'm', brand, input);
+  assert.deepEqual(plan.shots.map((s) => [s.n, s.startSec]), [[1, 0], [2, 8]]);
+  assert.equal(plan.shots[0].sfx, '');
+  assert.equal(plan.shots[0].transition, '');
+  assert.deepEqual(plan.shots[0].dialogue, []);
+  assert.deepEqual(plan.shots[0].characterSlots, []);
+  assert.equal(plan.characters[0].castId, undefined);
+  assert.equal(plan.language, 'TR');
+});
+
+test('retries once with issue codes, returns second plan', async () => {
+  const bad = { ...validPlan(), durationSec: 12 };
+  const { ai, requests } = fakeAi([respond(bad), respond(validPlan())]);
+  const out = await generateEpisodePlan(ai, 'm', brand, input);
+  assert.equal(out.plan.durationSec, 16);
+  assert.equal(requests.length, 2);
+  assert.ok(requests[1].contents.includes('Previous attempt was invalid: '));
+  assert.ok(requests[1].contents.includes('bad_duration'));
+});
+
+test('throws PlanInvalidError after two invalid answers; bad JSON is no_shots', async () => {
+  const { ai } = fakeAi([{ text: 'not json' }, respond({ ...validPlan(), shots: [shot(1, 0, 8)] })]);
+  await assert.rejects(
+    generateEpisodePlan(ai, 'm', brand, input),
+    (e: unknown) => e instanceof PlanInvalidError && e.issues.includes('end_mismatch'),
+  );
+  const { ai: ai2, requests } = fakeAi([{ text: 'x' }, { text: 'y' }]);
+  await assert.rejects(
+    generateEpisodePlan(ai2, 'm', brand, input),
+    (e: unknown) => e instanceof PlanInvalidError && e.issues.join() === 'no_shots',
+  );
+  assert.ok(requests[1].contents.includes('no_shots'));
+});
+
+test('recentEpisodes: newest first, max 3, own brand, with episode only', () => {
+  const base = SEED_PACKS[0];
+  const mk = (id: string, brandId: string, createdAt: string, n?: number): ContentPack => ({
+    ...base, id, brandId, createdAt,
+    production: n === undefined ? undefined : {
+      path: 'flow', needsVoice: false, clips: [],
+      plan: { ...validPlan(), episode: { series: 'S', n, summary: '', cliffhanger: '' } },
+    },
+  });
+  const packs = [
+    mk('a', 'b1', '2026-01-01', 1), mk('b', 'b1', '2026-01-02', 2), mk('c', 'b1', '2026-01-03', 3),
+    mk('d', 'b1', '2026-01-04', 4), mk('e', 'b2', '2026-01-05', 9), mk('f', 'b1', '2026-01-06'),
+  ];
+  assert.deepEqual(recentEpisodes(packs, 'b1').map((e) => e.n), [4, 3, 2]);
+});
