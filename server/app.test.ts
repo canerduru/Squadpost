@@ -10,6 +10,7 @@ import { closeSharedBrowser } from './renderWorker.ts';
 import { worldAssetDir } from './visualWorldService.ts';
 import { SEED_BRANDS, SEED_PACKS } from '../src/data/seedData.ts';
 import type { ContentPack } from '../src/types/content.ts';
+import { splitIntoClips } from '../src/utils/flowClips.ts';
 
 // Set before server.ts loads .env.local: dotenv never overrides a variable that already exists,
 // so no real key reaches these tests and no test can call Gemini, Zernio, fal.ai or Telegram.
@@ -52,7 +53,7 @@ async function startApp(opts: { backupDir?: string; aiClient?: () => FakeAi } = 
 type FakeAi = { models: { generateContent: (request: unknown) => Promise<unknown> } };
 
 function fakeAi(responses: Array<unknown | Error>) {
-  const requests: Array<{ model: string; config?: { tools?: unknown[] } }> = [];
+  const requests: Array<{ model: string; contents?: unknown; config?: { tools?: unknown[] } }> = [];
   const client: FakeAi = {
     models: {
       generateContent: async (request) => {
@@ -453,6 +454,112 @@ test('trend ideas report an empty day and a key without Google search', async ()
     const blocked = await fetch(`${h.base}/api/gemini/trend-ideas`, json('POST', { brandId: brand.id }));
     assert.equal(blocked.status, 400);
     assert.equal((await blocked.json()).code, 'grounding_unavailable');
+  } finally {
+    await h.close();
+  }
+});
+
+// --- Episode Studio routes ---
+const episodeCast = [
+  { id: 'c1', name: 'Mira', role: 'agent', personality: 'sharp', look: 'woman, red coat', voice: '', references: [] as { path: string; publicUrl: string; view: 'front' }[] },
+];
+const epShot = (n: number, startSec: number, endSec: number) => ({
+  n, startSec, endSec, camera: 'close up', action: 'Mira opens the door', characterSlots: ['A'],
+  onScreenText: 'Kim var?', dialogue: [], sfx: '', transition: 'cut',
+});
+const epPlan = (episode: object | undefined = { series: 'S', n: 7, summary: 's', cliffhanger: 'c' }) => ({
+  durationSec: 16, turns: 2, language: 'TR', hook: 'Kapı açık', ending: 'cliffhanger', episode,
+  characters: [{ slot: 'A', castId: 'c1', description: 'Mira' }],
+  shots: [epShot(1, 0, 8), epShot(2, 8, 16)],
+});
+const planResponse = (plan: object) => ({ text: JSON.stringify({ ...plan, title: 'T', caption: 'C' }) });
+const withCast = (h: Harness, outputLanguage: 'TR' | 'EN' = 'TR') =>
+  h.db.saveBrand({ ...SEED_BRANDS[0], outputLanguage, cast: episodeCast });
+
+test('POST /api/episodes/plan validates input', async () => {
+  const h = await startApp({ aiClient: fakeAi([]).client });
+  try {
+    const plan = (body: unknown) => fetch(`${h.base}/api/episodes/plan`, json('POST', body));
+    const missing = await plan({ brandId: 'nope', idea: 'x' });
+    assert.equal(missing.status, 404);
+    assert.equal((await missing.json()).code, 'brand_not_found');
+    const noIdea = await plan({ brandId: SEED_BRANDS[0].id, idea: '   ' });
+    assert.equal(noIdea.status, 400);
+    assert.equal((await noIdea.json()).code, 'idea_missing');
+    h.db.saveBrand({ ...SEED_BRANDS[0], cast: [] });
+    const noCast = await plan({ brandId: SEED_BRANDS[0].id, idea: 'x' });
+    assert.equal(noCast.status, 400);
+    assert.equal((await noCast.json()).code, 'cast_missing');
+  } finally {
+    await h.close();
+  }
+});
+
+test('POST /api/episodes/plan returns plan, reels and clips', async () => {
+  const ai = fakeAi([planResponse(epPlan())]);
+  const h = await startApp({ aiClient: ai.client });
+  try {
+    withCast(h);
+    const res = await fetch(`${h.base}/api/episodes/plan`, json('POST', { brandId: SEED_BRANDS[0].id, idea: 'Mira finds a door' }));
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.title, 'S · Bölüm 1');
+    assert.equal(body.caption, 'C');
+    assert.equal(body.plan.episode.n, 1);
+    assert.equal(body.reels.scenes.length, body.plan.shots.length);
+    assert.deepEqual(body.clips, splitIntoClips(body.plan, false));
+    assert.equal(ai.requests.length, 1);
+    assert.ok(ai.requests[0].model);
+  } finally {
+    await h.close();
+  }
+});
+
+test('POST /api/episodes/plan continues the series numbering per brand language', async () => {
+  for (const [language, word] of [['TR', 'Bölüm'], ['EN', 'Part']] as const) {
+    const ai = fakeAi([planResponse(epPlan())]);
+    const h = await startApp({ aiClient: ai.client });
+    try {
+      withCast(h, language);
+      const previous = epPlan({ series: 'S', n: 2, summary: 's', cliffhanger: 'c' });
+      h.db.savePack({
+        ...xPack({ id: 'pack-ep-prev' }),
+        production: { path: 'flow', plan: previous as never, needsVoice: false, clips: [] },
+      });
+      const res = await fetch(`${h.base}/api/episodes/plan`, json('POST', { brandId: SEED_BRANDS[0].id, idea: 'next', continueSeries: true }));
+      const body = await res.json();
+      assert.equal(body.plan.episode.n, 3);
+      assert.equal(body.title, `S · ${word} 3`);
+      assert.ok(String(ai.requests[0].contents).includes('continues the series "S"'));
+    } finally {
+      await h.close();
+    }
+  }
+});
+
+test('POST /api/episodes/plan: two invalid plans give 502 plan_invalid with issues', async () => {
+  const bad = planResponse({ ...epPlan(), durationSec: 12 });
+  const h = await startApp({ aiClient: fakeAi([bad, bad]).client });
+  try {
+    withCast(h);
+    const res = await fetch(`${h.base}/api/episodes/plan`, json('POST', { brandId: SEED_BRANDS[0].id, idea: 'x' }));
+    assert.equal(res.status, 502);
+    const body = await res.json();
+    assert.equal(body.code, 'plan_invalid');
+    assert.ok(Array.isArray(body.issues) && body.issues.length > 0);
+  } finally {
+    await h.close();
+  }
+});
+
+test('POST /api/episodes/plan maps a Gemini timeout to 504', async () => {
+  const timeout = new Error('aborted');
+  timeout.name = 'AbortError';
+  const h = await startApp({ aiClient: fakeAi([timeout]).client });
+  try {
+    withCast(h);
+    const res = await fetch(`${h.base}/api/episodes/plan`, json('POST', { brandId: SEED_BRANDS[0].id, idea: 'x' }));
+    assert.equal(res.status, 504);
   } finally {
     await h.close();
   }

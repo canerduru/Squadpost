@@ -54,6 +54,9 @@ import {
 } from './server/promptRules.ts';
 import { buildCriticPrompt, buildRevisionNotes, parseCriticResponse, runQualityGate, type CriticScores } from './server/packCritic.ts';
 import { POST_ANGLES } from './src/utils/postAngles.ts';
+import { generateEpisodePlan, PlanInvalidError, recentEpisodes } from './server/episodeService.ts';
+import { nextEpisodeNumber, planToReels } from './src/utils/episodeRules.ts';
+import { splitIntoClips } from './src/utils/flowClips.ts';
 import { evaluateScheduleGate } from './src/utils/publishRisk.ts';
 import { availableTargets, buildPublishPlan, toZernioBody, type PlanArtifacts } from './src/utils/publishPlan.ts';
 import { markAssetsUsed } from './src/utils/reelsWorld.ts';
@@ -1614,6 +1617,48 @@ export function createApp({
       }
       res.json({ ideas });
     } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.post('/api/episodes/plan', async (req: Request, res: Response) => {
+    const { brandId, idea, continueSeries, needsVoice } = (req.body ?? {}) as Record<string, unknown>;
+    const brand = typeof brandId === 'string' && brandId ? db.getBrand(brandId) : null;
+    if (!brand) {
+      res.status(404).json({ error: 'Brand not found.', code: 'brand_not_found' });
+      return;
+    }
+    const ideaText = typeof idea === 'string' ? idea.trim() : '';
+    if (!ideaText) {
+      res.status(400).json({ error: 'Idea is required.', code: 'idea_missing' });
+      return;
+    }
+    if (!brand.cast?.length) {
+      res.status(400).json({ error: 'Add characters to this brand first.', code: 'cast_missing' });
+      return;
+    }
+    const voice = needsVoice === true;
+    try {
+      const packs = db.listPacks({ brandId: brand.id });
+      const recent = continueSeries === true ? recentEpisodes(packs, brand.id) : [];
+      const { plan, title: generatedTitle, caption } = await generateEpisodePlan(aiClient(), GEMINI_MODEL, brand, {
+        idea: ideaText,
+        continueSeries: continueSeries === true,
+        needsVoice: voice,
+        recent,
+      });
+      let title = generatedTitle;
+      if (plan.episode) {
+        plan.episode.n = nextEpisodeNumber(packs, brand.id, plan.episode.series);
+        title = `${plan.episode.series} · ${brand.outputLanguage === 'TR' ? 'Bölüm' : 'Part'} ${plan.episode.n}`;
+      }
+      res.json({ plan, title, caption, reels: planToReels(plan, caption), clips: splitIntoClips(plan, voice) });
+    } catch (err) {
+      if (err instanceof PlanInvalidError) {
+        res.status(502).json({ error: 'Gemini returned an invalid episode plan. Please try again.', code: 'plan_invalid', issues: err.issues });
+        return;
+      }
       const formatted = formatGeminiError(err);
       res.status(formatted.status).json({ error: formatted.message });
     }
