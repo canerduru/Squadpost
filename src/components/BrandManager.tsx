@@ -4,6 +4,7 @@ import { DEFAULT_FORBIDDEN_WORDS } from '../data/seedData';
 import { useLanguage } from '../i18n/LanguageContext';
 import { publishAdapter, type ZernioAccountView } from '../services/publishAdapter';
 import { renderAdapter } from '../services/renderAdapter';
+import { CastEditor } from './CastEditor';
 import VisualWorldPanel from './VisualWorldPanel';
 import type {
   BrandLogoPlacement,
@@ -53,6 +54,12 @@ export function BrandManager({
   const [importError, setImportError] = useState<string | null>(null);
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [logoUploadError, setLogoUploadError] = useState<string | null>(null);
+  const [tab, setTab] = useState<'projects' | 'characters'>(() =>
+    brands.find((b) => b.id === (activeBrandId || brands[0]?.id))?.projectType === 'ai_influencer'
+      ? 'characters'
+      : 'projects',
+  );
+  const [mascotOpenId, setMascotOpenId] = useState<string | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const logoInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -153,6 +160,25 @@ export function BrandManager({
       setDraft(selectedBrand);
     }
   }, [selectedBrand]);
+
+  const selectedKind = selectedBrand?.projectType === 'ai_influencer' ? 'characters' : 'projects';
+  useEffect(() => {
+    setTab(selectedKind);
+  }, [selectedBrand?.id, selectedKind]);
+
+  const tabBrands = brands.filter(
+    (b) => (b.projectType === 'ai_influencer' ? 'characters' : 'projects') === tab,
+  );
+
+  const selectTab = (next: 'projects' | 'characters') => {
+    setTab(next);
+    if (next !== selectedKind) {
+      const first = brands.find(
+        (b) => (b.projectType === 'ai_influencer' ? 'characters' : 'projects') === next,
+      );
+      if (first) setSelectedId(first.id);
+    }
+  };
 
   const triggerNotice = (text: string) => {
     setSaveNotice(text);
@@ -397,7 +423,35 @@ export function BrandManager({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left Project List */}
         <div className="lg:col-span-4 space-y-2 lg:sticky lg:top-[88px]">
-          {brands.map((brand) => {
+          <div role="tablist" className="grid grid-cols-2 rounded-lg bg-[#F4F4F5] p-1">
+            {(
+              [
+                { id: 'projects' as const, label: t.brands.tabProjects },
+                { id: 'characters' as const, label: t.brands.tabCharacters },
+              ] as const
+            ).map((item) => {
+              const count = brands.filter(
+                (b) => (b.projectType === 'ai_influencer' ? 'characters' : 'projects') === item.id,
+              ).length;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === item.id}
+                  onClick={() => selectTab(item.id)}
+                  className={`rounded-md px-2 py-1.5 text-xs font-medium transition-colors ${
+                    tab === item.id
+                      ? 'bg-white text-[#111111] shadow-xs'
+                      : 'text-[#666666] hover:text-[#111111]'
+                  }`}
+                >
+                  {item.label} ({count})
+                </button>
+              );
+            })}
+          </div>
+          {tabBrands.map((brand) => {
             const isSelected = brand.id === draft?.id;
             const isActiveContext = brand.id === activeBrandId;
             return (
@@ -876,6 +930,54 @@ export function BrandManager({
                   </div>
                 )}
               </div>
+
+              {(draft.projectType === 'ai_influencer' ||
+                (draft.cast?.length ?? 0) > 0 ||
+                mascotOpenId === draft.id) ? (
+                <CastEditor
+                  cast={draft.cast ?? []}
+                  onChange={(cast) => setDraft({ ...draft, cast })}
+                  onCommit={(cast) => commitDraft({ ...draft, cast })}
+                />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setMascotOpenId(draft.id)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-3 py-1.5 text-xs font-medium text-[#111111] hover:border-[#111111]"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>{t.brands.castMascotToggle}</span>
+                </button>
+              )}
+
+              {(draft.cast?.length ?? 0) > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-xs font-medium text-[#666666]">{t.brands.productionPathLabel}</div>
+                  <div className="grid grid-cols-2 max-w-xs rounded-lg bg-[#F4F4F5] p-1">
+                    {(
+                      [
+                        { id: 'flow' as const, label: t.brands.productionPathFlow },
+                        { id: 'blender' as const, label: t.brands.productionPathBlender },
+                      ] as const
+                    ).map((path) => {
+                      const active = (draft.productionPath ?? 'flow') === path.id;
+                      return (
+                        <button
+                          key={path.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => commitDraft({ ...draft, productionPath: path.id })}
+                          className={`rounded-md px-2 py-1.5 text-[11.5px] font-medium transition-colors ${
+                            active ? 'bg-white text-[#111111] shadow-xs' : 'text-[#666666] hover:text-[#111111]'
+                          }`}
+                        >
+                          {path.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </section>
 
             <section className="p-6 space-y-2">
