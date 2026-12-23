@@ -1,5 +1,5 @@
 import { Loader2, Plus, Trash2, Upload, X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { renderAdapter } from '../services/renderAdapter';
 import type { CastMember, CastReferenceView } from '../types/content';
@@ -7,63 +7,103 @@ import { flowSafeName } from '../utils/castMigration';
 
 const MAX_CAST = 4;
 const MAX_REFERENCES = 4;
+const MAX_NAME_LENGTH = 32;
 const VIEWS: CastReferenceView[] = ['front', 'side', 'full', 'expression', 'other'];
 
-const inputClass =
-  'w-full rounded-lg border border-[#EAEAEA] bg-white px-3 py-2 text-sm text-[#111111] focus:border-[#111111] focus:outline-none';
+const inputClass = (size: 'md' | 'sm' = 'md') =>
+  `w-full rounded-lg border border-[#EAEAEA] text-[#111111] focus:border-[#111111] focus:outline-none ${
+    size === 'md' ? 'bg-white px-3 py-2 text-sm' : 'rounded-md bg-[#FAFAFA] px-1.5 py-1 text-[11px]'
+  }`;
+
+export type CastUpdate = (cast: CastMember[]) => CastMember[];
 
 interface CastEditorProps {
   cast: CastMember[];
-  onChange: (next: CastMember[]) => void;
-  onCommit: (next: CastMember[]) => void;
+  onChange: (update: CastUpdate) => void;
+  onCommit: (update: CastUpdate) => void;
 }
+
+const patchMember =
+  (id: string, patch: (member: CastMember) => Partial<CastMember>): CastUpdate =>
+  (cast) =>
+    cast.map((member) => (member.id === id ? { ...member, ...patch(member) } : member));
+
+const withUniqueName =
+  (id: string): CastUpdate =>
+  (cast) => {
+    const index = cast.findIndex((member) => member.id === id);
+    if (index < 0) return cast;
+    const base = flowSafeName(cast[index].name) || `Character_${index + 1}`;
+    const taken = new Set(cast.filter((member) => member.id !== id).map((member) => member.name.toLowerCase()));
+    let name = base;
+    for (let n = 2; taken.has(name.toLowerCase()); n++) {
+      const suffix = `_${n}`;
+      name = `${base.slice(0, MAX_NAME_LENGTH - suffix.length)}${suffix}`;
+    }
+    return patchMember(id, () => ({ name }))(cast);
+  };
 
 export function CastEditor({ cast, onChange, onCommit }: CastEditorProps) {
   const { t } = useLanguage();
   const [uploadingId, setUploadingId] = useState<string | null>(null);
-  const [uploadError, setUploadError] = useState<{ id: string; message: string } | null>(null);
+  const [uploadErrorId, setUploadErrorId] = useState<string | null>(null);
+  const mounted = useRef(true);
 
-  const patchMember = (id: string, patch: Partial<CastMember>) =>
-    cast.map((member) => (member.id === id ? { ...member, ...patch } : member));
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const addMember = () =>
-    onCommit([
-      ...cast,
-      { id: `cast-${Date.now()}`, name: '', role: '', personality: '', look: '', voice: '', references: [] },
+    onCommit((current) => [
+      ...current,
+      {
+        id: `cast-${crypto.randomUUID()}`,
+        name: '',
+        role: '',
+        personality: '',
+        look: '',
+        voice: '',
+        references: [],
+      },
     ]);
 
   const uploadReference = async (member: CastMember, file: File) => {
+    setUploadErrorId(null);
+    if (!file.type.startsWith('image/')) {
+      setUploadErrorId(member.id);
+      return;
+    }
     setUploadingId(member.id);
-    setUploadError(null);
     try {
       const uploaded = await renderAdapter.uploadSceneMedia(file);
+      if (!mounted.current) return;
       onCommit(
-        patchMember(member.id, {
-          references: [
-            ...member.references,
-            {
-              path: uploaded.mediaPath,
-              publicUrl: uploaded.mediaPublicUrl,
-              view: member.references.length === 0 ? 'front' : 'other',
-            },
-          ],
-        }),
+        patchMember(member.id, (latest) =>
+          latest.references.length >= MAX_REFERENCES
+            ? {}
+            : {
+                references: [
+                  ...latest.references,
+                  {
+                    path: uploaded.mediaPath,
+                    publicUrl: uploaded.mediaPublicUrl,
+                    view: latest.references.length === 0 ? 'front' : 'other',
+                  },
+                ],
+              },
+        ),
       );
-    } catch (err) {
-      setUploadError({
-        id: member.id,
-        message: err instanceof Error && err.message ? err.message : t.brands.castRefUploadError,
-      });
+    } catch {
+      if (mounted.current) setUploadErrorId(member.id);
     } finally {
-      setUploadingId(null);
+      if (mounted.current) setUploadingId(null);
     }
   };
 
-  const textField = (
-    member: CastMember,
-    field: 'role' | 'voice',
-    label: string,
-  ) => (
+  const textField = (member: CastMember, field: 'role' | 'voice', label: string) => (
     <div>
       <label htmlFor={`${member.id}-${field}`} className="block text-xs font-medium text-[#666666] mb-1">
         {label}
@@ -72,12 +112,18 @@ export function CastEditor({ cast, onChange, onCommit }: CastEditorProps) {
         id={`${member.id}-${field}`}
         type="text"
         value={member[field]}
-        onChange={(e) => onChange(patchMember(member.id, { [field]: e.target.value }))}
-        onBlur={() => onCommit(cast)}
-        className={inputClass}
+        onChange={(e) => {
+          const value = e.target.value;
+          onChange(patchMember(member.id, () => ({ [field]: value })));
+        }}
+        onBlur={() => onCommit((current) => current)}
+        className={inputClass()}
       />
     </div>
   );
+
+  const set = (member: CastMember, field: 'personality' | 'look', value: string) =>
+    onChange(patchMember(member.id, () => ({ [field]: value })));
 
   return (
     <div className="space-y-3">
@@ -101,8 +147,11 @@ export function CastEditor({ cast, onChange, onCommit }: CastEditorProps) {
                   id={`${member.id}-name`}
                   type="text"
                   value={member.name}
-                  onChange={(e) => onChange(patchMember(member.id, { name: e.target.value }))}
-                  onBlur={() => onCommit(patchMember(member.id, { name: flowSafeName(member.name) }))}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    onChange(patchMember(member.id, () => ({ name: value })));
+                  }}
+                  onBlur={() => onCommit(withUniqueName(member.id))}
                   className="w-full rounded-lg bg-transparent px-1.5 py-2 font-mono text-sm text-[#111111] focus:outline-none"
                 />
               </div>
@@ -118,9 +167,9 @@ export function CastEditor({ cast, onChange, onCommit }: CastEditorProps) {
               id={`${member.id}-personality`}
               rows={2}
               value={member.personality}
-              onChange={(e) => onChange(patchMember(member.id, { personality: e.target.value }))}
-              onBlur={() => onCommit(cast)}
-              className={inputClass}
+              onChange={(e) => set(member, 'personality', e.target.value)}
+              onBlur={() => onCommit((current) => current)}
+              className={inputClass()}
             />
           </div>
 
@@ -132,9 +181,9 @@ export function CastEditor({ cast, onChange, onCommit }: CastEditorProps) {
               id={`${member.id}-look`}
               rows={3}
               value={member.look}
-              onChange={(e) => onChange(patchMember(member.id, { look: e.target.value }))}
-              onBlur={() => onCommit(cast)}
-              className={`${inputClass} font-mono text-xs`}
+              onChange={(e) => set(member, 'look', e.target.value)}
+              onBlur={() => onCommit((current) => current)}
+              className={`${inputClass()} font-mono text-xs`}
             />
             <p className="mt-1 text-[11px] text-[#666666]">{t.brands.castLookHint}</p>
           </div>
@@ -144,55 +193,63 @@ export function CastEditor({ cast, onChange, onCommit }: CastEditorProps) {
           <div>
             <div className="block text-xs font-medium text-[#666666] mb-1.5">{t.brands.castRefsLabel}</div>
             <div className="flex flex-wrap items-start gap-3">
-              {member.references.map((ref, index) => (
-                <div key={`${ref.path}-${index}`} className="w-24 space-y-1">
-                  <div className="relative">
-                    <img
-                      src={ref.publicUrl}
-                      alt=""
-                      className="h-24 w-24 rounded-lg border border-[#EAEAEA] object-cover"
-                    />
-                    <button
-                      type="button"
-                      aria-label={t.brands.castRefRemove}
-                      title={t.brands.castRefRemove}
-                      onClick={() =>
+              {member.references.map((ref, index) => {
+                const position = `${member.name} ${index + 1}`;
+                return (
+                  <div key={ref.path} className="w-24 space-y-1">
+                    <div className="relative">
+                      <img
+                        src={ref.publicUrl}
+                        alt={`${member.name} – ${t.brands.castRefView[ref.view]}`}
+                        className="h-24 w-24 rounded-lg border border-[#EAEAEA] object-cover"
+                      />
+                      <button
+                        type="button"
+                        aria-label={`${t.brands.castRefRemove}: ${position}`}
+                        title={t.brands.castRefRemove}
+                        onClick={() => {
+                          setUploadErrorId(null);
+                          onCommit(
+                            patchMember(member.id, (latest) => ({
+                              references: latest.references.filter((r) => r.path !== ref.path),
+                            })),
+                          );
+                        }}
+                        className="absolute -right-1.5 -top-1.5 rounded-full border border-[#EAEAEA] bg-white p-0.5 text-[#666666] hover:text-[#111111]"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
+                    <select
+                      aria-label={`${t.brands.castRefViewLabel}: ${position}`}
+                      value={ref.view}
+                      onChange={(e) => {
+                        const view = e.target.value as CastReferenceView;
                         onCommit(
-                          patchMember(member.id, {
-                            references: member.references.filter((_, i) => i !== index),
-                          }),
-                        )
-                      }
-                      className="absolute -right-1.5 -top-1.5 rounded-full border border-[#EAEAEA] bg-white p-0.5 text-[#666666] hover:text-[#111111]"
+                          patchMember(member.id, (latest) => ({
+                            references: latest.references.map((r) => (r.path === ref.path ? { ...r, view } : r)),
+                          })),
+                        );
+                      }}
+                      className={inputClass('sm')}
                     >
-                      <X className="h-3 w-3" />
-                    </button>
+                      {VIEWS.map((view) => (
+                        <option key={view} value={view}>
+                          {t.brands.castRefView[view]}
+                        </option>
+                      ))}
+                    </select>
                   </div>
-                  <select
-                    aria-label={t.brands.castRefsLabel}
-                    value={ref.view}
-                    onChange={(e) =>
-                      onCommit(
-                        patchMember(member.id, {
-                          references: member.references.map((r, i) =>
-                            i === index ? { ...r, view: e.target.value as CastReferenceView } : r,
-                          ),
-                        }),
-                      )
-                    }
-                    className="w-full rounded-md border border-[#EAEAEA] bg-[#FAFAFA] px-1.5 py-1 text-[11px] text-[#111111] focus:border-[#111111] focus:outline-none"
-                  >
-                    {VIEWS.map((view) => (
-                      <option key={view} value={view}>
-                        {t.brands.castRefView[view]}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              ))}
+                );
+              })}
 
               {member.references.length < MAX_REFERENCES && (
-                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-3 py-2 text-xs font-medium text-[#111111] hover:border-[#111111]">
+                <label
+                  aria-disabled={uploadingId !== null}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-3 py-2 text-xs font-medium text-[#111111] focus-within:border-[#111111] focus-within:ring-2 focus-within:ring-[#111111] ${
+                    uploadingId !== null ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:border-[#111111]'
+                  }`}
+                >
                   {uploadingId === member.id ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   ) : (
@@ -213,9 +270,9 @@ export function CastEditor({ cast, onChange, onCommit }: CastEditorProps) {
                 </label>
               )}
             </div>
-            {uploadError?.id === member.id && (
+            {uploadErrorId === member.id && (
               <p role="alert" className="mt-1.5 text-xs text-[#B91C1C]">
-                {uploadError.message}
+                {t.brands.castRefUploadError}
               </p>
             )}
           </div>
@@ -223,7 +280,7 @@ export function CastEditor({ cast, onChange, onCommit }: CastEditorProps) {
           <div className="flex justify-end">
             <button
               type="button"
-              onClick={() => onCommit(cast.filter((m) => m.id !== member.id))}
+              onClick={() => onCommit((current) => current.filter((m) => m.id !== member.id))}
               className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2]"
             >
               <Trash2 className="h-3.5 w-3.5" />

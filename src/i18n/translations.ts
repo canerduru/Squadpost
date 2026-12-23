@@ -554,6 +554,8 @@ export const translations = {
       castVoiceLabel: 'Voice',
       castRefsLabel: 'Reference images',
       castRefRemove: 'Remove reference',
+      castRefViewLabel: 'View',
+      tabEmpty: 'No projects in this tab yet.',
       castRefUploadError: 'Reference upload failed.',
       castRefView: {
         front: 'Front',
@@ -1296,6 +1298,8 @@ export const translations = {
       castVoiceLabel: 'Ses',
       castRefsLabel: 'Referans görseller',
       castRefRemove: 'Referansı sil',
+      castRefViewLabel: 'Açı',
+      tabEmpty: 'Bu sekmede henüz proje yok.',
       castRefUploadError: 'Referans yüklenemedi.',
       castRefView: {
         front: 'Ön',

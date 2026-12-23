@@ -1,5 +1,5 @@
 import { AlertCircle, Check, Copy, Download, Loader2, Plus, Sparkles, Trash2, Upload, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type SetStateAction } from 'react';
 import { DEFAULT_FORBIDDEN_WORDS } from '../data/seedData';
 import { useLanguage } from '../i18n/LanguageContext';
 import { publishAdapter, type ZernioAccountView } from '../services/publishAdapter';
@@ -45,7 +45,13 @@ export function BrandManager({
 }: BrandManagerProps) {
   const { t, fmt } = useLanguage();
   const [selectedId, setSelectedId] = useState<string>(activeBrandId || brands[0]?.id || '');
-  const [draft, setDraft] = useState<BrandProfile | null>(null);
+  const [draft, setDraftState] = useState<BrandProfile | null>(null);
+  const draftRef = useRef<BrandProfile | null>(null);
+  const setDraft = (next: SetStateAction<BrandProfile | null>) => {
+    const value = typeof next === 'function' ? next(draftRef.current) : next;
+    draftRef.current = value;
+    setDraftState(value);
+  };
   const [zernioAccounts, setZernioAccounts] = useState<ZernioAccountView[] | null>(null);
   const [socialMessage, setSocialMessage] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -73,8 +79,7 @@ export function BrandManager({
       ttsVoiceLabel: '',
     };
 
-  const applyArchetypePreset = (preset: BrandProjectType) => {
-    if (!draft) return;
+  const withArchetype = (draft: BrandProfile, preset: BrandProjectType): BrandProfile => {
     const presetFormats: Record<BrandProjectType, FormatSelection> = {
       ai_influencer: { xPost: false, carousel: true, reels: true },
       founder_ig: { xPost: false, carousel: true, reels: true },
@@ -83,7 +88,7 @@ export function BrandManager({
       custom: draft.defaultFormats ?? { xPost: true, carousel: true, reels: true },
     };
     const existingPersona = ensurePersona(draft);
-    const next: BrandProfile = {
+    return {
       ...draft,
       projectType: preset,
       defaultFormats: presetFormats[preset],
@@ -94,7 +99,11 @@ export function BrandManager({
             ? { ...existingPersona, enabled: false }
             : existingPersona,
     };
-    commitDraft(next);
+  };
+
+  const applyArchetypePreset = (preset: BrandProjectType) => {
+    if (!draft) return;
+    commitDraft(withArchetype(draft, preset));
   };
 
   const updatePersona = (patch: Partial<BrandStoryPersona>, commitNow = false) => {
@@ -285,7 +294,7 @@ export function BrandManager({
       },
       updatedAt: new Date().toISOString(),
     };
-    onSaveBrand(created);
+    onSaveBrand(tab === 'characters' ? withArchetype(created, 'ai_influencer') : created);
     setSelectedId(created.id);
     onSelectActiveBrand(created.id);
     triggerNotice(fmt(t.brands.noticeCreated, { name: created.name }));
@@ -423,7 +432,7 @@ export function BrandManager({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left Project List */}
         <div className="lg:col-span-4 space-y-2 lg:sticky lg:top-[88px]">
-          <div role="tablist" className="grid grid-cols-2 rounded-lg bg-[#F4F4F5] p-1">
+          <div role="group" aria-label={`${t.brands.tabProjects} / ${t.brands.tabCharacters}`} className="grid grid-cols-2 rounded-lg bg-[#F4F4F5] p-1">
             {(
               [
                 { id: 'projects' as const, label: t.brands.tabProjects },
@@ -437,8 +446,7 @@ export function BrandManager({
                 <button
                   key={item.id}
                   type="button"
-                  role="tab"
-                  aria-selected={tab === item.id}
+                  aria-pressed={tab === item.id}
                   onClick={() => selectTab(item.id)}
                   className={`rounded-md px-2 py-1.5 text-xs font-medium transition-colors ${
                     tab === item.id
@@ -451,6 +459,9 @@ export function BrandManager({
               );
             })}
           </div>
+          {tabBrands.length === 0 && (
+            <p className="px-1 py-3 text-xs text-[#666666]">{t.brands.tabEmpty}</p>
+          )}
           {tabBrands.map((brand) => {
             const isSelected = brand.id === draft?.id;
             const isActiveContext = brand.id === activeBrandId;
@@ -935,9 +946,17 @@ export function BrandManager({
                 (draft.cast?.length ?? 0) > 0 ||
                 mascotOpenId === draft.id) ? (
                 <CastEditor
+                  key={draft.id}
                   cast={draft.cast ?? []}
-                  onChange={(cast) => setDraft({ ...draft, cast })}
-                  onCommit={(cast) => commitDraft({ ...draft, cast })}
+                  onChange={(update) =>
+                    setDraft((current) =>
+                      current?.id === draft.id ? { ...current, cast: update(current.cast ?? []) } : current,
+                    )
+                  }
+                  onCommit={(update) => {
+                    const current = draftRef.current;
+                    if (current?.id === draft.id) commitDraft({ ...current, cast: update(current.cast ?? []) });
+                  }}
                 />
               ) : (
                 <button
@@ -952,8 +971,14 @@ export function BrandManager({
 
               {(draft.cast?.length ?? 0) > 0 && (
                 <div className="space-y-1.5">
-                  <div className="text-xs font-medium text-[#666666]">{t.brands.productionPathLabel}</div>
-                  <div className="grid grid-cols-2 max-w-xs rounded-lg bg-[#F4F4F5] p-1">
+                  <div id="production-path-label" className="text-xs font-medium text-[#666666]">
+                    {t.brands.productionPathLabel}
+                  </div>
+                  <div
+                    role="group"
+                    aria-labelledby="production-path-label"
+                    className="grid grid-cols-2 max-w-xs rounded-lg bg-[#F4F4F5] p-1"
+                  >
                     {(
                       [
                         { id: 'flow' as const, label: t.brands.productionPathFlow },
