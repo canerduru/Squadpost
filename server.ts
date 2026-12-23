@@ -1713,15 +1713,20 @@ export function createApp({
       }
       const ai = aiClient();
       const items = [];
+      let analysisError: unknown = null;
       for (const short of rankShorts([...pool.values()], 3)) {
         const url = `https://www.youtube.com/shorts/${short.videoId}`;
-        const analysis = await analyzeShort(ai, GEMINI_MODEL, url);
+        const analysis = await analyzeShort(ai, GEMINI_MODEL, url).catch((err) => {
+          analysisError = err;
+          return null;
+        });
         if (!analysis) continue;
         items.push({
           analysis,
           evidence: { url, title: short.title, channel: short.channelTitle, publishedAt: short.publishedAt, views: short.views, subscribers: short.subscribers },
         });
       }
+      if (items.length === 0 && analysisError) throw analysisError;
       const suggestions = await suggestEpisodes(ai, GEMINI_LITE_MODEL, brand, items);
       if (suggestions.length === 0) {
         res.json({ suggestions: [], createdAt: null, cached: false });

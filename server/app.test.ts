@@ -624,13 +624,15 @@ test('POST /api/episodes/plan maps a Gemini timeout to 504', async () => {
 const suggestionAnalysis = { hook: '0–2 s: a door slams', turns: 2, ending: 'cliffhanger', structure: '0–8 s setup', whyItWorks: 'Guess: tension' };
 const suggestionsJson = { suggestions: [{ title: 'Kapı', story: 'Mira bir kapı bulur.', slots: ['Mira'], turns: 2, sourceIndex: 1 }] };
 
-function suggestionAi() {
+function suggestionAi(opts: { failAnalysisOf?: string } = {}) {
   const requests: unknown[] = [];
   const client: FakeAi = {
     models: {
       generateContent: async (request) => {
         requests.push(request);
-        const isAnalysis = JSON.stringify((request as { contents?: unknown }).contents).includes('fileData');
+        const contents = JSON.stringify((request as { contents?: unknown }).contents);
+        const isAnalysis = contents.includes('fileData');
+        if (isAnalysis && opts.failAnalysisOf && contents.includes(opts.failAnalysisOf)) throw new Error('Request contains an invalid argument.');
         return { text: JSON.stringify(isAnalysis ? suggestionAnalysis : suggestionsJson) };
       },
     },
@@ -638,7 +640,7 @@ function suggestionAi() {
   return { client: () => client, requests };
 }
 
-function youtubeFake(opts: { quota?: boolean } = {}) {
+function youtubeFake(opts: { quota?: boolean; two?: boolean } = {}) {
   const urls: string[] = [];
   const impl = (async (input: string | URL) => {
     const url = new URL(String(input));
@@ -646,10 +648,20 @@ function youtubeFake(opts: { quota?: boolean } = {}) {
     const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
     if (opts.quota) return new Response(JSON.stringify({ error: { errors: [{ reason: 'quotaExceeded' }] } }), { status: 403 });
     if (url.pathname.endsWith('/search')) {
-      return ok({ items: [{ id: { videoId: 'vid1' }, snippet: { title: 'Door', channelId: 'ch1', channelTitle: 'Chan', publishedAt: '2026-12-20T00:00:00Z' } }] });
+      const items = [{ id: { videoId: 'vid1' }, snippet: { title: 'Door', channelId: 'ch1', channelTitle: 'Chan', publishedAt: '2026-12-20T00:00:00Z' } }];
+      if (opts.two) items.push({ id: { videoId: 'vid2' }, snippet: { title: 'Key', channelId: 'ch2', channelTitle: 'Chan2', publishedAt: '2026-12-21T00:00:00Z' } });
+      return ok({ items });
     }
-    if (url.pathname.endsWith('/videos')) return ok({ items: [{ id: 'vid1', contentDetails: { duration: 'PT30S' }, statistics: { viewCount: '50000' } }] });
-    if (url.pathname.endsWith('/channels')) return ok({ items: [{ id: 'ch1', statistics: { subscriberCount: '2000' } }] });
+    if (url.pathname.endsWith('/videos')) {
+      const items = [{ id: 'vid1', contentDetails: { duration: 'PT30S' }, statistics: { viewCount: '50000' } }];
+      if (opts.two) items.push({ id: 'vid2', contentDetails: { duration: 'PT20S' }, statistics: { viewCount: '40000' } });
+      return ok({ items });
+    }
+    if (url.pathname.endsWith('/channels')) {
+      const items = [{ id: 'ch1', statistics: { subscriberCount: '2000' } }];
+      if (opts.two) items.push({ id: 'ch2', statistics: { subscriberCount: '3000' } });
+      return ok({ items });
+    }
     return new Response('{}', { status: 404 });
   }) as typeof fetch;
   return { impl, urls };
@@ -739,6 +751,33 @@ test('POST /api/episodes/suggestions searches, analyzes and saves suggestions', 
     assert.equal(ai.requests.length, 2, 'one analysis for the deduped short, one suggestions call');
   } finally {
     await h.close();
+  }
+});
+
+test('POST /api/episodes/suggestions skips a short Gemini cannot analyze and fails only when all do', async () => {
+  const yt = youtubeFake({ two: true });
+  const partial = suggestionAi({ failAnalysisOf: 'vid1' });
+  const h = await startApp({ aiClient: partial.client, youtubeFetch: yt.impl });
+  try {
+    withTrendCast(h);
+    await withYoutubeKey('yt-key', async () => {
+      const res = await fetch(`${h.base}/api/episodes/suggestions`, json('POST', { brandId: SEED_BRANDS[0].id }));
+      assert.equal(res.status, 200);
+      assert.equal((await res.json()).suggestions[0].evidence[0].url, 'https://www.youtube.com/shorts/vid2');
+    });
+  } finally {
+    await h.close();
+  }
+  const allFail = await startApp({ aiClient: suggestionAi({ failAnalysisOf: 'shorts/' }).client, youtubeFetch: yt.impl });
+  try {
+    withTrendCast(allFail);
+    await withYoutubeKey('yt-key', async () => {
+      const res = await fetch(`${allFail.base}/api/episodes/suggestions`, json('POST', { brandId: SEED_BRANDS[0].id }));
+      assert.ok(res.status >= 400);
+    });
+    assert.equal(allFail.db.getEpisodeSuggestions(SEED_BRANDS[0].id), null);
+  } finally {
+    await allFail.close();
   }
 });
 
