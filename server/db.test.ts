@@ -166,6 +166,39 @@ test('opening a DB migrates a legacy persona into the cast and rewrites the stor
   }
 });
 
+test('opening a DB survives odd profile_ext_json rows and strips empty legacy persona fields', () => {
+  const dbPath = createTempDbPath();
+  try {
+    createBrandDb(dbPath).close();
+    const [a, b, c] = SEED_BRANDS.map((brand) => brand.id);
+    const raw = new DatabaseSync(dbPath);
+    const set = raw.prepare('UPDATE brands SET profile_ext_json = ? WHERE id = ?');
+    set.run('null', a);
+    set.run('[]', b);
+    set.run(
+      JSON.stringify({
+        storyPersona: { enabled: true, characterName: '', characterRole: '', visualIdentityPrompt: '', narratorMode: 'character' },
+      }),
+      c,
+    );
+    raw.close();
+
+    const reopened = createBrandDb(dbPath);
+    try {
+      assert.equal(reopened.getBrand(c)?.cast, undefined);
+      assert.equal(reopened.getBrand(a)?.id, a);
+    } finally {
+      reopened.close();
+    }
+    const check = new DatabaseSync(dbPath);
+    const row = check.prepare('SELECT profile_ext_json FROM brands WHERE id = ?').get(c) as { profile_ext_json: string };
+    check.close();
+    assert.doesNotMatch(row.profile_ext_json, /characterName|"cast"/);
+  } finally {
+    fs.rmSync(path.dirname(dbPath), { recursive: true, force: true });
+  }
+});
+
 test('pack production round-trips and survives a save that omits it', () => {
   const db = createBrandDb(':memory:');
   try {
@@ -200,6 +233,9 @@ test('pack production round-trips and survives a save that omits it', () => {
 
     const { production: _drop, ...without } = pack;
     db.savePack(without);
+    assert.deepEqual(db.getPack('pack-production')?.production, production);
+
+    db.savePack({ ...without, production: 'junk' as never });
     assert.deepEqual(db.getPack('pack-production')?.production, production);
   } finally {
     db.close();

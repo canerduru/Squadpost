@@ -105,7 +105,8 @@ function rowToBrand(row: BrandRow): BrandProfile {
   let ext: BrandExtPayload = {};
   if (row.profile_ext_json) {
     try {
-      ext = JSON.parse(row.profile_ext_json) as BrandExtPayload;
+      const parsed: unknown = JSON.parse(row.profile_ext_json);
+      if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) ext = parsed as BrandExtPayload;
     } catch {
       ext = {};
     }
@@ -382,22 +383,35 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
     db.exec('ALTER TABLE packs ADD COLUMN production_json TEXT;');
   }
 
+  function runInTransaction<T>(fn: () => T): T {
+    db.exec('BEGIN');
+    try {
+      const result = fn();
+      db.exec('COMMIT');
+      return result;
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+
   const legacyBrandRows = db.prepare('SELECT id, profile_ext_json FROM brands').all() as Array<{
     id: string;
     profile_ext_json: string;
   }>;
-  for (const row of legacyBrandRows) {
-    let parsed: BrandExtPayload;
-    try {
-      parsed = JSON.parse(row.profile_ext_json) as BrandExtPayload;
-    } catch {
-      continue;
+  const updateBrandExtStmt = db.prepare('UPDATE brands SET profile_ext_json = ? WHERE id = ?');
+  runInTransaction(() => {
+    for (const row of legacyBrandRows) {
+      try {
+        const parsed: unknown = JSON.parse(row.profile_ext_json);
+        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) continue;
+        const { ext, changed } = migrateLegacyPersona(parsed as BrandExtPayload);
+        if (changed) updateBrandExtStmt.run(JSON.stringify(ext), row.id);
+      } catch {
+        continue;
+      }
     }
-    const { ext, changed } = migrateLegacyPersona(parsed);
-    if (changed) {
-      db.prepare('UPDATE brands SET profile_ext_json = ? WHERE id = ?').run(JSON.stringify(ext), row.id);
-    }
-  }
+  });
 
   const upsertBrandStmt = db.prepare(`
     INSERT INTO brands (
@@ -453,18 +467,6 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
     INSERT INTO workspace_meta (key, value) VALUES (?, ?)
     ON CONFLICT(key) DO UPDATE SET value = excluded.value
   `);
-
-  function runInTransaction<T>(fn: () => T): T {
-    db.exec('BEGIN');
-    try {
-      const result = fn();
-      db.exec('COMMIT');
-      return result;
-    } catch (err) {
-      db.exec('ROLLBACK');
-      throw err;
-    }
-  }
 
   function insertSeedData() {
     SEED_BRANDS.forEach((brand, index) => {
@@ -656,7 +658,10 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
       const stored = this.getPack(pack.id);
       const postedLinks = sanitizePostedLinks({ ...stored?.postedLinks, ...(rawLinks ?? {}) });
       const trendSource = rawTrend === undefined ? stored?.trendSource : sanitizeTrendSource(rawTrend);
-      const production = rawProduction === undefined ? stored?.production : rawProduction;
+      const production =
+        typeof rawProduction === 'object' && rawProduction !== null && !Array.isArray(rawProduction)
+          ? rawProduction
+          : stored?.production;
       const updated: ContentPack = {
         ...rest,
         ...(isPostAngle(rawAngle) ? { angle: rawAngle } : {}),
