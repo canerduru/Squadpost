@@ -219,7 +219,7 @@ export function TodayView({ brands, packs, brandScope, health, onOpenPack, onQui
                         <button
                           type="button"
                           onClick={() => onOpenPack(pack.id)}
-                          className="mt-1 block max-w-full truncate text-left text-[15px] font-semibold text-[#F1F5F9] hover:text-[#93C5FD]"
+                          className="mt-1 block max-w-full text-left line-clamp-2 text-[15px] font-semibold text-[#F1F5F9] hover:text-[#93C5FD]"
                         >
                           {pack.title}
                         </button>
@@ -298,7 +298,7 @@ export function TodayView({ brands, packs, brandScope, health, onOpenPack, onQui
                         <button
                           type="button"
                           onClick={() => onOpenPack(pack.id)}
-                          className="mt-1 block max-w-full truncate text-left text-[15px] font-semibold text-[#F1F5F9] hover:text-[#93C5FD]"
+                          className="mt-1 block max-w-full text-left line-clamp-2 text-[15px] font-semibold text-[#F1F5F9] hover:text-[#93C5FD]"
                         >
                           {pack.title}
                         </button>
