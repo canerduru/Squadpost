@@ -1252,7 +1252,7 @@ export function ApprovalQueue({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
                     {/* Live Pay-Per-Use Cost Estimator Chip */}
                     {costEstimate && (
                       <div
