@@ -2373,15 +2373,20 @@ export function ApprovalQueue({
                     <p className="text-xs text-[#444444]">
                       {publishPreview.live ? t.publish.previewLive : t.publish.previewLocal}
                     </p>
+                    {publishPreview.guardrailError && (
+                      // Hard guardrails block planning with or without a posting account.
+                      <p role="alert" className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs text-[#B91C1C]">
+                        {publishPreview.guardrailError}
+                      </p>
+                    )}
                     <section className="space-y-1">
                       <h4 className="text-xs font-semibold text-[#111111]">
                         {publishPreview.live ? t.publish.previewProblems : t.publish.previewProblemsLocal}
                       </h4>
-                      {publishPreview.problems.length === 0 && !publishPreview.guardrailError ? (
+                      {publishPreview.problems.length === 0 ? (
                         <p className="text-xs text-[#15803D]">{t.publish.previewNothingToFix}</p>
                       ) : (
                         <ul className={`list-disc space-y-0.5 pl-4 text-xs ${publishPreview.live ? 'text-[#B91C1C]' : 'text-[#94A3B8]'}`}>
-                          {publishPreview.guardrailError && <li>{publishPreview.guardrailError}</li>}
                           {publishPreview.problems.map((problem) => (
                             <li key={`${problem.target}-${problem.code}`}>{planProblemText(t, problem)}</li>
                           ))}
