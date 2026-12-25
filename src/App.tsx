@@ -538,6 +538,7 @@ export default function App() {
               brandFilter={brandScope}
               onSelectBrandFilter={handleSelectScope}
               onSelectScheduledPack={openPackInQueue}
+              zernioConfigured={health.zernioConfigured}
             />
           )}
 
@@ -557,6 +558,7 @@ export default function App() {
             <SystemHandoff
               brandCount={brands.length}
               packCount={packs.length}
+              packs={packs}
               onResetDemoData={handleResetDemoData}
             />
           )}

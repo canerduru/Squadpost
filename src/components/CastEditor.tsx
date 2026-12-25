@@ -5,6 +5,7 @@ import { describeLook } from '../services/episodeAdapter';
 import { renderAdapter } from '../services/renderAdapter';
 import type { CastMember, CastReferenceView } from '../types/content';
 import { flowSafeName } from '../utils/castMigration';
+import { PaidTag } from './CostTag';
 
 const MAX_CAST = 4;
 const MAX_REFERENCES = 4;
@@ -216,6 +217,7 @@ export function CastEditor({ brandId, cast, onChange, onCommit }: CastEditorProp
                 <Sparkles className="h-3.5 w-3.5" />
               )}
               <span>{t.brands.castDescribeLook}</span>
+              <PaidTag />
             </button>
             {describeError?.id === member.id && (
               <p role="alert" className="mt-1.5 text-xs text-[#B91C1C]">

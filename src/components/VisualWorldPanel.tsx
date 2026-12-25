@@ -8,6 +8,7 @@ import {
   regenerateWorldSamples,
 } from '../services/geminiService';
 import type { BrandProfile, VisualFamily, VisualWorld, WorldPeopleRule } from '../types/content';
+import { PaidTag } from './CostTag';
 
 interface VisualWorldPanelProps {
   brand: BrandProfile;
@@ -90,6 +91,7 @@ export default function VisualWorldPanel({ brand, onCommit }: VisualWorldPanelPr
           <span>
             {busy === 'draft' ? t.brands.worldCreating : world ? t.brands.worldRecreate : t.brands.worldCreate}
           </span>
+          <PaidTag />
         </button>
       </div>
 
@@ -192,6 +194,7 @@ export default function VisualWorldPanel({ brand, onCommit }: VisualWorldPanelPr
                       <RefreshCw className="h-3.5 w-3.5" />
                     )}
                     <span>{t.brands.worldRegenSamples}</span>
+                    <PaidTag />
                   </button>
                 </div>
                 {samples.length > 0 && (
@@ -229,6 +232,7 @@ export default function VisualWorldPanel({ brand, onCommit }: VisualWorldPanelPr
                       ? t.brands.worldCompleting
                       : fmt(t.brands.worldCompletePlates, { count: missingPlates })}
                   </span>
+                  <PaidTag />
                 </button>
               )}
             </div>
@@ -247,6 +251,7 @@ export default function VisualWorldPanel({ brand, onCommit }: VisualWorldPanelPr
               >
                 {busy === 'approve' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
                 <span>{busy === 'approve' ? t.brands.worldApproving : t.brands.worldApprove}</span>
+                <PaidTag />
               </button>
             </div>
           )}

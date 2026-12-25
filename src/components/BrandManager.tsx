@@ -27,6 +27,7 @@ import {
   safeColorInputValue,
   validateAndParseBrandJson,
 } from '../utils/studioHelpers';
+import { PageHeader } from './PageHeader';
 
 interface BrandManagerProps {
   brands: BrandProfile[];
@@ -51,6 +52,11 @@ export function BrandManager({
 }: BrandManagerProps) {
   const { t, fmt } = useLanguage();
   const [selectedId, setSelectedId] = useState<string>(activeBrandId || brands[0]?.id || '');
+  // The sidebar picker, Create or the Map moving the active brand opens it here too. Fields save on blur,
+  // so clicking the picker has already saved what was typed.
+  useEffect(() => {
+    if (activeBrandId && brands.some((b) => b.id === activeBrandId)) setSelectedId(activeBrandId);
+  }, [activeBrandId]);
   const [draft, setDraftState] = useState<BrandProfile | null>(null);
   const draftRef = useRef<BrandProfile | null>(null);
   const [committed, setCommitted] = useState<BrandProfile | null>(null);
@@ -442,23 +448,20 @@ export function BrandManager({
 
   return (
     <div className="space-y-6 pb-16">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="font-display text-2xl font-semibold tracking-tight text-[#111111]">
-            {t.brands.heading}
-          </h2>
-          <p className="mt-1 text-sm text-[#666666]">{t.brands.subtitle}</p>
-        </div>
-
-        <button
-          type="button"
-          onClick={handleAddBrand}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[#111111] px-4 py-2 text-xs font-medium text-white hover:bg-[#262626] transition-colors whitespace-nowrap"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          <span>{t.brands.addBrandButton}</span>
-        </button>
-      </div>
+      <PageHeader
+        title={t.brands.heading}
+        subtitle={t.brands.subtitle}
+        actions={
+          <button
+            type="button"
+            onClick={handleAddBrand}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#2563EB] px-3.5 text-sm font-semibold text-white transition-colors hover:bg-[#1D4ED8] whitespace-nowrap"
+          >
+            <Plus className="h-4 w-4" />
+            <span>{t.brands.addBrandButton}</span>
+          </button>
+        }
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left Project List */}
@@ -736,7 +739,7 @@ export function BrandManager({
                         key={lang}
                         type="button"
                         onClick={() => commitDraft({ ...draft, outputLanguage: lang })}
-                        className={`rounded-md px-4 py-1.5 font-mono text-xs font-medium transition-colors whitespace-nowrap ${
+                        className={`rounded-md px-4 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
                           draft.outputLanguage === lang
                             ? 'bg-white text-[#111111] shadow-xs'
                             : 'text-[#666666] hover:text-[#111111]'
@@ -1128,7 +1131,7 @@ export function BrandManager({
                 {draft.forbiddenWords.map((word) => (
                   <span
                     key={word}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-[#EAEAEA] bg-[#FAFAFA] px-2.5 py-1 font-mono text-xs text-[#111111]"
+                    className="inline-flex items-center gap-1.5 rounded-md border border-[#EAEAEA] bg-[#FAFAFA] px-2.5 py-1 text-xs text-[#111111]"
                   >
                     <span>{word}</span>
                     <button
@@ -1463,7 +1466,7 @@ export function BrandManager({
                           className="max-h-full max-w-full object-contain"
                         />
                       </div>
-                      <span className="font-mono text-xs text-[#666666]">
+                      <span className="text-xs text-[#666666]">
                         {t.brands.vkitLogoDefaultsLabel}
                       </span>
                     </div>
