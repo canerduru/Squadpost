@@ -4,7 +4,6 @@ import { evaluatePackGuardrails } from './contentGuardrails';
 import { countGuardrailWarnings } from './packOverview';
 import { packPublishTime } from './posting';
 import { assessContentRisks } from './publishRisk';
-import { estimatePackCost } from './studioHelpers';
 
 export type CheckState = 'clean' | 'warn' | 'risk';
 
@@ -12,7 +11,6 @@ export interface ReviewItem {
   pack: ContentPack;
   checks: CheckState;
   issueCount: number;
-  costUsd: number;
 }
 
 export type NextStep =
@@ -36,7 +34,6 @@ export interface TodayView {
   review: ReviewItem[];
   plannedToday: ContentPack[];
   week: WeekDay[];
-  monthCost: { totalUsd: number; byBrand: Array<{ brandId: string; usd: number }> };
   draftCount: number;
 }
 
@@ -71,7 +68,7 @@ function reviewItem(pack: ContentPack, brand: BrandProfile | undefined, allPacks
   const risks = assessContentRisks(pack, allPacks);
   const issueCount = countGuardrailWarnings(guardrails) + risks.length;
   const checks: CheckState = risks.some((r) => r.severity === 'red') ? 'risk' : issueCount > 0 ? 'warn' : 'clean';
-  return { pack, checks, issueCount, costUsd: estimatePackCost(pack, guardrails).totalUsd };
+  return { pack, checks, issueCount };
 }
 
 export function buildTodayView({ packs, brands, scope, now, geminiConfigured, zernioConfigured }: TodayInput): TodayView {
@@ -120,21 +117,11 @@ export function buildTodayView({ packs, brands, scope, now, geminiConfigured, ze
     };
   });
 
-  const usdByBrand = new Map<string, number>();
-  for (const pack of scoped) {
-    const created = new Date(pack.createdAt);
-    if (created.getFullYear() !== now.getFullYear() || created.getMonth() !== now.getMonth()) continue;
-    const usd = estimatePackCost(pack, guardrailsFor(pack, brandById.get(pack.brandId))).totalUsd;
-    usdByBrand.set(pack.brandId, (usdByBrand.get(pack.brandId) ?? 0) + usd);
-  }
-  const byBrand = [...usdByBrand].map(([brandId, usd]) => ({ brandId, usd })).sort((a, b) => b.usd - a.usd);
-
   return {
     nextStep,
     review,
     plannedToday,
     week,
-    monthCost: { totalUsd: byBrand.reduce((sum, b) => sum + b.usd, 0), byBrand },
     draftCount: review.length,
   };
 }

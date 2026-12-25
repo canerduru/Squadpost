@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { draftCountsByBrand, packsInScope, scopeAfterBrandChange, scopeForOpenedPack } from './brandScope';
+import {
+  draftCountsByBrand,
+  packsInScope,
+  scopeAfterBrandChange,
+  scopeForOpenedPack,
+  scopeFromStorage,
+  scopeStorageValue,
+} from './brandScope';
 
 const p = (id: string, brandId: string, status: 'draft' | 'approved' = 'draft') => ({ id, brandId, status });
 
@@ -23,4 +30,18 @@ test('opening a pack of another brand widens the scope so the queue can show it'
 
 test('draftCountsByBrand counts drafts only', () => {
   assert.deepEqual(draftCountsByBrand([p('1', 'a'), p('2', 'a'), p('3', 'b', 'approved')]), { a: 2 });
+});
+
+test('the stored picker mode restores one brand only when that brand still exists', () => {
+  const brands = [{ id: 'a' }, { id: 'b' }];
+  assert.equal(scopeFromStorage('brand', 'b', brands), 'b');
+  assert.equal(scopeFromStorage('all', 'b', brands), 'all');
+  assert.equal(scopeFromStorage(null, 'b', brands), 'all');
+  assert.equal(scopeFromStorage('brand', 'gone', brands), 'all');
+  assert.equal(scopeFromStorage('brand', null, brands), 'all');
+});
+
+test('scopeStorageValue keeps only the mode; the brand itself lives in the active brand', () => {
+  assert.equal(scopeStorageValue('all'), 'all');
+  assert.equal(scopeStorageValue('a'), 'brand');
 });

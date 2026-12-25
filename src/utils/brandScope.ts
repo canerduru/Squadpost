@@ -20,3 +20,19 @@ export function draftCountsByBrand(packs: Pick<ContentPack, 'brandId' | 'status'
   for (const pack of packs) if (pack.status === 'draft') counts[pack.brandId] = (counts[pack.brandId] ?? 0) + 1;
   return counts;
 }
+
+// The picker keeps only its mode in localStorage; the brand itself is the server's active brand,
+// so the stored data keeps its old meaning and an older build simply ignores the mode.
+export const BRAND_SCOPE_STORAGE_KEY = 'squadpost.v1.brandScope';
+
+export function scopeFromStorage(
+  storedMode: string | null,
+  activeBrandId: string | null,
+  brands: Array<{ id: string }>,
+): BrandScope {
+  return storedMode === 'brand' && activeBrandId && brands.some((b) => b.id === activeBrandId) ? activeBrandId : 'all';
+}
+
+export function scopeStorageValue(scope: BrandScope): 'all' | 'brand' {
+  return scope === 'all' ? 'all' : 'brand';
+}

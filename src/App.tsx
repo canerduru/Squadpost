@@ -11,7 +11,15 @@ import { SystemHandoff } from './components/SystemHandoff';
 import { TodayView, type HealthFlags } from './components/TodayView';
 import { useLanguage } from './i18n/LanguageContext';
 import { storageService } from './services/storageService';
-import { draftCountsByBrand, scopeAfterBrandChange, scopeForOpenedPack, type BrandScope } from './utils/brandScope';
+import {
+  BRAND_SCOPE_STORAGE_KEY,
+  draftCountsByBrand,
+  scopeAfterBrandChange,
+  scopeForOpenedPack,
+  scopeFromStorage,
+  scopeStorageValue,
+  type BrandScope,
+} from './utils/brandScope';
 import { createPendingSaves, planUnloadSaves } from './utils/pendingSaves';
 import type {
   ActiveSection,
@@ -22,6 +30,14 @@ import type {
 
 const SAVE_DEBOUNCE_MS = 500;
 const SAVE_RETRY_MS = 5000;
+
+function readStoredScopeMode(): string | null {
+  try {
+    return window.localStorage.getItem(BRAND_SCOPE_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
 
 export default function App() {
   const { t } = useLanguage();
@@ -126,6 +142,7 @@ export default function App() {
           ? storedBrandId
           : loadedBrands[0]?.id ?? '';
       setActiveBrandId(validActive);
+      setBrandScope(scopeFromStorage(readStoredScopeMode(), storedBrandId, loadedBrands));
       setSelectedPackId(loadedPacks[0]?.id ?? null);
       setIsHydrated(true);
     } catch (err) {
@@ -198,10 +215,21 @@ export default function App() {
     [packs],
   );
 
+  // Working on a brand elsewhere (Create, Brands, the Map) also moves a one-brand picker to it.
   const handleSelectBrand = (brandId: string) => {
     setActiveBrandId(brandId);
+    setBrandScope((scope) => scopeAfterBrandChange(scope, brandId));
     void storageService.setActiveBrandId(brandId);
   };
+
+  useEffect(() => {
+    if (!isHydrated) return;
+    try {
+      window.localStorage.setItem(BRAND_SCOPE_STORAGE_KEY, scopeStorageValue(brandScope));
+    } catch {
+      // Private mode or full storage: the picker simply opens on all brands next time.
+    }
+  }, [brandScope, isHydrated]);
 
   const handleSelectScope = (scope: BrandScope) => {
     setBrandScope(scope);
@@ -456,9 +484,6 @@ export default function App() {
               brandScope={brandScope}
               health={health}
               onOpenPack={openPackInQueue}
-              onQuickApprove={(packId) => {
-                void handleUpdatePackStatus(packId, 'approved');
-              }}
               onNavigate={navigate}
             />
           )}
@@ -482,10 +507,7 @@ export default function App() {
             <CreateStudio
               brands={brands}
               activeBrandId={activeBrandId}
-              onSelectBrand={(brandId) => {
-                handleSelectBrand(brandId);
-                setBrandScope((scope) => scopeAfterBrandChange(scope, brandId));
-              }}
+              onSelectBrand={handleSelectBrand}
               onPackGenerated={handlePackGenerated}
               hasEpisodes={packs.some((p) => p.brandId === activeBrandId && p.production?.plan.episode)}
             />

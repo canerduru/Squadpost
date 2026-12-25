@@ -33,7 +33,7 @@ test('review lists drafts in scope, the longest waiting first, with their check 
   const other = pack('o', { status: 'scheduled', scheduledFor: at(28, 9), xPost: x(LONG) });
   const v = view([clean, link, dup, other, pack('b1', { brandId: 'b', updatedAt: at(19, 9) })], { scope: 'a' });
   assert.deepEqual(v.review.map((r) => [r.pack.id, r.checks]), [['link', 'warn'], ['clean', 'clean'], ['dup', 'risk']]);
-  assert.equal(v.review[1].costUsd, 0.015);
+  assert.deepEqual(Object.keys(v.review[1]).sort(), ['checks', 'issueCount', 'pack']);
   assert.equal(v.draftCount, 3);
 });
 
@@ -68,18 +68,6 @@ test('week runs Monday to Sunday with counts and up to three brands a day', () =
   assert.deepEqual(week.map((d) => d.count), [2, 0, 0, 0, 0, 1, 0]);
   assert.deepEqual(week[0].brandIds, ['a', 'b']);
   assert.equal(week.findIndex((d) => d.isToday), 5);
-});
-
-test('month cost sums the estimate of packs created this month in scope, per brand', () => {
-  const packs = [
-    pack('1', { xPost: x('No link here.') }),
-    pack('2', { brandId: 'b', xPost: x('Link https://example.com') }),
-    pack('3', { createdAt: new Date(2026, 10, 30).toISOString(), xPost: x('Last month.') }),
-  ];
-  const cost = view(packs).monthCost;
-  assert.equal(cost.totalUsd.toFixed(3), '0.215');
-  assert.deepEqual(cost.byBrand.map((b) => b.brandId), ['b', 'a']);
-  assert.equal(view(packs, { scope: 'a' }).monthCost.totalUsd, 0.015);
 });
 
 test('dayKey uses the local calendar day', () => {

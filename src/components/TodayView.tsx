@@ -1,9 +1,8 @@
-import { ArrowRight, ArrowUpRight, CheckCircle2, Info, Map as MapIcon, Plus } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Info, Map as MapIcon, Plus } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
 import type { ActiveSection, BrandProfile, ContentPack, QueueStatus } from '../types/content';
-import { packsInScope, type BrandScope } from '../utils/brandScope';
-import { localMonth, monthlyBudget, monthlyCreditEstimate } from '../utils/flowClips';
+import type { BrandScope } from '../utils/brandScope';
 import { isHttpUrl } from '../utils/posting';
 import { buildTodayView, type CheckState, type NextStep } from '../utils/todayView';
 
@@ -18,7 +17,6 @@ interface TodayViewProps {
   brandScope: BrandScope;
   health: HealthFlags;
   onOpenPack: (packId: string) => void;
-  onQuickApprove: (packId: string) => void;
   onNavigate: (section: ActiveSection) => void;
 }
 
@@ -71,7 +69,7 @@ const firstPostedLink = (pack: ContentPack) =>
     (url): url is string => Boolean(url && isHttpUrl(url)),
   );
 
-export function TodayView({ brands, packs, brandScope, health, onOpenPack, onQuickApprove, onNavigate }: TodayViewProps) {
+export function TodayView({ brands, packs, brandScope, health, onOpenPack, onNavigate }: TodayViewProps) {
   const { language, t, fmt } = useLanguage();
   const locale = language === 'TR' ? 'tr-TR' : 'en-US';
   const [now, setNow] = useState(() => new Date());
@@ -85,9 +83,6 @@ export function TodayView({ brands, packs, brandScope, health, onOpenPack, onQui
     [packs, brands, brandScope, now, health],
   );
   const brandMap = useMemo(() => new Map(brands.map((b) => [b.id, b])), [brands]);
-  const scopedPacks = useMemo(() => packsInScope(packs, brandScope), [packs, brandScope]);
-  const month = localMonth(now);
-  const hasFlowPacks = scopedPacks.some((p) => p.production);
   const statusLabels: Record<QueueStatus, string> = {
     draft: t.queue.statusDraft,
     approved: t.queue.statusApproved,
@@ -96,7 +91,6 @@ export function TodayView({ brands, packs, brandScope, health, onOpenPack, onQui
     rejected: t.queue.statusRejected,
   };
   const time = (iso: string) => new Date(iso).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
-  const usd = (value: number) => value.toFixed(3);
   const brandCount = brandScope === 'all' ? brands.length : 1;
 
   const formatChips = (pack: ContentPack) =>
@@ -141,8 +135,6 @@ export function TodayView({ brands, packs, brandScope, health, onOpenPack, onQui
 
   const checkLabel = (checks: CheckState, count: number) =>
     checks === 'clean' ? t.today.checksClean : checks === 'risk' ? t.today.checksRisk : fmt(t.today.checksWarn, { count });
-
-  const maxBrandUsd = Math.max(...view.monthCost.byBrand.map((b) => b.usd), 0);
 
   return (
     <div className="space-y-5 pb-10">
@@ -206,7 +198,7 @@ export function TodayView({ brands, packs, brandScope, health, onOpenPack, onQui
               <p className="px-4 py-5 text-sm text-[#94A3B8]">{t.today.reviewEmpty}</p>
             ) : (
               <ul className="divide-y divide-[#232C3F]">
-                {view.review.map(({ pack, checks, issueCount, costUsd }) => {
+                {view.review.map(({ pack, checks, issueCount }) => {
                   const brand = brandMap.get(pack.brandId);
                   return (
                     <li key={pack.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3.5">
@@ -233,20 +225,6 @@ export function TodayView({ brands, packs, brandScope, health, onOpenPack, onQui
                         </div>
                       </div>
                       <div className="flex shrink-0 items-center gap-2">
-                        <span className="font-mono text-[13px] text-[#94A3B8]" title={t.today.costHint}>
-                          {fmt(t.today.costEstimate, { usd: usd(costUsd) })}
-                        </span>
-                        {checks === 'clean' && (
-                          <button
-                            type="button"
-                            onClick={() => onQuickApprove(pack.id)}
-                            title={t.today.approveHint}
-                            className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#1E5133] px-2.5 text-[13px] font-semibold text-[#86EFAC] transition-colors hover:bg-[#0F2A1A]"
-                          >
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            <span>{t.today.approveAction}</span>
-                          </button>
-                        )}
                         <button
                           type="button"
                           onClick={() => onOpenPack(pack.id)}
@@ -364,40 +342,6 @@ export function TodayView({ brands, packs, brandScope, health, onOpenPack, onQui
                 })}
               </div>
               {view.week.every((day) => day.count === 0) && <p className="mt-3 text-[13px] text-[#94A3B8]">{t.today.weekEmpty}</p>}
-            </div>
-          </Card>
-
-          <Card title={t.today.costHeading}>
-            <div className="space-y-3 px-4 py-4">
-              <div className="font-mono text-2xl text-[#F1F5F9]">${view.monthCost.totalUsd.toFixed(2)}</div>
-              <p className="text-[13px] text-[#94A3B8]">{t.today.costScope}</p>
-              {view.monthCost.byBrand.length === 0 ? (
-                <p className="text-[13px] text-[#94A3B8]">{t.today.costEmpty}</p>
-              ) : (
-                <ul className="space-y-2">
-                  {view.monthCost.byBrand.map(({ brandId, usd: brandUsd }) => {
-                    const brand = brandMap.get(brandId);
-                    const width = maxBrandUsd > 0 ? Math.max(4, (brandUsd / maxBrandUsd) * 100) : 0;
-                    return (
-                      <li key={brandId} className="grid grid-cols-[minmax(0,7rem)_1fr_auto] items-center gap-3 text-sm">
-                        <span className="truncate text-[#CBD5E1]">{brand?.name ?? brandId}</span>
-                        <span className="h-1.5 overflow-hidden rounded-full bg-[#181F2E]">
-                          <span className="block h-full rounded-full" style={{ width: `${width}%`, backgroundColor: brand?.accentColor ?? '#3B82F6' }} />
-                        </span>
-                        <span className="font-mono text-[13px] text-[#F1F5F9]">${brandUsd.toFixed(2)}</span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-              {hasFlowPacks && (
-                <p className="border-t border-[#232C3F] pt-3 font-mono text-[13px] text-[#93C5FD]" title={t.cockpit.flowCreditsHint}>
-                  {fmt(t.cockpit.flowCredits, {
-                    used: Math.round(monthlyCreditEstimate(scopedPacks, month)),
-                    budget: monthlyBudget(month),
-                  })}
-                </p>
-              )}
             </div>
           </Card>
 
