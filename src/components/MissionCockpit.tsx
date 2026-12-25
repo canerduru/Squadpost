@@ -20,14 +20,15 @@ interface MissionCockpitProps {
 }
 
 // Graph drawn at 1:1 so every label stays at least 12 px; wider screens get room, narrower ones scroll.
-const GRAPH_WIDTH = 1060;
-const ROOT_X = 16;
-const ROOT_W = 132;
-const BRAND_X = 190;
-const BRAND_W = 196;
-const STAGE_START_X = 418;
-const STAGE_W = 116;
-const STAGE_GAP = 14;
+// 970 px fits a 1280 px window next to the open sidebar.
+const GRAPH_WIDTH = 970;
+const ROOT_X = 12;
+const ROOT_W = 124;
+const BRAND_X = 164;
+const BRAND_W = 184;
+const STAGE_START_X = 372;
+const STAGE_W = 110;
+const STAGE_GAP = 10;
 const ROW_HEIGHT = 88;
 const TOP_PAD = 24;
 const NODE_CENTER = 32;
