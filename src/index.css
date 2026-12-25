@@ -77,12 +77,14 @@
   background-color: #121722;
 }
 .squadpost-dark .bg-\[\#FAFAFA\],
+.squadpost-dark .bg-\[\#FAFAFA\]\/40,
 .squadpost-dark .bg-\[\#FAFAFA\]\/60,
 .squadpost-dark .bg-\[\#FAFAFA\]\/70 {
   background-color: #0F141F;
 }
 .squadpost-dark .bg-\[\#F4F4F5\],
-.squadpost-dark .bg-\[\#EFEFEF\] {
+.squadpost-dark .bg-\[\#EFEFEF\],
+.squadpost-dark .bg-\[\#EAEAEA\] {
   background-color: #181F2E;
 }
 .squadpost-dark .bg-white\/95 {
@@ -93,7 +95,8 @@
   border-color: #232C3F;
 }
 .squadpost-dark .border-\[\#D4D4D4\],
-.squadpost-dark .border-\[\#CCCCCC\] {
+.squadpost-dark .border-\[\#CCCCCC\],
+.squadpost-dark .border-\[\#DCDCDC\] {
   border-color: #334155;
 }
 .squadpost-dark .text-\[\#111111\]:not([data-testid="carousel-live-slide"] *):not([data-testid="carousel-live-slide"]) {
@@ -135,6 +138,9 @@
 .squadpost-dark .focus\:border-\[\#111111\]:focus {
   border-color: #3B82F6;
 }
+.squadpost-dark .focus\:bg-white:focus {
+  background-color: #121722;
+}
 .squadpost-dark .hover\:text-\[\#111111\]:hover {
   color: #F8FAFC;
 }
@@ -160,8 +166,12 @@
 .squadpost-dark .border-\[\#FDE68A\] {
   border-color: rgba(245, 158, 11, 0.35);
 }
-.squadpost-dark .text-\[\#B45309\] {
+.squadpost-dark .text-\[\#B45309\],
+.squadpost-dark .text-\[\#92400E\] {
   color: #FBBF24;
+}
+.squadpost-dark .text-\[\#92400E\]\/80 {
+  color: rgba(251, 191, 36, 0.8);
 }
 .squadpost-dark .bg-\[\#FEF2F2\] {
   background-color: rgba(239, 68, 68, 0.14);
@@ -170,8 +180,16 @@
   border-color: rgba(239, 68, 68, 0.35);
 }
 .squadpost-dark .text-\[\#B91C1C\],
-.squadpost-dark .text-\[\#DC2626\] {
+.squadpost-dark .text-\[\#DC2626\],
+.squadpost-dark .hover\:text-\[\#B91C1C\]:hover {
   color: #F87171;
+}
+.squadpost-dark .hover\:bg-\[\#FEF2F2\]:hover,
+.squadpost-dark .hover\:bg-\[\#FEE2E2\]:hover {
+  background-color: rgba(239, 68, 68, 0.14);
+}
+.squadpost-dark .hover\:border-\[\#FECACA\]:hover {
+  border-color: rgba(239, 68, 68, 0.35);
 }
 
 /* Posted status */
