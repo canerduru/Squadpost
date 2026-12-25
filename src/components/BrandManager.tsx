@@ -462,7 +462,7 @@ export function BrandManager({
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left Project List */}
-        <div className="lg:col-span-4 space-y-2 lg:sticky lg:top-[88px]">
+        <div className="lg:col-span-4 space-y-2 lg:sticky lg:top-6">
           <div role="group" aria-label={`${t.brands.tabProjects} / ${t.brands.tabCharacters}`} className="grid grid-cols-2 rounded-lg bg-[#F4F4F5] p-1">
             {(
               [

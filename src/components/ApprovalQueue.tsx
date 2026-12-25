@@ -849,7 +849,7 @@ export function ApprovalQueue({
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Left Master List */}
-          <div className="lg:col-span-4 space-y-2 lg:sticky lg:top-[88px] lg:max-h-[calc(100vh-112px)] lg:overflow-y-auto lg:pr-1">
+          <div className="lg:col-span-4 space-y-2 lg:sticky lg:top-6 lg:max-h-[calc(100vh-48px)] lg:overflow-y-auto lg:pr-1">
             {filteredPacks.map((pack) => {
               const brand = brandMap.get(pack.brandId);
               const isSelected = selectedPack?.id === pack.id;

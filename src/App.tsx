@@ -363,12 +363,11 @@ export default function App() {
     );
   }
 
+  // Create, Brands and Settings still draw their own headings.
   const pageHeaders: Partial<Record<ActiveSection, { title: string; subtitle: string }>> = {
-    create: { title: t.pages.createTitle, subtitle: t.pages.createSubtitle },
     queue: { title: t.pages.queueTitle, subtitle: t.pages.queueSubtitle },
     calendar: { title: t.pages.calendarTitle, subtitle: t.pages.calendarSubtitle },
     cockpit: { title: t.pages.mapTitle, subtitle: t.pages.mapSubtitle },
-    brands: { title: t.pages.brandsTitle, subtitle: t.pages.brandsSubtitle },
   };
   const pageHeader = pageHeaders[activeSection];
   const sectionLabels: Record<ActiveSection, string> = {
@@ -446,7 +445,7 @@ export default function App() {
             <PageHeader
               title={pageHeader.title}
               subtitle={pageHeader.subtitle}
-              actions={activeSection === 'create' ? undefined : newPackButton}
+              actions={newPackButton}
             />
           )}
 

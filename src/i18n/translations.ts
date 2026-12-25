@@ -95,16 +95,12 @@ export const translations = {
       noAccountAction: 'Settings',
     },
     pages: {
-      createTitle: 'Create',
-      createSubtitle: 'Turn one rough idea into an X post, a carousel and a Reels draft.',
       queueTitle: 'Approval Queue',
       queueSubtitle: 'Review, edit, approve and plan your drafts.',
       calendarTitle: 'Calendar',
       calendarSubtitle: 'Planned and posted packs. Pick one brand at the top left to filter.',
       mapTitle: 'Map',
       mapSubtitle: 'Every brand and where its packs stand, at a glance.',
-      brandsTitle: 'Brands',
-      brandsSubtitle: 'Each brand keeps its own voice, banned phrases and visual kit.',
     },
     production: {
       planTitle: 'Plan',
@@ -1048,16 +1044,12 @@ export const translations = {
       noAccountAction: 'Ayarlar',
     },
     pages: {
-      createTitle: 'Oluştur',
-      createSubtitle: 'Tek bir ham fikirden X gönderisi, karusel ve Reels taslağı.',
       queueTitle: 'Onay Kuyruğu',
       queueSubtitle: 'Taslakları incele, düzenle, onayla ve planla.',
       calendarTitle: 'Takvim',
       calendarSubtitle: 'Planlanan ve paylaşılan paketler. Süzmek için sol üstten bir marka seç.',
       mapTitle: 'Harita',
       mapSubtitle: 'Her marka ve paketlerinin durumu tek bakışta.',
-      brandsTitle: 'Markalar',
-      brandsSubtitle: 'Her marka kendi sesini, yasaklı ifadelerini ve görsel kitini korur.',
     },
     production: {
       planTitle: 'Plan',

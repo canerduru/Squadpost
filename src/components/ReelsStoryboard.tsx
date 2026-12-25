@@ -383,7 +383,7 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
       {/* Main Split: 9:16 Live Phone Preview (Left) + Editable Scene Timeline (Right) */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         {/* Left: 9:16 Vertical Phone Frame Preview */}
-        <div className="xl:col-span-5 xl:sticky xl:top-[88px] flex flex-col items-center">
+        <div className="xl:col-span-5 xl:sticky xl:top-6 flex flex-col items-center">
           <div className="w-full max-w-[280px] rounded-[28px] border border-[#222222] bg-[#111111] p-2.5 shadow-[0_14px_38px_rgba(0,0,0,0.16)]">
             <div
               data-testid="reels-phone-preview"
