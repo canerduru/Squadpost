@@ -1,66 +1,54 @@
-import {
-  ArrowRight,
-  CheckCircle2,
-  Clock,
-  Cpu,
-  Film,
-  Layers,
-  Maximize2,
-  Minimize2,
-  Minus,
-  PenLine,
-  Plus,
-  RotateCcw,
-  Send,
-  ShieldAlert,
-  ShieldCheck,
-  Sparkles,
-} from 'lucide-react';
+import { Clock, Film, Minus, PenLine, Plus, RotateCcw, Send, ShieldAlert, ShieldCheck, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { renderAdapter, type PackRenderArtifacts } from '../services/renderAdapter';
 import type { BrandProfile, BrandProjectType, ContentPack, QueueStatus } from '../types/content';
+import { summarizeBrandPipeline, type PipelineStep, type PipelineTone } from '../utils/brandPipeline';
 import { evaluatePackGuardrails } from '../utils/contentGuardrails';
-import { estimatePackCost } from '../utils/studioHelpers';
 import { localMonth, monthlyBudget, monthlyCreditEstimate } from '../utils/flowClips';
+import { estimatePackCost } from '../utils/studioHelpers';
 
 interface MissionCockpitProps {
   brands: BrandProfile[];
   packs: ContentPack[];
-  activeBrandId: string;
+  // The brand drawn as active: the picked brand, or the last brand worked on when all brands are shown.
+  highlightBrandId: string;
   onSelectBrand: (brandId: string) => void;
   onOpenPackInQueue: (packId: string) => void;
-  onQuickApprovePack: (packId: string) => void;
   onNavigateCreate: (brandId?: string) => void;
   onNavigateBrands: () => void;
 }
 
-const GRAPH_WIDTH = 860;
+// Graph drawn at 1:1 so every label stays at least 12 px; wider screens get room, narrower ones scroll.
+const GRAPH_WIDTH = 1060;
 const ROOT_X = 16;
-const ROOT_W = 118;
-const BRAND_X = 188;
-const BRAND_W = 152;
-const STAGE_START_X = 376;
-const STAGE_W = 86;
-const STAGE_GAP = 12;
+const ROOT_W = 132;
+const BRAND_X = 190;
+const BRAND_W = 196;
+const STAGE_START_X = 418;
+const STAGE_W = 116;
+const STAGE_GAP = 14;
+const ROW_HEIGHT = 88;
+const TOP_PAD = 24;
+const NODE_CENTER = 32;
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 1.6;
 
 function formatCountdown(targetIso: string, nowMs: number): string {
   const diffSec = Math.max(0, Math.floor((new Date(targetIso).getTime() - nowMs) / 1000));
   const hours = Math.floor(diffSec / 3600);
   const mins = Math.floor((diffSec % 3600) / 60);
   const secs = diffSec % 60;
-  if (hours > 0) {
-    return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-  }
-  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return hours > 0 ? `${pad(hours)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
 }
 
 function formatClock(nowMs: number): string {
   const d = new Date(nowMs);
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
+  return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':');
 }
 
-function getArchetypeShortTag(type?: BrandProjectType): string | null {
+function archetypeTag(type?: BrandProjectType): string | null {
   switch (type) {
     case 'ai_influencer':
       return 'AI';
@@ -73,13 +61,41 @@ function getArchetypeShortTag(type?: BrandProjectType): string | null {
   }
 }
 
+const TONE_BADGE: Record<PipelineTone, string> = {
+  live: 'bg-[#22C55E]/15 text-[#4ADE80]',
+  warn: 'bg-[#F59E0B]/15 text-[#FBBF24]',
+  danger: 'bg-[#EF4444]/15 text-[#F87171]',
+  idle: 'bg-[#181F2E] text-[#94A3B8]',
+};
+
+const TONE_NODE: Record<PipelineTone, string> = {
+  live: 'border-[#22C55E]/85 bg-[#11221C] text-[#F1F5F9]',
+  warn: 'border-[#F59E0B]/85 bg-[#221B11] text-[#FDE68A]',
+  danger: 'border-[#EF4444]/90 bg-[#251317] text-[#FCA5A5]',
+  idle: 'border-[#263147] bg-[#131926] text-[#94A3B8] hover:border-[#3B4B6B]',
+};
+
+const TONE_STROKE: Record<PipelineTone, string> = {
+  live: '#22C55E',
+  warn: '#F59E0B',
+  danger: '#EF4444',
+  idle: '#2E3B55',
+};
+
+const STATUS_DOT: Record<QueueStatus, string> = {
+  draft: 'bg-[#F59E0B]',
+  approved: 'bg-[#22C55E]',
+  scheduled: 'bg-[#3B82F6]',
+  posted: 'bg-[#8B5CF6]',
+  rejected: 'bg-[#EF4444]',
+};
+
 export function MissionCockpit({
   brands,
   packs,
-  activeBrandId,
+  highlightBrandId,
   onSelectBrand,
   onOpenPackInQueue,
-  onQuickApprovePack,
   onNavigateCreate,
   onNavigateBrands,
 }: MissionCockpitProps) {
@@ -87,6 +103,12 @@ export function MissionCockpit({
   const flowMonth = localMonth(new Date());
   const hasFlowPacks = packs.some((p) => p.production);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [wallFilter, setWallFilter] = useState<'all' | QueueStatus>('all');
+  const [artifactsByPack, setArtifactsByPack] = useState<Record<string, PackRenderArtifacts>>({});
+  const [zoom, setZoom] = useState(MIN_ZOOM);
+  const canvasRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
+
   const statusLabels: Record<QueueStatus, string> = {
     draft: t.queue.statusDraft,
     approved: t.queue.statusApproved,
@@ -94,28 +116,15 @@ export function MissionCockpit({
     posted: t.queue.statusPosted,
     rejected: t.queue.statusRejected,
   };
-  const [wallFilter, setWallFilter] = useState<'all' | QueueStatus>('all');
-  const [artifactsByPack, setArtifactsByPack] = useState<Record<string, PackRenderArtifacts>>({});
-  const [wideBoard, setWideBoard] = useState(false);
-
-  // Wide-angle Auto-Fit + manual zoom/pan controls
-  const canvasRef = useRef<HTMLDivElement | null>(null);
-  const [canvasSize, setCanvasSize] = useState({ width: 880, height: 420 });
-  const [zoomMultiplier, setZoomMultiplier] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
-  const dragStateRef = useRef<{
-    dragging: boolean;
-    startX: number;
-    startY: number;
-    origX: number;
-    origY: number;
-  }>({
-    dragging: false,
-    startX: 0,
-    startY: 0,
-    origX: 0,
-    origY: 0,
-  });
+  const stepLabels: Record<PipelineStep, string> = {
+    empty: t.cockpit.stepBadgeEmpty,
+    flagged: t.cockpit.stepBadgeFlagged,
+    draft: t.cockpit.stepBadgeDraft,
+    scheduled: t.cockpit.stepBadgeScheduled,
+    rendered: t.cockpit.stepBadgeRendered,
+    needsRender: t.cockpit.stepBadgeNeedsRender,
+    posted: t.cockpit.stepBadgePosted,
+  };
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
@@ -130,965 +139,490 @@ export function MissionCockpit({
         if (mounted) setArtifactsByPack(map);
       })
       .catch(() => {
-        // ignore lookup failure
+        // The map still draws without render info.
       });
     return () => {
       mounted = false;
     };
   }, [packs.length]);
 
+  // Ctrl/⌘ + wheel zooms; a passive React wheel listener could not stop the page from scrolling.
   useEffect(() => {
     const el = canvasRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const updateSize = () => {
-      const rect = el.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) {
-        setCanvasSize({ width: rect.width, height: rect.height });
-      }
+    if (!el) return;
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      event.preventDefault();
+      const delta = event.deltaY > 0 ? -0.1 : 0.1;
+      setZoom((z) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number((z + delta).toFixed(2)))));
     };
-    updateSize();
-    const observer = new ResizeObserver(updateSize);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [wideBoard]);
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
 
-  const brandMap = useMemo(() => {
-    const map = new Map<string, BrandProfile>();
-    brands.forEach((b) => map.set(b.id, b));
-    return map;
-  }, [brands]);
+  const brandMap = useMemo(() => new Map(brands.map((b) => [b.id, b])), [brands]);
 
   const metrics = useMemo(() => {
     let totalCostUsd = 0;
     let draftCount = 0;
-    let approvedCount = 0;
     let scheduledCount = 0;
-
     for (const pack of packs) {
       if (pack.status === 'draft') draftCount += 1;
-      if (pack.status === 'approved') approvedCount += 1;
       if (pack.status === 'scheduled') scheduledCount += 1;
       const brand = brandMap.get(pack.brandId);
-      const report = evaluatePackGuardrails(pack, brand?.forbiddenWords ?? []);
-      totalCostUsd += estimatePackCost(pack, report).totalUsd;
+      totalCostUsd += estimatePackCost(pack, evaluatePackGuardrails(pack, brand?.forbiddenWords ?? [])).totalUsd;
     }
-
-    return {
-      totalCostUsd,
-      draftCount,
-      approvedCount,
-      scheduledCount,
-    };
+    return { totalCostUsd, draftCount, scheduledCount };
   }, [packs, brandMap]);
 
-  const nextScheduledPack = useMemo(() => {
-    const upcoming = packs
-      .filter((p) => p.status === 'scheduled' && p.scheduledFor)
-      .sort(
-        (a, b) =>
-          new Date(a.scheduledFor!).getTime() - new Date(b.scheduledFor!).getTime(),
-      );
-    return upcoming[0] ?? null;
-  }, [packs]);
+  const nextScheduledPack = useMemo(
+    () =>
+      packs
+        .filter((p) => p.status === 'scheduled' && p.scheduledFor)
+        .sort((a, b) => new Date(a.scheduledFor!).getTime() - new Date(b.scheduledFor!).getTime())[0] ?? null,
+    [packs],
+  );
 
-  const latestPack = useMemo(() => {
-    const sorted = [...packs].sort(
-      (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
-    );
-    return sorted[0] ?? null;
-  }, [packs]);
+  const recentPacks = useMemo(
+    () => [...packs].sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()).slice(0, 5),
+    [packs],
+  );
+  const latestPack = recentPacks[0] ?? null;
 
-  const spotlightPack = useMemo(() => {
-    const drafts = packs.filter((p) => p.status === 'draft');
-    if (drafts.length > 0) return drafts[0];
-    const approved = packs.filter((p) => p.status === 'approved');
-    return approved[0] ?? null;
-  }, [packs]);
+  const renderedIds = useMemo(
+    () => new Set(Object.entries(artifactsByPack).filter(([, a]) => a?.carousel || a?.reels).map(([id]) => id)),
+    [artifactsByPack],
+  );
 
-  const brandSummaries = useMemo(() => {
-    return brands.map((brand) => {
-      const brandPacks = packs.filter((p) => p.brandId === brand.id);
-      const drafts = brandPacks.filter((p) => p.status === 'draft');
-      const approved = brandPacks.filter((p) => p.status === 'approved');
-      const scheduled = brandPacks.filter((p) => p.status === 'scheduled');
-      const latest = brandPacks[0] ?? null;
+  // The day count changes slowly; the clock ticking every second need not recompute the summaries.
+  const minuteMs = Math.floor(nowMs / 60_000) * 60_000;
+  const summaries = useMemo(
+    () => brands.map((brand) => summarizeBrandPipeline(brand, packs, renderedIds, minuteMs)),
+    [brands, packs, renderedIds, minuteMs],
+  );
 
-      let flagCount = 0;
-      let renderedCount = 0;
-      for (const p of brandPacks) {
-        const g = evaluatePackGuardrails(p, brand.forbiddenWords);
-        if (g.hasLinkInMainXPost || g.isXOverLimit || g.forbiddenMatches.length > 0) {
-          flagCount += 1;
-        }
-        const art = artifactsByPack[p.id];
-        if (art?.carousel || art?.reels) {
-          renderedCount += 1;
-        }
-      }
+  const wallPacks = useMemo(
+    () => (wallFilter === 'all' ? packs : packs.filter((p) => p.status === wallFilter)),
+    [packs, wallFilter],
+  );
 
-      const nextBrandSchedule = scheduled
-        .filter((p) => p.scheduledFor)
-        .sort(
-          (a, b) =>
-            new Date(a.scheduledFor!).getTime() - new Date(b.scheduledFor!).getTime(),
-        )[0];
-
-      const latestUpdatedMs = latest ? new Date(latest.updatedAt).getTime() : 0;
-      const daysSinceActivity = latestUpdatedMs
-        ? Math.max(0, Math.floor((nowMs - latestUpdatedMs) / (1000 * 60 * 60 * 24)))
-        : null;
-
-      let stepLabel: string = t.cockpit.stepBadgeEmpty;
-      let stepTone: 'live' | 'warn' | 'danger' | 'idle' = 'idle';
-      if (brandPacks.length === 0) {
-        stepLabel = t.cockpit.stepBadgeEmpty;
-        stepTone = 'idle';
-      } else if (flagCount > 0) {
-        stepLabel = t.cockpit.stepBadgeFlagged;
-        stepTone = 'danger';
-      } else if (drafts.length > 0) {
-        stepLabel = t.cockpit.stepBadgeDraft;
-        stepTone = 'warn';
-      } else if (scheduled.length > 0) {
-        stepLabel = t.cockpit.stepBadgeScheduled;
-        stepTone = 'live';
-      } else if (renderedCount > 0) {
-        stepLabel = t.cockpit.stepBadgeRendered;
-        stepTone = 'live';
-      } else if (approved.length > 0) {
-        stepLabel = t.cockpit.stepBadgeNeedsRender;
-        stepTone = 'warn';
-      }
-
-      return {
-        brand,
-        total: brandPacks.length,
-        drafts: drafts.length,
-        approved: approved.length,
-        scheduled: scheduled.length,
-        flagCount,
-        renderedCount,
-        daysSinceActivity,
-        stepLabel,
-        stepTone,
-        latest,
-        nextBrandSchedule,
-      };
-    });
-  }, [brands, packs, artifactsByPack, nowMs, t.cockpit]);
-
-  const wallPacks = useMemo(() => {
-    if (wallFilter === 'all') return packs;
-    return packs.filter((p) => p.status === wallFilter);
-  }, [packs, wallFilter]);
-
-  const recentPacks = useMemo(() => {
-    return [...packs]
-      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
-      .slice(0, 5);
-  }, [packs]);
-
-  // Dynamic wide-angle fit geometry so 100% of the node graph is ALWAYS visible
-  const rowHeight = 84;
-  const topPad = 28;
-  const graphHeight = Math.max(268, brandSummaries.length * rowHeight + topPad * 2);
+  const graphHeight = Math.max(240, summaries.length * ROW_HEIGHT + TOP_PAD * 2);
   const rootY = graphHeight / 2;
 
-  const fitScale = useMemo(() => {
-    const padX = 28;
-    const padY = 40;
-    const availW = Math.max(240, canvasSize.width - padX);
-    const availH = Math.max(200, canvasSize.height - padY);
-    const raw = Math.min(availW / GRAPH_WIDTH, availH / graphHeight);
-    return Math.min(1.18, Math.max(0.45, raw));
-  }, [canvasSize.width, canvasSize.height, graphHeight]);
-
-  const effectiveScale = Number((fitScale * zoomMultiplier).toFixed(3));
-
-  const handleResetView = () => {
-    setZoomMultiplier(1);
-    setPan({ x: 0, y: 0 });
+  const resetView = () => {
+    setZoom(MIN_ZOOM);
+    canvasRef.current?.scrollTo({ left: 0, top: 0 });
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).closest('button')) return;
-    dragStateRef.current = {
-      dragging: true,
-      startX: e.clientX,
-      startY: e.clientY,
-      origX: pan.x,
-      origY: pan.y,
-    };
+    if ((e.target as HTMLElement).closest('button') || !canvasRef.current) return;
+    dragRef.current = { x: e.clientX, y: e.clientY, left: canvasRef.current.scrollLeft, top: canvasRef.current.scrollTop };
     e.currentTarget.setPointerCapture(e.pointerId);
   };
-
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragStateRef.current.dragging) return;
-    setPan({
-      x: dragStateRef.current.origX + (e.clientX - dragStateRef.current.startX),
-      y: dragStateRef.current.origY + (e.clientY - dragStateRef.current.startY),
-    });
+    const drag = dragRef.current;
+    if (!drag || !canvasRef.current) return;
+    canvasRef.current.scrollLeft = drag.left - (e.clientX - drag.x);
+    canvasRef.current.scrollTop = drag.top - (e.clientY - drag.y);
   };
-
   const handlePointerUp = () => {
-    dragStateRef.current.dragging = false;
+    dragRef.current = null;
   };
 
-  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    if (!e.ctrlKey && !e.metaKey) return;
-    e.preventDefault();
-    const delta = e.deltaY > 0 ? -0.08 : 0.08;
-    setZoomMultiplier((prev) => Math.min(1.8, Math.max(0.65, Number((prev + delta).toFixed(2)))));
-  };
-
-  const nextScheduledBrand = nextScheduledPack
-    ? brandMap.get(nextScheduledPack.brandId)
-    : undefined;
-  const spotlightBrand = spotlightPack ? brandMap.get(spotlightPack.brandId) : undefined;
-  const spotlightGuardrails =
-    spotlightPack && spotlightBrand
-      ? evaluatePackGuardrails(spotlightPack, spotlightBrand.forbiddenWords)
-      : null;
-  const spotlightCost =
-    spotlightPack && spotlightGuardrails
-      ? estimatePackCost(spotlightPack, spotlightGuardrails)
-      : null;
+  const nextScheduledBrand = nextScheduledPack ? brandMap.get(nextScheduledPack.brandId) : undefined;
 
   return (
-    <div className="space-y-3.5 pb-8">
-      {/* TOP MISSION-CONTROL TELEMETRY BAR */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#232C3F] bg-[#121722] px-4 py-3 shadow-[0_8px_24px_rgba(0,0,0,0.28)]">
-        <div className="space-y-1 min-w-0">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#22C55E]/15 px-2 py-0.5 font-mono text-xs font-semibold text-[#4ADE80]">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#22C55E] animate-pulse" />
-              {t.cockpit.liveBadge}
-            </span>
-            <span className="font-mono text-xs uppercase tracking-wider text-[#94A3B8]">
-              {t.cockpit.nextUpLabel}
-            </span>
-            {nextScheduledPack && nextScheduledPack.scheduledFor ? (
+    <div className="space-y-5 pb-10">
+      {/* Summary strip */}
+      <section className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-xl border border-[#232C3F] bg-[#121722] px-4 py-3.5">
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="font-semibold text-[#94A3B8]">{t.cockpit.nextUpLabel}</span>
+            {nextScheduledPack?.scheduledFor ? (
               <>
-                <span className="text-sm font-semibold text-[#F1F5F9]">
-                  {nextScheduledBrand?.name ?? nextScheduledPack.brandId}
-                </span>
+                <span className="font-semibold text-[#F1F5F9]">{nextScheduledBrand?.name ?? nextScheduledPack.brandId}</span>
                 <span className="font-mono text-base font-bold tabular-nums text-[#60A5FA]">
                   {formatCountdown(nextScheduledPack.scheduledFor, nowMs)}
                 </span>
               </>
             ) : (
-              <span className="text-xs font-medium text-[#94A3B8]">
-                {t.cockpit.noUpcomingSchedule}
-              </span>
+              <span className="text-[#94A3B8]">{t.cockpit.noUpcomingSchedule}</span>
             )}
           </div>
-
           {latestPack && (
-            <div className="flex items-center gap-2 font-mono text-xs text-[#7C8EA6] truncate">
-              <span>▸ {t.cockpit.lastActivityPrefix}</span>
-              <span className="text-[#CBD5E1] truncate">{latestPack.title}</span>
-              <span>·</span>
-              <span>{brandMap.get(latestPack.brandId)?.name ?? latestPack.brandId}</span>
+            <div className="flex min-w-0 items-center gap-1.5 text-[13px] text-[#7C8EA6]">
+              <span className="shrink-0">{t.cockpit.lastActivityPrefix}</span>
+              <span className="truncate text-[#CBD5E1]">{latestPack.title}</span>
+              <span aria-hidden="true">·</span>
+              <span className="shrink-0">{brandMap.get(latestPack.brandId)?.name ?? latestPack.brandId}</span>
             </div>
           )}
         </div>
 
-        {/* Right: Live Clock + Telemetry KPI Pill */}
-        <div className="flex flex-wrap items-center gap-3 shrink-0">
-          <div className="hidden md:flex items-center gap-1.5 font-mono text-xs tabular-nums text-[#94A3B8]">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          <div className="flex items-center gap-1.5 font-mono text-[13px] tabular-nums text-[#94A3B8]" title={t.cockpit.clockLabel}>
             <Clock className="h-3.5 w-3.5 text-[#7C8EA6]" />
             <span>{formatClock(nowMs)}</span>
           </div>
+          <div title={t.cockpit.kpiEstCostHint}>
+            <div className="text-xs text-[#7C8EA6]">{t.cockpit.kpiEstCost}</div>
+            <div className="font-mono text-base font-bold tabular-nums text-[#4ADE80]">${metrics.totalCostUsd.toFixed(2)}</div>
+          </div>
+          {[
+            { label: t.cockpit.kpiPacks, value: packs.length, color: 'text-[#F1F5F9]' },
+            { label: t.cockpit.kpiDrafts, value: metrics.draftCount, color: 'text-[#FBBF24]' },
+            { label: t.cockpit.kpiScheduled, value: metrics.scheduledCount, color: 'text-[#60A5FA]' },
+          ].map((kpi) => (
+            <div key={kpi.label}>
+              <div className="text-xs text-[#7C8EA6]">{kpi.label}</div>
+              <div className={`font-mono text-base font-semibold tabular-nums ${kpi.color}`}>{kpi.value}</div>
+            </div>
+          ))}
+          {hasFlowPacks && (
+            <div className="font-mono text-[13px] tabular-nums text-[#93C5FD]" title={t.cockpit.flowCreditsHint}>
+              {fmt(t.cockpit.flowCredits, {
+                used: Math.round(monthlyCreditEstimate(packs, flowMonth)),
+                budget: monthlyBudget(flowMonth),
+              })}
+            </div>
+          )}
+        </div>
+      </section>
 
-          <div className="flex items-center gap-3.5 rounded-lg border border-[#232C3F] bg-[#0B0E14] px-3.5 py-1.5">
-            <div>
-              <div className="font-mono text-xs text-[#7C8EA6]">{t.cockpit.kpiEstCost}</div>
-              <div className="font-mono text-[15px] font-bold tabular-nums text-[#4ADE80]">
-                ${metrics.totalCostUsd.toFixed(2)}
-              </div>
-            </div>
-            <div className="h-6 w-px bg-[#232C3F]" />
-            <div>
-              <div className="font-mono text-xs text-[#7C8EA6]">{t.cockpit.kpiPacks}</div>
-              <div className="font-mono text-xs font-semibold tabular-nums text-[#F1F5F9]">
-                {packs.length}
-              </div>
-            </div>
-            <div>
-              <div className="font-mono text-xs text-[#7C8EA6]">{t.cockpit.kpiDrafts}</div>
-              <div className="font-mono text-xs font-semibold tabular-nums text-[#FBBF24]">
-                {metrics.draftCount}
-              </div>
-            </div>
-            <div>
-              <div className="font-mono text-xs text-[#7C8EA6]">{t.cockpit.kpiScheduled}</div>
-              <div className="font-mono text-xs font-semibold tabular-nums text-[#60A5FA]">
-                {metrics.scheduledCount}
-              </div>
-            </div>
-            {hasFlowPacks && (
-              <>
-                <div className="h-6 w-px bg-[#232C3F]" />
-                <div title={t.cockpit.flowCreditsHint}>
-                  <div className="font-mono text-xs tabular-nums text-[#93C5FD]">
-                    {fmt(t.cockpit.flowCredits, {
-                      used: Math.round(monthlyCreditEstimate(packs, flowMonth)),
-                      budget: monthlyBudget(flowMonth),
-                    })}
-                  </div>
-                </div>
-              </>
-            )}
+      {/* Node graph */}
+      <section className="overflow-hidden rounded-xl border border-[#232C3F] bg-[#0D1119]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#232C3F] bg-[#121722] px-4 py-2.5">
+          <div className="flex min-w-0 items-baseline gap-3">
+            <h2 className="font-display text-[15px] font-semibold text-[#F1F5F9]">{t.cockpit.graphHeading}</h2>
+            <span className="truncate text-[13px] text-[#7C8EA6]">{t.cockpit.canvasHint}</span>
+          </div>
+          <div className="flex items-center gap-1.5 rounded-lg border border-[#232C3F] bg-[#0B0E14] p-0.5">
+            <button
+              type="button"
+              aria-label={t.cockpit.zoomOut}
+              disabled={zoom <= MIN_ZOOM}
+              onClick={() => setZoom((z) => Math.max(MIN_ZOOM, Number((z - 0.1).toFixed(2))))}
+              className="flex h-7 w-7 items-center justify-center rounded-md text-[#CBD5E1] hover:bg-[#181F2E] disabled:opacity-40"
+            >
+              <Minus className="h-3.5 w-3.5" />
+            </button>
+            <span className="min-w-[48px] text-center font-mono text-[13px] tabular-nums text-[#CBD5E1]">{Math.round(zoom * 100)}%</span>
+            <button
+              type="button"
+              aria-label={t.cockpit.zoomIn}
+              disabled={zoom >= MAX_ZOOM}
+              onClick={() => setZoom((z) => Math.min(MAX_ZOOM, Number((z + 0.1).toFixed(2))))}
+              className="flex h-7 w-7 items-center justify-center rounded-md text-[#CBD5E1] hover:bg-[#181F2E] disabled:opacity-40"
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={resetView}
+              className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[13px] text-[#CBD5E1] hover:bg-[#181F2E]"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>{t.cockpit.canvasReset}</span>
+            </button>
           </div>
         </div>
-      </div>
 
-      {/* WIDE-ANGLE 3-COLUMN COCKPIT GRID (Gives Maximum Space to Center Board) */}
-      <div
-        className={`grid grid-cols-1 gap-3.5 items-stretch ${
-          wideBoard
-            ? 'xl:grid-cols-1'
-            : 'xl:grid-cols-[232px_minmax(0,1fr)_248px]'
-        }`}
-      >
-        {/* LEFT RAIL: BRANDS & CHANNELS */}
-        {!wideBoard && (
-          <section className="flex flex-col rounded-xl border border-[#232C3F] bg-[#121722] p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-mono text-xs font-semibold tracking-wider text-[#94A3B8]">
-                {t.cockpit.brandsHeading}
-              </h2>
-              <span className="font-mono text-xs tabular-nums text-[#7C8EA6]">
-                {fmt(t.cockpit.totalPostsSummary, { count: packs.length })}
-              </span>
-            </div>
+        <div
+          ref={canvasRef}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+          className="cockpit-grid max-h-[70vh] cursor-grab overflow-auto select-none active:cursor-grabbing"
+        >
+          <div className="mx-auto" style={{ width: GRAPH_WIDTH * zoom, height: graphHeight * zoom }}>
+            <div
+              className="relative"
+              style={{ width: GRAPH_WIDTH, height: graphHeight, transform: `scale(${zoom})`, transformOrigin: '0 0' }}
+            >
+              <svg width={GRAPH_WIDTH} height={graphHeight} className="pointer-events-none absolute inset-0">
+                {summaries.map((item, idx) => {
+                  const y = TOP_PAD + idx * ROW_HEIGHT + NODE_CENTER;
+                  const isActive = item.brand.id === highlightBrandId;
+                  const branchColor = isActive ? '#22C55E' : '#3B4B6B';
+                  const tones = item.stageTones;
+                  return (
+                    <g key={item.brand.id}>
+                      <path
+                        d={`M ${ROOT_X + ROOT_W} ${rootY} C ${ROOT_X + ROOT_W + 28} ${rootY}, ${BRAND_X - 28} ${y}, ${BRAND_X} ${y}`}
+                        fill="none"
+                        stroke={branchColor}
+                        strokeWidth={isActive ? 2.2 : 1.5}
+                        opacity={isActive ? 0.95 : 0.7}
+                      />
+                      <circle cx={BRAND_X} cy={y} r={3} fill={branchColor} />
+                      <line
+                        x1={BRAND_X + BRAND_W}
+                        y1={y}
+                        x2={STAGE_START_X}
+                        y2={y}
+                        stroke={TONE_STROKE[tones[0]]}
+                        strokeWidth={tones[0] === 'idle' ? 1.4 : 2}
+                        strokeDasharray={tones[0] === 'idle' ? '4 4' : undefined}
+                      />
+                      {tones.slice(0, -1).map((tone, sIdx) => {
+                        const x1 = STAGE_START_X + sIdx * (STAGE_W + STAGE_GAP) + STAGE_W;
+                        const x2 = x1 + STAGE_GAP;
+                        const nextTone = tones[sIdx + 1];
+                        const color = TONE_STROKE[nextTone === 'idle' ? tone : nextTone];
+                        const dashed = nextTone === 'idle';
+                        return (
+                          <g key={sIdx}>
+                            <line
+                              x1={x1}
+                              y1={y}
+                              x2={x2}
+                              y2={y}
+                              stroke={color}
+                              strokeWidth={dashed ? 1.4 : 2}
+                              strokeDasharray={dashed ? '3 3' : undefined}
+                            />
+                            <circle cx={x1} cy={y} r={2.2} fill={color} />
+                            <circle cx={x2} cy={y} r={2.2} fill={color} />
+                          </g>
+                        );
+                      })}
+                    </g>
+                  );
+                })}
+              </svg>
 
-            <div className="grid grid-cols-3 gap-1.5 rounded-lg border border-[#232C3F] bg-[#0B0E14] p-2 text-center">
-              <div>
-                <div className="font-mono text-xs font-semibold tabular-nums text-[#FBBF24]">
-                  {metrics.draftCount}
-                </div>
-                <div className="font-mono text-xs text-[#7C8EA6]">{t.cockpit.filterDraft}</div>
-              </div>
-              <div>
-                <div className="font-mono text-xs font-semibold tabular-nums text-[#4ADE80]">
-                  {metrics.approvedCount}
-                </div>
-                <div className="font-mono text-xs text-[#7C8EA6]">
-                  {t.cockpit.filterApproved}
-                </div>
-              </div>
-              <div>
-                <div className="font-mono text-xs font-semibold tabular-nums text-[#60A5FA]">
-                  {metrics.scheduledCount}
-                </div>
-                <div className="font-mono text-xs text-[#7C8EA6]">
-                  {t.cockpit.filterScheduled}
-                </div>
-              </div>
-            </div>
+              <button
+                type="button"
+                onClick={onNavigateBrands}
+                style={{ top: rootY - 26, left: ROOT_X, width: ROOT_W }}
+                className="absolute flex h-[52px] items-center justify-center gap-1.5 rounded-xl border border-[#3B82F6]/75 bg-[#121928] px-2.5 text-sm font-semibold text-[#93C5FD] hover:border-[#60A5FA]"
+              >
+                <Plus className="h-4 w-4" />
+                <span>{t.cockpit.nodeRoot}</span>
+              </button>
 
-            <div className="flex-1 space-y-2 overflow-y-auto pr-0.5 max-h-[380px]">
-              {brandSummaries.map((item) => {
-                const selected = item.brand.id === activeBrandId;
-                const archTag = getArchetypeShortTag(item.brand.projectType);
+              {summaries.map((item, idx) => {
+                const rowTop = TOP_PAD + idx * ROW_HEIGHT;
+                const isActive = item.brand.id === highlightBrandId;
+                const latestId = item.latest?.id;
+                const openLatest = () => (latestId ? onOpenPackInQueue(latestId) : onNavigateCreate(item.brand.id));
+                const tag = archetypeTag(item.brand.projectType);
+                const avatar = item.brand.cast?.[0]?.references[0]?.publicUrl;
+                const stages = [
+                  {
+                    key: 'input',
+                    label: t.cockpit.stageInput,
+                    sub: fmt(t.cockpit.packsCountShort, { count: item.total }),
+                    icon: PenLine,
+                    onClick: () => onNavigateCreate(item.brand.id),
+                  },
+                  {
+                    key: 'draft',
+                    label: t.cockpit.stageGemini,
+                    sub: fmt(t.cockpit.draftCountShort, { count: item.drafts }),
+                    icon: Sparkles,
+                    onClick: openLatest,
+                  },
+                  {
+                    key: 'checks',
+                    label: t.cockpit.stageGuardrail,
+                    sub: item.flagCount > 0 ? fmt(t.cockpit.stageFlagged, { count: item.flagCount }) : t.cockpit.stageClean,
+                    icon: item.flagCount > 0 ? ShieldAlert : ShieldCheck,
+                    onClick: openLatest,
+                  },
+                  {
+                    key: 'render',
+                    label: t.cockpit.stageRender,
+                    sub: !item.needsVisualRender
+                      ? t.cockpit.xOnlyShort
+                      : item.renderedCount > 0
+                        ? fmt(t.cockpit.renderedCountShort, { count: item.renderedCount })
+                        : item.approved > 0
+                          ? t.cockpit.needsRenderShort
+                          : t.cockpit.stageWaiting,
+                    icon: Film,
+                    onClick: openLatest,
+                  },
+                  {
+                    key: 'publish',
+                    label: t.cockpit.stagePublish,
+                    sub: fmt(t.cockpit.scheduledCountShort, { count: item.scheduled }),
+                    icon: Send,
+                    onClick: openLatest,
+                  },
+                ];
                 return (
-                  <button
-                    key={item.brand.id}
-                    type="button"
-                    onClick={() => onSelectBrand(item.brand.id)}
-                    className={`w-full rounded-lg border p-2.5 text-left transition-all ${
-                      selected
-                        ? 'border-[#22C55E]/75 bg-[#181F2E] shadow-[0_0_0_1px_rgba(34,197,94,0.2)]'
-                        : 'border-[#232C3F] bg-[#0F141F] hover:border-[#374561]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1.5">
-                      <span className="flex items-center gap-1.5 min-w-0">
-                        <span
-                          className="h-2 w-2 shrink-0 rounded-full"
-                          style={{ backgroundColor: item.brand.accentColor }}
-                        />
-                        <span className="truncate text-[13px] font-semibold text-[#F1F5F9]">
-                          {item.brand.name}
-                        </span>
-                      </span>
-                      <span className="flex items-center gap-1 shrink-0">
-                        {archTag && (
-                          <span className="rounded bg-[#2563EB]/20 px-1 py-0.5 font-mono text-xs font-semibold text-[#93C5FD]">
-                            {archTag}
-                          </span>
+                  <div key={item.brand.id}>
+                    <button
+                      type="button"
+                      onClick={() => onSelectBrand(item.brand.id)}
+                      style={{ top: rowTop + 2, left: BRAND_X, width: BRAND_W }}
+                      className={`absolute flex h-[60px] flex-col justify-center rounded-xl border px-3 text-left transition-colors ${
+                        isActive ? 'border-[#22C55E] bg-[#12241E]' : 'border-[#2B364D] bg-[#131926] hover:border-[#475569]'
+                      }`}
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        {avatar ? (
+                          <img src={avatar} alt="" className="h-5 w-5 shrink-0 rounded-full border border-white/20 object-cover" />
+                        ) : (
+                          <span
+                            className="h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-[#374561]"
+                            style={{ backgroundColor: item.brand.accentColor }}
+                          />
                         )}
-                        <span className="rounded bg-[#181F2E] px-1 py-0.5 font-mono text-xs text-[#94A3B8]">
-                          {item.brand.outputLanguage}
+                        <span className="truncate text-sm font-semibold text-[#F8FAFC]">{item.brand.name}</span>
+                      </span>
+                      <span className="mt-0.5 flex items-center justify-between gap-1 text-xs text-[#94A3B8]">
+                        <span className="truncate">
+                          {item.brand.storyPersona?.enabled && item.brand.cast?.[0]?.name
+                            ? item.brand.cast[0].name
+                            : `${item.brand.outputLanguage} · ${fmt(t.cockpit.packsCountShort, { count: item.total })}`}
                         </span>
+                        {tag && <span className="shrink-0 font-mono font-semibold text-[#93C5FD]">{tag}</span>}
                       </span>
-                    </div>
+                    </button>
 
-                    <div className="mt-1.5 flex items-center justify-between gap-1.5 font-mono text-xs">
-                      <span
-                        className={`inline-flex items-center rounded px-1.5 py-0.5 font-medium truncate ${
-                          item.stepTone === 'live'
-                            ? 'bg-[#22C55E]/15 text-[#4ADE80]'
-                            : item.stepTone === 'warn'
-                              ? 'bg-[#F59E0B]/15 text-[#FBBF24]'
-                              : item.stepTone === 'danger'
-                                ? 'bg-[#EF4444]/15 text-[#F87171]'
-                                : 'bg-[#181F2E] text-[#94A3B8]'
-                        }`}
-                      >
-                        {item.stepLabel}
-                      </span>
-                      <span className="text-[#7C8EA6] tabular-nums shrink-0">
-                        {item.daysSinceActivity === null
-                          ? '—'
-                          : item.daysSinceActivity === 0
-                            ? t.cockpit.activeToday
-                            : fmt(t.cockpit.quietBrandDays, { days: item.daysSinceActivity })}
-                      </span>
-                    </div>
-
-                    <div className="mt-2 flex items-center justify-between border-t border-[#232C3F]/80 pt-1.5 font-mono text-xs tabular-nums">
-                      <span className="text-[#FBBF24]">
-                        {fmt(t.cockpit.draftsShort, { count: item.drafts })}
-                      </span>
-                      <span className="text-[#4ADE80]">
-                        {fmt(t.cockpit.approvedShort, { count: item.approved })}
-                      </span>
-                      <span className="text-[#60A5FA]">
-                        {fmt(t.cockpit.scheduledShort, { count: item.scheduled })}
-                      </span>
-                    </div>
-                  </button>
+                    {stages.map((stage, sIdx) => {
+                      const Icon = stage.icon;
+                      const tone = item.stageTones[sIdx];
+                      return (
+                        <button
+                          key={stage.key}
+                          type="button"
+                          onClick={stage.onClick}
+                          style={{ top: rowTop + 4, left: STAGE_START_X + sIdx * (STAGE_W + STAGE_GAP), width: STAGE_W }}
+                          className={`absolute flex h-14 flex-col justify-center rounded-xl border px-2.5 text-left transition-colors ${TONE_NODE[tone]}`}
+                        >
+                          <span className="flex items-center gap-1.5">
+                            <Icon className="h-3.5 w-3.5 shrink-0 opacity-90" />
+                            <span className="truncate text-[13px] font-semibold">{stage.label}</span>
+                          </span>
+                          <span className="mt-0.5 truncate text-xs opacity-85">{stage.sub}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 );
               })}
             </div>
-          </section>
-        )}
-
-        {/* CENTER STAGE: FULL WIDE-ANGLE AUTO-FIT NODE-GRAPH PIPELINE BOARD */}
-        <section className="flex flex-col rounded-xl border border-[#232C3F] bg-[#0D1119] overflow-hidden shadow-[0_12px_36px_rgba(0,0,0,0.32)]">
-          {/* Canvas Top Control Strip */}
-          <div className="flex items-center justify-between gap-2 border-b border-[#232C3F] bg-[#121722]/95 px-3.5 py-2 font-mono text-xs text-[#7C8EA6]">
-            <span className="truncate">{t.cockpit.canvasHint}</span>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={handleResetView}
-                className="inline-flex items-center gap-1 rounded-md border border-[#232C3F] bg-[#0B0E14] px-2 py-0.5 text-xs text-[#CBD5E1] hover:border-[#3B82F6] hover:text-white transition-colors"
-              >
-                <RotateCcw className="h-3 w-3" />
-                <span>{t.cockpit.canvasReset}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setWideBoard((prev) => !prev);
-                  setPan({ x: 0, y: 0 });
-                  setZoomMultiplier(1);
-                }}
-                className="inline-flex items-center gap-1 rounded-md border border-[#232C3F] bg-[#0B0E14] px-2 py-0.5 text-xs text-[#CBD5E1] hover:border-[#3B82F6] hover:text-white transition-colors"
-              >
-                {wideBoard ? (
-                  <>
-                    <Minimize2 className="h-3 w-3" />
-                    <span>{t.cockpit.canvasCollapse}</span>
-                  </>
-                ) : (
-                  <>
-                    <Maximize2 className="h-3 w-3" />
-                    <span>{t.cockpit.canvasExpand}</span>
-                  </>
-                )}
-              </button>
-            </div>
           </div>
+        </div>
+      </section>
 
-          {/* Interactive Wide-Angle Auto-Fit Canvas */}
-          <div
-            ref={canvasRef}
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            onPointerCancel={handlePointerUp}
-            onWheel={handleWheel}
-            className={`cockpit-grid relative flex-1 overflow-hidden cursor-grab active:cursor-grabbing select-none ${
-              wideBoard ? 'min-h-[500px]' : 'min-h-[400px] xl:min-h-[430px]'
-            }`}
-          >
-            <div
-              className="absolute inset-0 flex items-center justify-center transition-transform duration-75"
-              style={{
-                transform: `translate(${pan.x}px, ${pan.y}px) scale(${effectiveScale})`,
-                transformOrigin: 'center center',
-              }}
-            >
-              <div
-                className="relative"
-                style={{ width: GRAPH_WIDTH, height: graphHeight }}
-              >
-                {/* Crisp Segment-by-Segment SVG Bezier Connectors + Node Port Dots */}
-                <svg
-                  width={GRAPH_WIDTH}
-                  height={graphHeight}
-                  className="pointer-events-none absolute inset-0"
-                >
-                  {brandSummaries.map((item, idx) => {
-                    const y = topPad + idx * rowHeight + 28;
-                    const isActiveBrand = item.brand.id === activeBrandId;
-                    const branchColor = isActiveBrand ? '#22C55E' : '#3B4B6B';
-                    const needsVisualRender =
-                      item.brand.defaultFormats
-                        ? item.brand.defaultFormats.carousel || item.brand.defaultFormats.reels
-                        : item.brand.projectType !== 'x_only';
-
-                    const stageTones: Array<'live' | 'warn' | 'danger' | 'idle'> = [
-                      item.total > 0 ? 'live' : 'idle',
-                      item.drafts > 0 ? 'warn' : item.total > 0 ? 'live' : 'idle',
-                      item.flagCount > 0 ? 'danger' : item.total > 0 ? 'live' : 'idle',
-                      !needsVisualRender
-                        ? 'idle'
-                        : item.renderedCount > 0
-                          ? 'live'
-                          : item.approved > 0
-                            ? 'warn'
-                            : 'idle',
-                      item.scheduled > 0 ? 'live' : 'idle',
-                    ];
-
-                    const toneToStroke = (tone: 'live' | 'warn' | 'danger' | 'idle') =>
-                      tone === 'live'
-                        ? '#22C55E'
-                        : tone === 'warn'
-                          ? '#F59E0B'
-                          : tone === 'danger'
-                            ? '#EF4444'
-                            : '#2E3B55';
-
-                    return (
-                      <g key={item.brand.id}>
-                        {/* Root -> Brand Bezier */}
-                        <path
-                          d={`M ${ROOT_X + ROOT_W} ${rootY} C ${ROOT_X + ROOT_W + 32} ${rootY}, ${BRAND_X - 32} ${y}, ${BRAND_X} ${y}`}
-                          fill="none"
-                          stroke={branchColor}
-                          strokeWidth={isActiveBrand ? 2.2 : 1.5}
-                          opacity={isActiveBrand ? 0.95 : 0.7}
-                        />
-                        <circle cx={BRAND_X} cy={y} r={3} fill={branchColor} />
-
-                        {/* Brand -> Stage 0 */}
-                        <line
-                          x1={BRAND_X + BRAND_W}
-                          y1={y}
-                          x2={STAGE_START_X}
-                          y2={y}
-                          stroke={toneToStroke(stageTones[0])}
-                          strokeWidth={stageTones[0] === 'idle' ? 1.4 : 2}
-                          strokeDasharray={stageTones[0] === 'idle' ? '4 4' : undefined}
-                        />
-
-                        {/* Stage i -> Stage i+1 individual connectors */}
-                        {stageTones.slice(0, -1).map((tone, sIdx) => {
-                          const x1 = STAGE_START_X + sIdx * (STAGE_W + STAGE_GAP) + STAGE_W;
-                          const x2 = x1 + STAGE_GAP;
-                          const nextTone = stageTones[sIdx + 1];
-                          const edgeColor = toneToStroke(nextTone === 'idle' ? tone : nextTone);
-                          const dashed = nextTone === 'idle';
-                          return (
-                            <g key={sIdx}>
-                              <line
-                                x1={x1}
-                                y1={y}
-                                x2={x2}
-                                y2={y}
-                                stroke={edgeColor}
-                                strokeWidth={dashed ? 1.4 : 2}
-                                strokeDasharray={dashed ? '3 3' : undefined}
-                              />
-                              <circle cx={x1} cy={y} r={2.2} fill={edgeColor} />
-                              <circle cx={x2} cy={y} r={2.2} fill={edgeColor} />
-                            </g>
-                          );
-                        })}
-                      </g>
-                    );
-                  })}
-                </svg>
-
-                {/* Root Node: + WORKSPACES */}
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
+        {/* Brand cards */}
+        <section className="rounded-xl border border-[#232C3F] bg-[#121722] p-4">
+          <div className="mb-3 flex items-baseline justify-between gap-2">
+            <h2 className="font-display text-[15px] font-semibold text-[#F1F5F9]">{t.cockpit.brandsHeading}</h2>
+            <span className="text-[13px] text-[#7C8EA6]">{fmt(t.cockpit.totalPostsSummary, { count: packs.length })}</span>
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 2xl:grid-cols-3">
+            {summaries.map((item) => {
+              const selected = item.brand.id === highlightBrandId;
+              const tag = archetypeTag(item.brand.projectType);
+              return (
                 <button
+                  key={item.brand.id}
                   type="button"
-                  onClick={onNavigateBrands}
-                  style={{ top: rootY - 24, left: ROOT_X, width: ROOT_W }}
-                  className="absolute flex h-12 items-center justify-center rounded-xl border border-[#3B82F6]/75 bg-[#121928] px-2.5 font-mono text-xs font-semibold text-[#93C5FD] shadow-[0_0_20px_rgba(59,130,246,0.2)] hover:border-[#60A5FA] hover:bg-[#182236] transition-all"
+                  onClick={() => onSelectBrand(item.brand.id)}
+                  className={`rounded-lg border p-3 text-left transition-colors ${
+                    selected ? 'border-[#22C55E]/75 bg-[#181F2E]' : 'border-[#232C3F] bg-[#0F141F] hover:border-[#374561]'
+                  }`}
                 >
-                  {t.cockpit.nodeRoot}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span
+                        className="h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-[#374561]"
+                        style={{ backgroundColor: item.brand.accentColor }}
+                      />
+                      <span className="truncate text-sm font-semibold text-[#F1F5F9]">{item.brand.name}</span>
+                    </span>
+                    <span className="flex shrink-0 items-center gap-1 font-mono text-xs">
+                      {tag && <span className="rounded bg-[#2563EB]/20 px-1.5 text-[#93C5FD]">{tag}</span>}
+                      <span className="rounded bg-[#181F2E] px-1.5 text-[#94A3B8]">{item.brand.outputLanguage}</span>
+                    </span>
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 text-xs">
+                    <span className={`rounded px-1.5 py-0.5 font-medium ${TONE_BADGE[item.tone]}`}>{stepLabels[item.step]}</span>
+                    <span className="text-[#7C8EA6]">
+                      {item.daysSinceActivity === null
+                        ? '-'
+                        : item.daysSinceActivity === 0
+                          ? t.cockpit.activeToday
+                          : fmt(t.cockpit.quietBrandDays, { days: item.daysSinceActivity })}
+                    </span>
+                  </div>
+                  <div className="mt-2 flex items-center justify-between border-t border-[#232C3F] pt-2 text-xs">
+                    <span className="text-[#FBBF24]">{fmt(t.cockpit.draftsShort, { count: item.drafts })}</span>
+                    <span className="text-[#4ADE80]">{fmt(t.cockpit.approvedShort, { count: item.approved })}</span>
+                    <span className="text-[#60A5FA]">{fmt(t.cockpit.scheduledShort, { count: item.scheduled })}</span>
+                  </div>
                 </button>
-
-                {/* Brand Rows + 5 Live Pipeline Stage Nodes */}
-                {brandSummaries.map((item, idx) => {
-                  const rowTop = topPad + idx * rowHeight;
-                  const isActiveBrand = item.brand.id === activeBrandId;
-                  const latestPackId = item.latest?.id;
-                  const archTag = getArchetypeShortTag(item.brand.projectType);
-
-                  const needsVisualRender =
-                    item.brand.defaultFormats
-                      ? item.brand.defaultFormats.carousel || item.brand.defaultFormats.reels
-                      : item.brand.projectType !== 'x_only';
-
-                  const stages = [
-                    {
-                      key: 'input',
-                      label: t.cockpit.stageInput,
-                      sub: fmt(t.cockpit.packsCountShort, { count: item.total }),
-                      tone: item.total > 0 ? 'live' : 'idle',
-                      icon: PenLine,
-                      onClick: () => onNavigateCreate(item.brand.id),
-                    },
-                    {
-                      key: 'gemini',
-                      label: t.cockpit.stageGemini,
-                      sub: fmt(t.cockpit.draftCountShort, { count: item.drafts }),
-                      tone: item.drafts > 0 ? 'warn' : item.total > 0 ? 'live' : 'idle',
-                      icon: Sparkles,
-                      onClick: () =>
-                        latestPackId
-                          ? onOpenPackInQueue(latestPackId)
-                          : onNavigateCreate(item.brand.id),
-                    },
-                    {
-                      key: 'guardrail',
-                      label: t.cockpit.stageGuardrail,
-                      sub:
-                        item.flagCount > 0
-                          ? fmt(t.cockpit.stageFlagged, { count: item.flagCount })
-                          : t.cockpit.stageClean,
-                      tone: item.flagCount > 0 ? 'danger' : item.total > 0 ? 'live' : 'idle',
-                      icon: item.flagCount > 0 ? ShieldAlert : ShieldCheck,
-                      onClick: () =>
-                        latestPackId
-                          ? onOpenPackInQueue(latestPackId)
-                          : onNavigateCreate(item.brand.id),
-                    },
-                    {
-                      key: 'render',
-                      label: t.cockpit.stageRender,
-                      sub: !needsVisualRender
-                        ? t.cockpit.xOnlyShort
-                        : item.renderedCount > 0
-                          ? fmt(t.cockpit.renderedCountShort, { count: item.renderedCount })
-                          : item.approved > 0
-                            ? t.cockpit.needsRenderShort
-                            : t.cockpit.stageWaiting,
-                      tone: !needsVisualRender
-                        ? 'idle'
-                        : item.renderedCount > 0
-                          ? 'live'
-                          : item.approved > 0
-                            ? 'warn'
-                            : 'idle',
-                      icon: Film,
-                      onClick: () =>
-                        latestPackId
-                          ? onOpenPackInQueue(latestPackId)
-                          : onNavigateCreate(item.brand.id),
-                    },
-                    {
-                      key: 'zernio',
-                      label: t.cockpit.stagePublish,
-                      sub: fmt(t.cockpit.scheduledCountShort, { count: item.scheduled }),
-                      tone: item.scheduled > 0 ? 'live' : 'idle',
-                      icon: Send,
-                      onClick: () =>
-                        latestPackId
-                          ? onOpenPackInQueue(latestPackId)
-                          : onNavigateCreate(item.brand.id),
-                    },
-                  ] as const;
-
-                  return (
-                    <div key={item.brand.id}>
-                      {/* Brand Branch Node */}
-                      <button
-                        type="button"
-                        onClick={() => onSelectBrand(item.brand.id)}
-                        style={{ top: rowTop + 2, left: BRAND_X, width: BRAND_W }}
-                        className={`absolute flex h-[52px] flex-col justify-center rounded-xl border px-3 text-left transition-all ${
-                          isActiveBrand
-                            ? 'border-[#22C55E] bg-[#12241E] shadow-[0_0_20px_rgba(34,197,94,0.2)]'
-                            : 'border-[#2B364D] bg-[#131926] hover:border-[#475569]'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-1.5 min-w-0">
-                          <span className="flex items-center gap-1.5 min-w-0">
-                            {item.brand.cast?.[0]?.references[0]?.publicUrl ? (
-                              <img
-                                src={item.brand.cast[0].references[0].publicUrl}
-                                alt=""
-                                className="h-4 w-4 rounded-full object-cover shrink-0 border border-white/20"
-                              />
-                            ) : (
-                              <span
-                                className="h-2.5 w-2.5 shrink-0 rounded-full"
-                                style={{ backgroundColor: item.brand.accentColor }}
-                              />
-                            )}
-                            <span className="truncate text-[13px] font-semibold text-[#F8FAFC]">
-                              {item.brand.name}
-                            </span>
-                          </span>
-                        </div>
-                        <div className="mt-0.5 flex items-center justify-between gap-1 font-mono text-xs text-[#94A3B8]">
-                          <span className="truncate">
-                            {item.brand.storyPersona?.enabled && item.brand.cast?.[0]?.name
-                              ? item.brand.cast[0].name
-                              : `${item.brand.outputLanguage} · ${item.total}p`}
-                          </span>
-                          {archTag && (
-                            <span className="text-[#93C5FD] font-semibold shrink-0">{archTag}</span>
-                          )}
-                        </div>
-                      </button>
-
-                      {/* 5 Pipeline Stage Nodes */}
-                      {stages.map((stage, sIdx) => {
-                        const StageIcon = stage.icon;
-                        const left = STAGE_START_X + sIdx * (STAGE_W + STAGE_GAP);
-                        const toneClasses =
-                          stage.tone === 'live'
-                            ? 'border-[#22C55E]/85 bg-[#11221C] text-[#F1F5F9] shadow-[0_0_14px_rgba(34,197,94,0.14)]'
-                            : stage.tone === 'warn'
-                              ? 'border-[#F59E0B]/85 bg-[#221B11] text-[#FDE68A] shadow-[0_0_12px_rgba(245,158,11,0.1)]'
-                              : stage.tone === 'danger'
-                                ? 'border-[#EF4444]/90 bg-[#251317] text-[#FCA5A5] shadow-[0_0_12px_rgba(239,68,68,0.14)]'
-                                : 'border-[#263147] bg-[#131926] text-[#94A3B8] hover:border-[#3B4B6B]';
-
-                        return (
-                          <button
-                            key={stage.key}
-                            type="button"
-                            onClick={stage.onClick}
-                            style={{ top: rowTop + 4, left, width: STAGE_W }}
-                            className={`absolute flex h-12 flex-col justify-center rounded-xl border px-2 text-left transition-all hover:scale-[1.03] ${toneClasses}`}
-                          >
-                            <div className="flex items-center gap-1">
-                              <StageIcon className="h-3 w-3 shrink-0 opacity-90" />
-                              <span className="truncate font-mono text-xs font-semibold tracking-tight">
-                                {stage.label}
-                              </span>
-                            </div>
-                            <span className="mt-0.5 truncate font-mono text-xs opacity-80">
-                              {stage.sub}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Bottom-Right Zoom Pill */}
-            <div className="absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-lg border border-[#232C3F] bg-[#121722]/95 px-2 py-1 font-mono text-xs text-[#CBD5E1] shadow-lg backdrop-blur-sm">
-              <button
-                type="button"
-                aria-label={t.cockpit.zoomOut}
-                onClick={() =>
-                  setZoomMultiplier((z) => Math.max(0.65, Number((z - 0.1).toFixed(2))))
-                }
-                className="flex h-6 w-6 items-center justify-center rounded hover:bg-[#181F2E]"
-              >
-                <Minus className="h-3 w-3" />
-              </button>
-              <button
-                type="button"
-                onClick={handleResetView}
-                title={t.cockpit.canvasReset}
-                className="min-w-[42px] text-center tabular-nums hover:text-white"
-              >
-                {Math.round(effectiveScale * 100)}%
-              </button>
-              <button
-                type="button"
-                aria-label={t.cockpit.zoomIn}
-                onClick={() =>
-                  setZoomMultiplier((z) => Math.min(1.6, Number((z + 0.1).toFixed(2))))
-                }
-                className="flex h-6 w-6 items-center justify-center rounded hover:bg-[#181F2E]"
-              >
-                <Plus className="h-3 w-3" />
-              </button>
-            </div>
+              );
+            })}
           </div>
         </section>
 
-        {/* RIGHT RAIL: SPOTLIGHT ACTION CARD + RECENT ACTIVITY */}
-        {!wideBoard && (
-          <section className="flex flex-col gap-3.5">
-            {/* Spotlight Card */}
-            <div className="rounded-xl border border-[#3B82F6]/45 bg-gradient-to-b from-[#17233B] to-[#121722] p-3.5 space-y-2.5 shadow-[0_8px_24px_rgba(37,99,235,0.12)]">
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold tracking-wider text-[#93C5FD]">
-                  <Cpu className="h-3.5 w-3.5 text-[#60A5FA]" />
-                  {t.cockpit.spotlightTag}
-                </span>
-                {spotlightCost && (
-                  <span className="rounded bg-[#0B0E14]/70 px-1.5 py-0.5 font-mono text-xs tabular-nums text-[#4ADE80]">
-                    ${spotlightCost.totalUsd.toFixed(3)}
+        {/* Recent activity */}
+        <section className="rounded-xl border border-[#232C3F] bg-[#121722] p-4">
+          <h2 className="mb-2 font-display text-[15px] font-semibold text-[#F1F5F9]">{t.cockpit.recentHeading}</h2>
+          <div className="space-y-1">
+            {recentPacks.map((pack) => (
+              <button
+                key={pack.id}
+                type="button"
+                onClick={() => onOpenPackInQueue(pack.id)}
+                className="flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left transition-colors hover:bg-[#181F2E]"
+              >
+                <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${STATUS_DOT[pack.status]}`} />
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center justify-between gap-2 text-xs text-[#7C8EA6]">
+                    <span className="truncate text-[#CBD5E1]">{brandMap.get(pack.brandId)?.name ?? pack.brandId}</span>
+                    <span className="shrink-0">{statusLabels[pack.status]}</span>
                   </span>
-                )}
-              </div>
-
-              {spotlightPack && spotlightBrand ? (
-                <>
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-1.5 text-xs font-mono text-[#94A3B8]">
-                      <span
-                        className="h-2 w-2 rounded-full"
-                        style={{ backgroundColor: spotlightBrand.accentColor }}
-                      />
-                      <span className="truncate">{spotlightBrand.name}</span>
-                      <span>·</span>
-                      <span>{spotlightBrand.outputLanguage}</span>
-                    </div>
-                    <h3 className="font-display text-[13.5px] font-semibold leading-snug text-[#F8FAFC] line-clamp-2">
-                      {spotlightPack.title}
-                    </h3>
-                    {spotlightPack.xPost?.mainPost && (
-                      <p className="text-[13px] leading-relaxed text-[#94A3B8] line-clamp-2">
-                        {spotlightPack.xPost.mainPost}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-2 pt-0.5">
-                    <button
-                      type="button"
-                      onClick={() => onOpenPackInQueue(spotlightPack.id)}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#2563EB] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#1D4ED8] transition-colors"
-                    >
-                      <span>{t.cockpit.spotlightOpenQueue}</span>
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </button>
-                    {spotlightPack.status === 'draft' && (
-                      <button
-                        type="button"
-                        onClick={() => onQuickApprovePack(spotlightPack.id)}
-                        className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#22C55E]/50 bg-[#22C55E]/15 px-2.5 py-1.5 text-xs font-semibold text-[#4ADE80] hover:bg-[#22C55E]/25 transition-colors"
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        <span>{t.cockpit.spotlightQuickApprove}</span>
-                      </button>
-                    )}
-                  </div>
-                </>
-              ) : (
-                <div className="space-y-2 py-1.5">
-                  <div className="text-sm font-semibold text-[#F1F5F9]">
-                    {t.cockpit.spotlightTitleEmpty}
-                  </div>
-                  <p className="text-xs text-[#94A3B8]">{t.cockpit.spotlightBodyEmpty}</p>
-                  <button
-                    type="button"
-                    onClick={() => onNavigateCreate()}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#2563EB] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1D4ED8]"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>{t.common.newPack}</span>
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Recent Activity Feed */}
-            <div className="flex-1 rounded-xl border border-[#232C3F] bg-[#121722] p-3.5 space-y-2.5">
-              <h2 className="font-mono text-xs font-semibold tracking-wider text-[#94A3B8]">
-                {t.cockpit.recentHeading}
-              </h2>
-              <div className="space-y-1.5">
-                {recentPacks.map((pack) => {
-                  const brand = brandMap.get(pack.brandId);
-                  const statusColor =
-                    pack.status === 'approved'
-                      ? 'bg-[#22C55E]'
-                      : pack.status === 'scheduled'
-                        ? 'bg-[#3B82F6]'
-                        : pack.status === 'posted'
-                          ? 'bg-[#8B5CF6]'
-                          : pack.status === 'rejected'
-                            ? 'bg-[#EF4444]'
-                            : 'bg-[#F59E0B]';
-
-                  return (
-                    <button
-                      key={pack.id}
-                      type="button"
-                      onClick={() => onOpenPackInQueue(pack.id)}
-                      className="flex w-full items-start gap-2 rounded-lg border border-transparent px-2 py-1.5 text-left hover:border-[#232C3F] hover:bg-[#181F2E] transition-colors"
-                    >
-                      <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${statusColor}`} />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-2 font-mono text-xs text-[#7C8EA6]">
-                          <span className="truncate text-[#CBD5E1]">
-                            {brand?.name ?? pack.brandId}
-                          </span>
-                          <span className="shrink-0 uppercase">{statusLabels[pack.status]}</span>
-                        </div>
-                        <div className="truncate text-xs font-medium text-[#F1F5F9]">
-                          {pack.title}
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </section>
-        )}
+                  <span className="block truncate text-sm font-medium text-[#F1F5F9]">{pack.title}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
       </div>
 
-      {/* BOTTOM SHELF: CONTENT & VISUAL WALL */}
-      <section className="rounded-xl border border-[#232C3F] bg-[#121722] p-3.5 space-y-3">
+      {/* Content wall */}
+      <section className="space-y-3 rounded-xl border border-[#232C3F] bg-[#121722] p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h2 className="font-mono text-xs font-semibold tracking-wider text-[#F1F5F9]">
-              {t.cockpit.wallHeading}
-            </h2>
-            <span className="text-xs text-[#7C8EA6]">{t.cockpit.wallSubtitle}</span>
+          <div className="flex flex-wrap items-baseline gap-2.5">
+            <h2 className="font-display text-[15px] font-semibold text-[#F1F5F9]">{t.cockpit.wallHeading}</h2>
+            <span className="text-[13px] text-[#7C8EA6]">{t.cockpit.wallSubtitle}</span>
           </div>
-
           <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex items-center rounded-lg border border-[#232C3F] bg-[#0B0E14] p-0.5">
               {(
                 [
-                  { id: 'all' as const, label: t.cockpit.filterAll },
-                  { id: 'draft' as const, label: t.cockpit.filterDraft },
-                  { id: 'approved' as const, label: t.cockpit.filterApproved },
-                  { id: 'scheduled' as const, label: t.cockpit.filterScheduled },
+                  { id: 'all', label: t.cockpit.filterAll },
+                  { id: 'draft', label: t.cockpit.filterDraft },
+                  { id: 'approved', label: t.cockpit.filterApproved },
+                  { id: 'scheduled', label: t.cockpit.filterScheduled },
                 ] as const
               ).map((tab) => (
                 <button
                   key={tab.id}
                   type="button"
+                  aria-pressed={wallFilter === tab.id}
                   onClick={() => setWallFilter(tab.id)}
-                  className={`rounded-md px-2.5 py-1 font-mono text-xs font-medium transition-colors ${
-                    wallFilter === tab.id
-                      ? 'bg-[#2563EB] text-white'
-                      : 'text-[#94A3B8] hover:text-[#F1F5F9]'
+                  className={`rounded-md px-2.5 py-1 text-[13px] font-medium transition-colors ${
+                    wallFilter === tab.id ? 'bg-[#232C3F] text-[#F1F5F9]' : 'text-[#94A3B8] hover:text-[#F1F5F9]'
                   }`}
                 >
                   {tab.label}
                 </button>
               ))}
             </div>
-
             <button
               type="button"
               onClick={() => onNavigateCreate()}
-              className="inline-flex items-center gap-1 rounded-lg bg-[#2563EB] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1D4ED8] transition-colors"
+              className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#2563EB] px-3 text-[13px] font-semibold text-white hover:bg-[#1D4ED8]"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>{t.common.newPack}</span>
@@ -1096,76 +630,60 @@ export function MissionCockpit({
           </div>
         </div>
 
-        {/* Horizontal Scrollable Visual Pack Cards */}
         <div className="flex gap-3 overflow-x-auto pb-1.5">
           {wallPacks.map((pack) => {
             const brand = brandMap.get(pack.brandId);
             const coverSlide = pack.carousel?.slides[0];
             const firstReelScene = pack.reels?.scenes[0];
-
             return (
               <button
                 key={pack.id}
                 type="button"
                 onClick={() => onOpenPackInQueue(pack.id)}
-                className="group w-[272px] shrink-0 rounded-xl border border-[#232C3F] bg-[#0F141F] p-3 text-left transition-all hover:border-[#3B82F6]/70 hover:bg-[#151C2B]"
+                className="w-[288px] shrink-0 rounded-xl border border-[#232C3F] bg-[#0F141F] p-3 text-left transition-colors hover:border-[#3B82F6]/70 hover:bg-[#151C2B]"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
+                  <span className="flex min-w-0 items-center gap-2">
                     <span
-                      className="h-2 w-2 shrink-0 rounded-full"
+                      className="h-2 w-2 shrink-0 rounded-full ring-1 ring-[#374561]"
                       style={{ backgroundColor: brand?.accentColor ?? '#3B82F6' }}
                     />
-                    <span className="truncate text-xs font-semibold text-[#F1F5F9]">
-                      {brand?.name ?? pack.brandId}
-                    </span>
-                  </div>
-                  <span className="font-mono text-xs uppercase text-[#94A3B8]">
-                    {statusLabels[pack.status]}
+                    <span className="truncate text-[13px] font-semibold text-[#F1F5F9]">{brand?.name ?? pack.brandId}</span>
                   </span>
+                  <span className="shrink-0 text-xs text-[#94A3B8]">{statusLabels[pack.status]}</span>
                 </div>
+                <div className="mt-1 truncate text-sm font-medium text-[#E2E8F0]">{pack.title}</div>
 
-                <div className="mt-1 truncate text-[13px] font-medium text-[#E2E8F0]">
-                  {pack.title}
-                </div>
-
-                {/* Miniature Visual Previews */}
                 <div className="mt-2.5 grid grid-cols-2 gap-2">
                   {pack.formats.carousel && (
-                    <div
-                      data-testid="carousel-live-slide"
-                      className="aspect-[4/5] rounded-lg border border-white/10 p-2.5 flex flex-col justify-between overflow-hidden"
-                      style={{
-                        backgroundColor: brand?.visualKit.bgColor ?? '#FAFAFA',
-                        color: brand?.visualKit.textColor ?? '#111111',
-                      }}
-                    >
-                      <span className="font-mono text-[8px] opacity-70">4:5 CAROUSEL</span>
-                      <div className="text-[10px] font-semibold leading-tight line-clamp-4">
-                        {coverSlide?.headline ?? pack.title}
+                    <figure className="space-y-1">
+                      <div
+                        data-testid="carousel-live-slide"
+                        className="flex aspect-[4/5] flex-col justify-between overflow-hidden rounded-lg border border-white/10 p-2.5"
+                        style={{
+                          backgroundColor: brand?.visualKit.bgColor ?? '#FAFAFA',
+                          color: brand?.visualKit.textColor ?? '#111111',
+                        }}
+                      >
+                        <span className="line-clamp-5 text-xs font-semibold leading-tight">{coverSlide?.headline ?? pack.title}</span>
+                        <span className="h-1 w-8 rounded-full" style={{ backgroundColor: brand?.visualKit.accentColor ?? '#111111' }} />
                       </div>
-                      <span
-                        className="h-1 w-8 rounded-full"
-                        style={{ backgroundColor: brand?.visualKit.accentColor ?? '#111111' }}
-                      />
-                    </div>
+                      <figcaption className="font-mono text-xs text-[#7C8EA6]">4:5</figcaption>
+                    </figure>
                   )}
-
-                  <div
-                    data-testid="reels-phone-preview"
-                    className="aspect-[4/5] rounded-lg border border-[#232C3F] bg-gradient-to-b from-[#18181B] to-[#09090B] p-2.5 flex flex-col justify-between text-white overflow-hidden"
-                  >
-                    <span className="inline-flex items-center gap-1 font-mono text-[8px] text-[#94A3B8]">
-                      <Layers className="h-2.5 w-2.5" />
-                      9:16 REEL
-                    </span>
-                    <div className="text-[10px] font-semibold leading-tight line-clamp-4 text-white">
-                      {firstReelScene?.onScreenText ?? pack.reels?.hookTitle ?? pack.title}
+                  <figure className="space-y-1">
+                    <div
+                      data-testid="reels-phone-preview"
+                      className="flex aspect-[4/5] flex-col justify-end overflow-hidden rounded-lg border border-[#232C3F] bg-gradient-to-b from-[#18181B] to-[#09090B] p-2.5 text-white"
+                    >
+                      <span className="line-clamp-5 text-xs font-semibold leading-tight text-white">
+                        {firstReelScene?.onScreenText ?? pack.reels?.hookTitle ?? pack.title}
+                      </span>
                     </div>
-                    <span className="font-mono text-[8px] text-[#4ADE80]">
-                      {pack.reels ? fmt(t.cockpit.scenesCountShort, { count: pack.reels.scenes.length }) : t.cockpit.xOnlyShort}
-                    </span>
-                  </div>
+                    <figcaption className="font-mono text-xs text-[#7C8EA6]">
+                      {pack.reels ? `9:16 · ${fmt(t.cockpit.scenesCountShort, { count: pack.reels.scenes.length })}` : t.cockpit.xOnlyShort}
+                    </figcaption>
+                  </figure>
                 </div>
               </button>
             );

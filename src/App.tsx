@@ -468,12 +468,9 @@ export default function App() {
             <MissionCockpit
               brands={brands}
               packs={packs}
-              activeBrandId={brandScope === 'all' ? activeBrandId : brandScope}
+              highlightBrandId={brandScope === 'all' ? activeBrandId : brandScope}
               onSelectBrand={handleSelectScope}
               onOpenPackInQueue={openPackInQueue}
-              onQuickApprovePack={(packId) => {
-                void handleUpdatePackStatus(packId, 'approved');
-              }}
               onNavigateCreate={(brandId) => {
                 if (brandId) handleSelectBrand(brandId);
                 navigate('create');
