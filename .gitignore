@@ -7,7 +7,7 @@ coverage/
 .env*
 !.env.example
 .aistudio/
-data/
+/data/
 output/
 renders/
 docs/superpowers/
