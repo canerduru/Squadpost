@@ -141,6 +141,7 @@ export function ApprovalQueue({
   const [schedulePopoverOpen, setSchedulePopoverOpen] = useState(false);
   const [pendingRisks, setPendingRisks] = useState<PublishRisk[] | null>(null);
   const [confirmUnmarkPosted, setConfirmUnmarkPosted] = useState(false);
+  const [confirmDeletePack, setConfirmDeletePack] = useState(false);
   const [scheduleInput, setScheduleInput] = useState<string>(() => getDefaultScheduleInputValue());
   const [scheduleTargets, setScheduleTargets] = useState<PublishTarget[]>([]);
   const [publishPreview, setPublishPreview] = useState<PublishPreview | null>(null);
@@ -246,6 +247,7 @@ export function ApprovalQueue({
     setCostPinned(false);
     setCopiedXPost(false);
     setConfirmUnmarkPosted(false);
+    setConfirmDeletePack(false);
   }, [selectedPack?.id]);
 
   useEffect(() => {
@@ -1358,14 +1360,26 @@ export function ApprovalQueue({
                       </div>
                     )}
 
-                    <button
-                      type="button"
-                      onClick={() => void handleDeleteSelectedPack()}
-                      aria-label={fmt(t.queue.deletePackAria, { title: selectedPack.title })}
-                      className="rounded-md p-2 text-[#999999] hover:bg-[#FAFAFA] hover:text-[#DC2626] transition-colors"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                    {confirmDeletePack ? (
+                      <ConfirmBox
+                        message={fmt(t.queue.deletePackConfirm, { title: selectedPack.title })}
+                        confirmLabel={t.queue.deletePackConfirmButton}
+                        onCancel={() => setConfirmDeletePack(false)}
+                        onConfirm={() => {
+                          setConfirmDeletePack(false);
+                          void handleDeleteSelectedPack();
+                        }}
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeletePack(true)}
+                        aria-label={fmt(t.queue.deletePackAria, { title: selectedPack.title })}
+                        className="rounded-md p-2 text-[#999999] hover:bg-[#FAFAFA] hover:text-[#DC2626] transition-colors"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    )}
                   </div>
                 </div>
 

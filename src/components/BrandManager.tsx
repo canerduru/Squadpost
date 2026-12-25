@@ -6,6 +6,7 @@ import { publishAdapter, type ZernioAccountView } from '../services/publishAdapt
 import { renderAdapter } from '../services/renderAdapter';
 import { CastEditor } from './CastEditor';
 import VisualWorldPanel from './VisualWorldPanel';
+import { ConfirmBox } from './ConfirmBox';
 import type {
   BrandLogoPlacement,
   BrandProfile,
@@ -32,6 +33,7 @@ interface BrandManagerProps {
   onSelectActiveBrand: (brandId: string) => void;
   onSaveBrand: (brand: BrandProfile) => void | Promise<void>;
   onDeleteBrand: (brandId: string) => Promise<void>;
+  packCounts: Record<string, number>;
 }
 
 const ACCENT_PRESETS = ['#2563EB', '#D97706', '#059669', '#7C3AED', '#DC2626', '#0F172A'];
@@ -42,6 +44,7 @@ export function BrandManager({
   onSelectActiveBrand,
   onSaveBrand,
   onDeleteBrand,
+  packCounts,
 }: BrandManagerProps) {
   const { t, fmt } = useLanguage();
   const [selectedId, setSelectedId] = useState<string>(activeBrandId || brands[0]?.id || '');
@@ -55,6 +58,7 @@ export function BrandManager({
   const [zernioAccounts, setZernioAccounts] = useState<ZernioAccountView[] | null>(null);
   const [socialMessage, setSocialMessage] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [newForbiddenWord, setNewForbiddenWord] = useState('');
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
@@ -169,6 +173,10 @@ export function BrandManager({
       setDraft(selectedBrand);
     }
   }, [selectedBrand]);
+
+  useEffect(() => {
+    setConfirmDelete(false);
+  }, [selectedBrand?.id]);
 
   const selectedKind = selectedBrand?.projectType === 'ai_influencer' ? 'characters' : 'projects';
   useEffect(() => {
@@ -587,16 +595,27 @@ export function BrandManager({
                   {t.brands.saveProfileButton}
                 </button>
 
-                {brands.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => void handleDeleteCurrent()}
-                    aria-label={fmt(t.brands.deleteBrandAria, { name: draft.name })}
-                    className="rounded-md p-1.5 text-[#999999] hover:text-[#DC2626] transition-colors"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                )}
+                {brands.length > 1 &&
+                  (confirmDelete ? (
+                    <ConfirmBox
+                      message={fmt(t.brands.deleteBrandConfirm, { name: draft.name, count: packCounts[draft.id] ?? 0 })}
+                      confirmLabel={t.brands.deleteBrandConfirmButton}
+                      onCancel={() => setConfirmDelete(false)}
+                      onConfirm={() => {
+                        setConfirmDelete(false);
+                        void handleDeleteCurrent();
+                      }}
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDelete(true)}
+                      aria-label={fmt(t.brands.deleteBrandAria, { name: draft.name })}
+                      className="rounded-md p-1.5 text-[#999999] hover:text-[#DC2626] transition-colors"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  ))}
                 {deleteError && (
                   <span role="alert" className="text-xs text-[#B91C1C]">
                     {deleteError}

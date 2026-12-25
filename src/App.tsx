@@ -156,6 +156,12 @@ export default function App() {
     [brands, activeBrandId],
   );
 
+  const packCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const p of packs) counts[p.brandId] = (counts[p.brandId] ?? 0) + 1;
+    return counts;
+  }, [packs]);
+
   const draftCount = useMemo(
     () => packs.filter((p) => p.status === 'draft').length,
     [packs],
@@ -418,6 +424,7 @@ export default function App() {
               onSelectActiveBrand={handleSelectBrand}
               onSaveBrand={handleSaveBrand}
               onDeleteBrand={handleDeleteBrand}
+              packCounts={packCounts}
             />
           )}
 
