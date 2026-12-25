@@ -518,6 +518,7 @@ export default function App() {
               brands={brands}
               packs={packs}
               brandScope={brandScope}
+              zernioConfigured={health.zernioConfigured}
               selectedPackId={selectedPackId}
               onSelectPack={setSelectedPackId}
               onUpdatePack={handleUpdatePack}

@@ -29,6 +29,8 @@ import { FORMAT_KEYS, applySuggestion, suggestFormats } from '../utils/formatRou
 import type { FormatKey } from '../utils/formatRouter';
 import { formatMessage } from '../i18n/translations';
 import { DEFAULT_LOGO_PLACEMENT, hasBrandLogo } from '../utils/studioHelpers';
+import { PaidTag } from './CostTag';
+import { PageHeader } from './PageHeader';
 
 interface CreateStudioProps {
   brands: BrandProfile[];
@@ -532,14 +534,8 @@ export function CreateStudio({
     })[key];
 
   return (
-    <div className="mx-auto max-w-[920px] space-y-8 pb-16">
-      {/* Page Intro */}
-      <div className="space-y-1">
-        <h2 className="font-display text-2xl font-semibold tracking-tight text-[#111111]">
-          {t.create.heading}
-        </h2>
-        <p className="text-sm text-[#666666]">{t.create.subtitle}</p>
-      </div>
+    <div className="max-w-[960px] space-y-6 pb-16">
+      <PageHeader title={t.create.heading} subtitle={t.create.subtitle} />
 
       {/* Main Editorial Composer Panel */}
       <div className="rounded-xl border border-[#EAEAEA] bg-white shadow-[0_1px_3px_rgba(0,0,0,0.03)] divide-y divide-[#EAEAEA]">
@@ -547,12 +543,12 @@ export function CreateStudio({
         <section className="p-6 sm:p-7 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-4">
             <div>
-              <div className="text-xs font-mono text-[#666666]">{t.create.step01}</div>
+              <div className="text-xs text-[#666666]">{t.create.step01}</div>
               <h3 className="font-display text-[15px] font-semibold text-[#111111]">
                 {t.create.step01Title}
               </h3>
             </div>
-            <div className="text-xs text-[#555555] font-mono tabular-nums">
+            <div className="text-xs text-[#555555] tabular-nums">
               {fmt(t.create.brandMetaSummary, {
                 lang: activeBrand.outputLanguage,
                 bannedCount: activeBrand.forbiddenWords.length,
@@ -702,7 +698,7 @@ export function CreateStudio({
           )}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <div className="text-xs font-mono text-[#666666]">{t.create.step02}</div>
+              <div className="text-xs text-[#666666]">{t.create.step02}</div>
               <h3 className="font-display text-[15px] font-semibold text-[#111111]">
                 {t.create.step02Title}
               </h3>
@@ -808,6 +804,7 @@ export function CreateStudio({
                     <span>
                       {isLoadingSuggestions ? t.create.episodeSuggestionsLoading : t.create.episodeSuggestionsButton}
                     </span>
+                    <PaidTag />
                   </button>
                   {suggestions && (
                     <button
@@ -961,6 +958,7 @@ export function CreateStudio({
               >
                 {isLoadingIdeas && <Loader2 className="h-3 w-3 animate-spin" />}
                 <span>{isLoadingIdeas ? t.create.postIdeasLoading : t.create.postIdeasButton}</span>
+                <PaidTag />
               </button>
               {hasTrendTopics && (
                 <button
@@ -972,6 +970,7 @@ export function CreateStudio({
                 >
                   {isLoadingTrends && <Loader2 className="h-3 w-3 animate-spin" />}
                   <span>{isLoadingTrends ? t.create.trendIdeasLoading : t.create.trendIdeasButton}</span>
+                  <PaidTag />
                 </button>
               )}
             </div>
@@ -987,7 +986,7 @@ export function CreateStudio({
                     onClick={() => handlePickIdea(idea)}
                     className="flex w-full items-start gap-2 rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1.5 text-left text-xs text-[#111111] hover:border-[#111111] transition-colors"
                   >
-                    <span className="shrink-0 font-mono text-xs text-[#666666]">
+                    <span className="shrink-0 text-xs text-[#666666]">
                       {postAngleLabel(t, idea.angle)}
                     </span>
                     <span>{idea.core}</span>
@@ -1191,7 +1190,7 @@ export function CreateStudio({
         {!episode && (
         <section className="p-6 sm:p-7 space-y-4">
           <div>
-            <div className="text-xs font-mono text-[#666666]">{t.create.step03}</div>
+            <div className="text-xs text-[#666666]">{t.create.step03}</div>
             <h3 className="font-display text-[15px] font-semibold text-[#111111]">
               {t.create.step03Title}
             </h3>
@@ -1378,9 +1377,7 @@ export function CreateStudio({
                   {t.create.generatingInBrandLang}{' '}
                   <strong className="font-mono font-medium text-[#111111]">
                     {activeBrand.outputLanguage}
-                  </strong>{' '}
-                  · {t.create.usingModel}{' '}
-                  <span className="font-mono text-xs">gemini-3.5-flash</span>
+                  </strong>
                 </span>
               </div>
             )}
@@ -1400,7 +1397,8 @@ export function CreateStudio({
             ) : (
               <>
                 <span>{episode ? t.create.episodeGenerate : t.create.generateButton}</span>
-                <kbd className="hidden sm:inline-block rounded bg-white/15 px-1.5 py-0.5 font-mono text-xs text-white/85">
+                <PaidTag />
+                <kbd className="hidden sm:inline-block rounded bg-black/30 px-1.5 py-0.5 font-mono text-xs text-white">
                   ⌘↵
                 </kbd>
               </>

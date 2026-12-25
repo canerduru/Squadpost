@@ -1,10 +1,11 @@
 import { ArrowRight, ArrowUpRight, Info, Map as MapIcon, Plus } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
-import type { ActiveSection, BrandProfile, ContentPack, QueueStatus } from '../types/content';
+import type { ActiveSection, BrandProfile, ContentPack } from '../types/content';
 import type { BrandScope } from '../utils/brandScope';
 import { isHttpUrl } from '../utils/posting';
 import { buildTodayView, type CheckState, type NextStep } from '../utils/todayView';
+import { Chip, NEUTRAL_CHIP_CLASS, StatusChip } from './StatusChip';
 
 export interface HealthFlags {
   geminiConfigured?: boolean;
@@ -20,27 +21,11 @@ interface TodayViewProps {
   onNavigate: (section: ActiveSection) => void;
 }
 
-const STATUS_CHIP: Record<QueueStatus, string> = {
-  draft: 'border-dashed border-[#64748B] text-[#CBD5E1]',
-  approved: 'border-[#1E5133] bg-[#0F2A1A] text-[#86EFAC]',
-  scheduled: 'border-[#1E3F73] bg-[#0F1F3A] text-[#93C5FD]',
-  posted: 'border-[#3D2F6E] bg-[#1F1838] text-[#C4B5FD]',
-  rejected: 'border-[#6B2125] bg-[#2E1214] text-[#FCA5A5]',
-};
-
 const CHECK_CHIP: Record<CheckState, string> = {
   clean: 'border-[#1E5133] text-[#86EFAC]',
   warn: 'border-[#5C4510] bg-[#2A2008] text-[#FCD34D]',
   risk: 'border-[#6B2125] bg-[#2E1214] text-[#FCA5A5]',
 };
-
-function Chip({ className, children }: { className: string; children: ReactNode }) {
-  return (
-    <span className={`inline-flex h-[22px] items-center whitespace-nowrap rounded-full border px-2 text-xs font-semibold ${className}`}>
-      {children}
-    </span>
-  );
-}
 
 function BrandDot({ color }: { color?: string }) {
   return (
@@ -83,13 +68,6 @@ export function TodayView({ brands, packs, brandScope, health, onOpenPack, onNav
     [packs, brands, brandScope, now, health],
   );
   const brandMap = useMemo(() => new Map(brands.map((b) => [b.id, b])), [brands]);
-  const statusLabels: Record<QueueStatus, string> = {
-    draft: t.queue.statusDraft,
-    approved: t.queue.statusApproved,
-    scheduled: t.queue.statusScheduled,
-    posted: t.queue.statusPosted,
-    rejected: t.queue.statusRejected,
-  };
   const time = (iso: string) => new Date(iso).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
   const brandCount = brandScope === 'all' ? brands.length : 1;
 
@@ -206,7 +184,7 @@ export function TodayView({ brands, packs, brandScope, health, onOpenPack, onNav
                         <div className="flex flex-wrap items-center gap-2 text-sm text-[#94A3B8]">
                           <BrandDot color={brand?.accentColor} />
                           <span className="text-[#CBD5E1]">{brand?.name ?? t.common.unknownBrand}</span>
-                          <Chip className={STATUS_CHIP[pack.status]}>{statusLabels[pack.status]}</Chip>
+                          <StatusChip status={pack.status} />
                         </div>
                         <button
                           type="button"
@@ -217,7 +195,7 @@ export function TodayView({ brands, packs, brandScope, health, onOpenPack, onNav
                         </button>
                         <div className="mt-2 flex flex-wrap items-center gap-1.5">
                           {formatChips(pack).map((label) => (
-                            <Chip key={label} className="border-[#232C3F] bg-[#181F2E] text-[#CBD5E1]">
+                            <Chip key={label} className={NEUTRAL_CHIP_CLASS}>
                               {label}
                             </Chip>
                           ))}
@@ -271,7 +249,7 @@ export function TodayView({ brands, packs, brandScope, health, onOpenPack, onNav
                         <div className="flex flex-wrap items-center gap-2 text-sm">
                           <BrandDot color={brand?.accentColor} />
                           <span className="text-[#CBD5E1]">{brand?.name ?? t.common.unknownBrand}</span>
-                          <Chip className={STATUS_CHIP[pack.status]}>{statusLabels[pack.status]}</Chip>
+                          <StatusChip status={pack.status} />
                         </div>
                         <button
                           type="button"
@@ -282,7 +260,7 @@ export function TodayView({ brands, packs, brandScope, health, onOpenPack, onNav
                         </button>
                         <div className="mt-1.5 flex flex-wrap gap-1.5">
                           {formatChips(pack).map((label) => (
-                            <Chip key={label} className="border-[#232C3F] bg-[#181F2E] text-[#CBD5E1]">
+                            <Chip key={label} className={NEUTRAL_CHIP_CLASS}>
                               {label}
                             </Chip>
                           ))}

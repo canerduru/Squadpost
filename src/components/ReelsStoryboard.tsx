@@ -36,6 +36,7 @@ import {
   reorderReelsScenes,
   resolveReelsShowLogo,
 } from '../utils/studioHelpers';
+import { PaidTag } from './CostTag';
 
 interface ReelsStoryboardProps {
   pack?: ContentPack;
@@ -287,9 +288,9 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
           )}
 
           {!pack?.production && (
-          <span className="inline-flex items-center gap-1.5 font-mono text-[13px] text-[#666666]">
+          <span className="inline-flex items-center gap-1.5 text-[13px] text-[#666666]">
             <Volume2 className="h-3.5 w-3.5 text-[#111111]" />
-            <span>{reels.ttsVoiceLabel || 'fal-ai/elevenlabs/tts/eleven-v3'}</span>
+            <span>{reels.ttsVoiceLabel || t.reels.ttsDefaultVoice}</span>
           </span>
           )}
         </div>
@@ -350,9 +351,10 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
               <span className="font-medium text-[#15803D]">
                 {fmt(t.reels.renderMp4Done, { sec: Math.round(renderResult.durationSec) })}
               </span>
-              <span className="font-mono text-xs text-[#666666]">
-                {renderResult.outputFile}
-              </span>
+              <details className="text-xs text-[#666666]">
+                <summary className="cursor-pointer">{t.queue.technicalDetails}</summary>
+                <span className="font-mono">{renderResult.outputFile}</span>
+              </details>
             </div>
             {renderResult.falWarnings.length > 0 && (
               <p className="text-xs text-[#666666]">{renderResult.falWarnings[0]}</p>
@@ -362,7 +364,7 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
             <button
               type="button"
               onClick={() => void renderAdapter.openRenderFolder(renderResult.outputFile)}
-              className="inline-flex items-center gap-1.5 rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1 font-mono text-xs font-medium text-[#111111] hover:border-[#111111] transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1 text-xs font-medium text-[#111111] hover:border-[#111111] transition-colors whitespace-nowrap"
             >
               <FolderOpen className="h-3 w-3 text-[#666666]" />
               <span>{t.reels.openFolderButton}</span>
@@ -371,7 +373,7 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
               href={`${renderResult.publicUrl}?t=${encodeURIComponent(renderResult.renderedAt)}`}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1 font-mono text-xs font-medium text-[#111111] hover:border-[#111111] transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1 text-xs font-medium text-[#111111] hover:border-[#111111] transition-colors whitespace-nowrap"
             >
               <span>{t.reels.renderMp4Open}</span>
               <ExternalLink className="h-3 w-3 text-[#666666]" />
@@ -769,6 +771,7 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
                               ? t.reels.genSceneAiWorking
                               : t.reels.genSceneAiImage}
                           </span>
+                          <PaidTag />
                         </button>
                         )}
 

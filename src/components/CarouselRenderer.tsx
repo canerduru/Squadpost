@@ -4,7 +4,6 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  Code2,
   Copy,
   Download,
   ExternalLink,
@@ -47,6 +46,7 @@ import {
 import { isSlideImageStale, sceneFraming, slideSourceText, worldUsesImages } from '../utils/visualWorld';
 import { buildCarouselSlideHtml } from '../utils/worldSlides';
 import { ConfirmBox } from './ConfirmBox';
+import { FreeLocalTag, PaidTag } from './CostTag';
 
 interface CarouselRendererProps {
   pack?: ContentPack;
@@ -331,11 +331,10 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
 
   return (
     <div className="space-y-6">
-      {/* Header row with technical Playwright badge & slide controls */}
+      {/* Header row with the slide format & slide controls */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2 text-xs text-[#666666]">
-          <Code2 className="h-3.5 w-3.5 text-[#111111]" />
-          <span className="font-mono text-[#111111]">{t.carousel.playwrightBadge}</span>
+          <span className="text-[#111111]">{t.carousel.playwrightBadge}</span>
           <span aria-hidden="true">·</span>
           <span className="font-mono tabular-nums">1080×1350 (4:5)</span>
           <span aria-hidden="true">·</span>
@@ -390,7 +389,7 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
                   <Sparkles className="h-3.5 w-3.5" />
                 )}
                 <span>{t.carousel.genAllVisuals}</span>
-                <span className="rounded border border-[#FDE68A] px-1 text-xs">{t.carousel.paidTag}</span>
+                <PaidTag />
               </button>
             ))}
 
@@ -409,6 +408,7 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
               <span>
                 {isRendering ? t.carousel.renderJpegsWorking : t.carousel.renderJpegsButton}
               </span>
+              <FreeLocalTag />
             </button>
           )}
 
@@ -425,6 +425,7 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
                 <Layers className="h-3.5 w-3.5 text-[#666666]" />
               )}
               <span>{isGeneratingCoverHooks ? t.carousel.coverHooksWorking : t.carousel.coverHooksButton}</span>
+              <PaidTag />
             </button>
           )}
 
@@ -483,13 +484,16 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
             <span className="font-medium text-[#15803D]">
               {fmt(t.carousel.renderJpegsDone, { count: renderResult.slideCount })}
             </span>
-            <span className="font-mono text-xs text-[#666666]">{renderResult.outputDir}</span>
+            <details className="text-xs text-[#666666]">
+              <summary className="cursor-pointer">{t.queue.technicalDetails}</summary>
+              <span className="font-mono">{renderResult.outputDir}</span>
+            </details>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => void renderAdapter.openRenderFolder(renderResult.outputDir)}
-              className="inline-flex items-center gap-1 rounded border border-[#EAEAEA] bg-white px-2 py-0.5 font-mono text-xs font-medium text-[#111111] hover:border-[#111111] transition-colors"
+              className="inline-flex items-center gap-1 rounded border border-[#EAEAEA] bg-white px-2 py-0.5 text-xs font-medium text-[#111111] hover:border-[#111111] transition-colors"
             >
               <FolderOpen className="h-3 w-3 text-[#666666]" />
               <span>{t.carousel.openFolderButton}</span>
@@ -547,7 +551,7 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
                       slideImageDataUri: toAbsoluteUrl(coverSlide.mediaPublicUrl),
                     })}
                   />
-                  <span className="inline-block w-fit rounded bg-[#F4F4F5] px-2 py-0.5 font-mono text-xs font-medium text-[#111111]">
+                  <span className="inline-block w-fit rounded bg-[#F4F4F5] px-2 py-0.5 text-xs font-medium text-[#111111]">
                     {hookAngleLabel(hook.angle)}
                   </span>
                   {hook.rationale && <p className="text-xs leading-snug text-[#666666]">{hook.rationale}</p>}

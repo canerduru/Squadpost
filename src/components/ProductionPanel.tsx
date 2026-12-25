@@ -27,7 +27,7 @@ interface ProductionPanelProps {
 const fieldClass =
   'w-full rounded-md border border-[#EAEAEA] bg-white px-2 py-1 text-xs text-[#111111] focus:border-[#111111] focus:outline-none';
 const buttonClass =
-  'inline-flex items-center gap-1.5 rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1 font-mono text-xs font-medium text-[#111111] transition-colors hover:border-[#111111] disabled:opacity-50 whitespace-nowrap';
+  'inline-flex items-center gap-1.5 rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1 text-xs font-medium text-[#111111] transition-colors hover:border-[#111111] disabled:opacity-50 whitespace-nowrap';
 const chipClass =
   'rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2 py-0.5 text-xs text-[#B45309]';
 const monoBoxClass =
@@ -252,7 +252,7 @@ export function ProductionPanel({ pack, brand, onUpdatePack, onPatchPack, onFlus
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <SectionTitle>{t.production.planTitle}</SectionTitle>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs text-[#666666]">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#666666]">
             <span>{fmt(t.production.durationValue, { sec: plan.durationSec })}</span>
             <span>{fmt(t.production.turnsValue, { n: plan.turns })}</span>
             <span>{plan.ending === 'cliffhanger' ? t.production.endingCliffhanger : t.production.endingPayoff}</span>

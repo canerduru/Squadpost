@@ -124,7 +124,7 @@ export function PackOverview({ pack, brand, onEdit, onPatchPack }: PackOverviewP
     return (
       <details className="group">
         <summary
-          className={`inline-flex cursor-pointer list-none items-center gap-1 rounded px-1.5 py-0.5 font-mono text-xs ${
+          className={`inline-flex cursor-pointer list-none items-center gap-1 rounded px-1.5 py-0.5 text-xs ${
             audit.errors > 0 ? 'bg-[#FEF2F2] text-[#DC2626]' : 'bg-[#FFFBEB] text-[#B45309]'
           }`}
         >
@@ -160,7 +160,7 @@ export function PackOverview({ pack, brand, onEdit, onPatchPack }: PackOverviewP
       data-testid={`overview-card-${tab}`}
       className="flex min-w-0 max-w-[360px] flex-col gap-2.5 rounded-xl border border-[#EAEAEA] bg-white p-3"
     >
-      <div className="flex items-center justify-between gap-2 font-mono text-xs text-[#666666]">
+      <div className="flex items-center justify-between gap-2 text-xs text-[#666666]">
         <span>{meta}</span>
         <div className="flex items-center gap-1.5">
           {auditBadge(audit)}

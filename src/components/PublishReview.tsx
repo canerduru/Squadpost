@@ -4,6 +4,7 @@ import { useLanguage } from '../i18n/LanguageContext';
 import { reviewPack } from '../services/geminiService';
 import type { BrandProfile, ContentPack } from '../types/content';
 import { buildPackReviewText, type ReviewIssue } from '../utils/publishReview';
+import { PaidTag } from './CostTag';
 
 interface PublishReviewProps {
   pack: ContentPack;
@@ -44,9 +45,10 @@ export function PublishReview({ pack, brand }: PublishReviewProps) {
         >
           {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="h-3.5 w-3.5" />}
           <span>{busy ? t.queue.reviewWorking : t.queue.reviewButton}</span>
+          <PaidTag />
         </button>
         {issues !== null && issues.length === 0 && !isStale && (
-          <span className="inline-flex items-center gap-1 font-mono text-[13px] text-[#15803D]">
+          <span className="inline-flex items-center gap-1 text-[13px] text-[#15803D]">
             <Check className="h-3 w-3" />
             <span>{t.queue.reviewClean}</span>
           </span>
@@ -63,7 +65,7 @@ export function PublishReview({ pack, brand }: PublishReviewProps) {
             {issues.map((issue, idx) => (
               <li key={`${issue.location}-${idx}`} className="text-xs text-[#111111]">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="rounded border border-[#FDE68A] bg-white px-1.5 py-0.5 font-mono text-xs text-[#B45309]">
+                  <span className="rounded border border-[#FDE68A] bg-white px-1.5 py-0.5 text-xs text-[#B45309]">
                     {issue.kind === 'typo' ? t.queue.reviewKindTypo : t.queue.reviewKindUnsupported}
                   </span>
                   <span className="font-mono text-xs text-[#666666]">{issue.location}</span>
