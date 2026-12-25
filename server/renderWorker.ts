@@ -140,6 +140,13 @@ export function resolveInsideRenders(rootDir: string, relativePath?: string): st
   return absPath.startsWith(`${path.resolve(rootDir, 'renders')}${path.sep}`) ? absPath : null;
 }
 
+// Output folders are built from brand and pack ids, which the render routes take from the request body.
+function outputPathInsideRenders(rootDir: string, relativePath: string): string {
+  const absPath = resolveInsideRenders(rootDir, relativePath);
+  if (!absPath) throw new Error(`Refusing to write outside renders/: ${relativePath}`);
+  return absPath;
+}
+
 function loadLocalImageAsDataUri(rootDir: string, relativePath?: string): string | undefined {
   const absPath = resolveInsideRenders(rootDir, relativePath);
   if (!absPath || !fs.existsSync(absPath)) {
@@ -519,7 +526,7 @@ export async function renderCarouselToJpegs(
   }
 
   const rootDir = options?.rootDir ?? process.cwd();
-  const absOutputDir = path.resolve(rootDir, job.outputDir);
+  const absOutputDir = outputPathInsideRenders(rootDir, job.outputDir);
   fs.mkdirSync(absOutputDir, { recursive: true });
 
   const stepPrefix = brand.outputLanguage === 'TR' ? 'ADIM' : 'STEP';
@@ -804,7 +811,7 @@ async function renderReelsToMp4Unlocked(
   }
 
   const rootDir = options?.rootDir ?? process.cwd();
-  const absOutputFile = path.resolve(rootDir, job.outputFile);
+  const absOutputFile = outputPathInsideRenders(rootDir, job.outputFile);
   const workDir = path.dirname(absOutputFile);
   const framesDir = path.join(workDir, 'frames');
   const assetsDir = path.join(workDir, 'assets');
@@ -1195,7 +1202,7 @@ export async function renderXCardToJpeg(
   const height = aspectRatio === '1:1' ? 1080 : 900;
   const rootDir = options?.rootDir ?? process.cwd();
   const outputDir = xCardOutputDir(pack.id);
-  const absOutputDir = path.resolve(rootDir, outputDir);
+  const absOutputDir = outputPathInsideRenders(rootDir, outputDir);
   fs.mkdirSync(absOutputDir, { recursive: true });
 
   const logoDataUri = resolveXCardShowLogo(pack.xPost, brand)

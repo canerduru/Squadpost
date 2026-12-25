@@ -546,3 +546,22 @@ test('resolveChromeExecutable uses CHROME_EXECUTABLE_PATH as set when called, no
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('renders refuse a brand or pack id that would write outside renders/', async () => {
+  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'render-escape-'));
+  const workRoot = path.join(rootDir, 'app');
+  fs.mkdirSync(workRoot);
+  const escapingBrand = { ...SEED_BRANDS[0], id: '../../escaped-brand' };
+  const pack = SEED_PACKS.find((p) => p.carousel && p.reels && p.xPost)!;
+  try {
+    await assert.rejects(renderCarouselToJpegs(pack, escapingBrand, { rootDir: workRoot }), /outside renders/);
+    await assert.rejects(renderReelsToMp4(pack, escapingBrand, { rootDir: workRoot, includeFal: false }), /outside renders/);
+    await assert.rejects(
+      renderXCardToJpeg({ ...pack, id: '../../escaped-pack' }, SEED_BRANDS[0], { rootDir: workRoot }),
+      /outside renders/,
+    );
+    assert.deepEqual(fs.readdirSync(rootDir), ['app'], 'nothing was created next to the app folder');
+  } finally {
+    fs.rmSync(rootDir, { recursive: true, force: true });
+  }
+});
