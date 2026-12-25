@@ -27,11 +27,11 @@ interface ProductionPanelProps {
 const fieldClass =
   'w-full rounded-md border border-[#EAEAEA] bg-white px-2 py-1 text-xs text-[#111111] focus:border-[#111111] focus:outline-none';
 const buttonClass =
-  'inline-flex items-center gap-1.5 rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1 font-mono text-[11px] font-medium text-[#111111] transition-colors hover:border-[#111111] disabled:opacity-50 whitespace-nowrap';
+  'inline-flex items-center gap-1.5 rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1 font-mono text-xs font-medium text-[#111111] transition-colors hover:border-[#111111] disabled:opacity-50 whitespace-nowrap';
 const chipClass =
-  'rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2 py-0.5 text-[11px] text-[#B45309]';
+  'rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2 py-0.5 text-xs text-[#B45309]';
 const monoBoxClass =
-  'w-full rounded-md border border-[#EAEAEA] bg-[#FAFAFA] p-2.5 font-mono text-[11px] leading-relaxed text-[#111111]';
+  'w-full rounded-md border border-[#EAEAEA] bg-[#FAFAFA] p-2.5 font-mono text-xs leading-relaxed text-[#111111]';
 
 function BlurField({
   value,
@@ -252,7 +252,7 @@ export function ProductionPanel({ pack, brand, onUpdatePack, onPatchPack, onFlus
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <SectionTitle>{t.production.planTitle}</SectionTitle>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-[#666666]">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs text-[#666666]">
             <span>{fmt(t.production.durationValue, { sec: plan.durationSec })}</span>
             <span>{fmt(t.production.turnsValue, { n: plan.turns })}</span>
             <span>{plan.ending === 'cliffhanger' ? t.production.endingCliffhanger : t.production.endingPayoff}</span>
@@ -278,7 +278,7 @@ export function ProductionPanel({ pack, brand, onUpdatePack, onPatchPack, onFlus
 
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1040px] border-separate border-spacing-y-1.5 text-left text-xs">
-            <thead className="text-[11px] text-[#666666]">
+            <thead className="text-xs text-[#666666]">
               <tr>
                 <th scope="col" className="w-16 pr-2 font-medium">{t.production.colTime}</th>
                 <th scope="col" className="min-w-[150px] pr-2 font-medium">{t.production.colCamera}</th>
@@ -291,7 +291,7 @@ export function ProductionPanel({ pack, brand, onUpdatePack, onPatchPack, onFlus
             <tbody>
               {plan.shots.map((shot) => (
                 <tr key={shot.n} className="align-top">
-                  <td className="pr-2 pt-1.5 font-mono text-[11px] text-[#666666]">
+                  <td className="pr-2 pt-1.5 font-mono text-xs text-[#666666]">
                     {shot.startSec}–{shot.endSec}
                   </td>
                   <td className="pr-2">
@@ -300,13 +300,13 @@ export function ProductionPanel({ pack, brand, onUpdatePack, onPatchPack, onFlus
                   <td className="pr-2">
                     <BlurField value={shot.action} label={`${t.production.colAction} ${shot.n}`} onCommit={(action) => editShot(shot.n, { action })} multiline />
                   </td>
-                  <td className="pr-2 pt-1.5 font-mono text-[11px] text-[#111111]">
+                  <td className="pr-2 pt-1.5 font-mono text-xs text-[#111111]">
                     {shot.characterSlots.map(nameOf).join(', ')}
                   </td>
                   <td className="space-y-1 pr-2">
                     {shot.dialogue.map((d, i) => (
                       <div key={i} className="flex items-center gap-1.5">
-                        <span className="shrink-0 font-mono text-[11px] text-[#666666]">{nameOf(d.slot)}:</span>
+                        <span className="shrink-0 font-mono text-xs text-[#666666]">{nameOf(d.slot)}:</span>
                         <BlurField
                           value={d.line}
                           label={`${t.production.colDialogue} ${shot.n}.${i + 1}`}
@@ -337,7 +337,7 @@ export function ProductionPanel({ pack, brand, onUpdatePack, onPatchPack, onFlus
           <div className="flex flex-wrap gap-3">
             {plan.characters.map((character, index) => (
               <label key={character.slot} className="flex items-center gap-1.5 text-xs text-[#111111]">
-                <span className="font-mono text-[11px] text-[#666666]">{character.slot}</span>
+                <span className="font-mono text-xs text-[#666666]">{character.slot}</span>
                 <select
                   value={(brand.cast ?? []).some((m) => m.id === character.castId) ? character.castId : ''}
                   onChange={(e) => mapCast(index, e.target.value)}
@@ -376,14 +376,14 @@ export function ProductionPanel({ pack, brand, onUpdatePack, onPatchPack, onFlus
                 return (
                   <div key={character.slot} className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[11px] text-[#666666]">{character.slot}</span>
+                      <span className="font-mono text-xs text-[#666666]">{character.slot}</span>
                       <CopyButton text={prompt} warn={false} />
                     </div>
                     <textarea readOnly rows={5} value={prompt} aria-label={`${t.production.referencesTitle}: ${character.slot}`} className={monoBoxClass} />
                   </div>
                 );
               })}
-              <p className="text-[11px] text-[#666666]">{t.production.referenceHint}</p>
+              <p className="text-xs text-[#666666]">{t.production.referenceHint}</p>
             </div>
           )}
 
@@ -391,7 +391,7 @@ export function ProductionPanel({ pack, brand, onUpdatePack, onPatchPack, onFlus
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <span className="font-medium text-[#111111]">{t.production.sceneTitle}</span>
-                <span className="rounded-md bg-[#111111] px-1.5 py-0.5 font-mono text-[10.5px] text-white">
+                <span className="rounded-md bg-[#111111] px-1.5 py-0.5 font-mono text-xs text-white">
                   {t.production.sceneModel}
                 </span>
               </div>
@@ -407,7 +407,7 @@ export function ProductionPanel({ pack, brand, onUpdatePack, onPatchPack, onFlus
               </div>
             )}
             <textarea readOnly rows={6} value={scenePrompt} aria-label={t.production.sceneTitle} className={monoBoxClass} />
-            <p className="text-[11px] text-[#666666]">{t.production.sceneHint}</p>
+            <p className="text-xs text-[#666666]">{t.production.sceneHint}</p>
           </div>
 
           <div className="space-y-3">
@@ -420,10 +420,10 @@ export function ProductionPanel({ pack, brand, onUpdatePack, onPatchPack, onFlus
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2 text-xs">
                       <span className="font-medium text-[#111111]">{fmt(t.production.clipLabel, { n: clip.n })}</span>
-                      <span className="rounded-md bg-[#111111] px-1.5 py-0.5 font-mono text-[10.5px] text-white">
+                      <span className="rounded-md bg-[#111111] px-1.5 py-0.5 font-mono text-xs text-white">
                         {modelLabel(clip)}
                       </span>
-                      <span className="font-mono text-[11px] text-[#666666]">
+                      <span className="font-mono text-xs text-[#666666]">
                         {fmt(t.production.clipSeconds, { sec: clip.endSec - clip.startSec })} ·{' '}
                         {fmt(t.production.clipCredits, { n: clip.credits })}
                       </span>
@@ -467,7 +467,7 @@ export function ProductionPanel({ pack, brand, onUpdatePack, onPatchPack, onFlus
             </button>
             {exportedDir && (
               <>
-                <span className="font-mono text-[11px] text-[#15803D]">
+                <span className="font-mono text-xs text-[#15803D]">
                   {fmt(t.production.exportedTo, { dir: exportedDir })}
                 </span>
                 <button
@@ -497,7 +497,7 @@ export function ProductionPanel({ pack, brand, onUpdatePack, onPatchPack, onFlus
               const file = e.target.files?.[0];
               if (file) void handleUpload(file);
             }}
-            className="text-xs text-[#111111] file:mr-2 file:rounded-md file:border file:border-[#232C3F] file:bg-[#181F2E] file:text-[#F1F5F9] file:cursor-pointer hover:file:border-[#3B82F6] file:px-2.5 file:py-1 file:text-[11px]"
+            className="text-xs text-[#111111] file:mr-2 file:rounded-md file:border file:border-[#232C3F] file:bg-[#181F2E] file:text-[#F1F5F9] file:cursor-pointer hover:file:border-[#3B82F6] file:px-2.5 file:py-1 file:text-xs"
           />
           {uploading && (
             <span className="inline-flex items-center gap-1.5 text-xs text-[#666666]">

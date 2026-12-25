@@ -78,7 +78,7 @@ export default function VisualWorldPanel({ brand, onCommit }: VisualWorldPanelPr
         <div className="space-y-1">
           <h3 className="font-display text-sm font-semibold text-[#111111]">{t.brands.worldTitle}</h3>
           <p className="text-xs text-[#666666]">{t.brands.worldIntro}</p>
-          <p className="text-[11px] text-[#999999]">{t.brands.worldCostHint}</p>
+          <p className="text-xs text-[#999999]">{t.brands.worldCostHint}</p>
         </div>
         <button
           type="button"
@@ -103,7 +103,7 @@ export default function VisualWorldPanel({ brand, onCommit }: VisualWorldPanelPr
       {world && (
         <div className="space-y-4">
           <div>
-            <span className="block text-[11px] font-medium text-[#666666] mb-1">{t.brands.worldFamilyLabel}</span>
+            <span className="block text-xs font-medium text-[#666666] mb-1">{t.brands.worldFamilyLabel}</span>
             <div className="inline-flex flex-wrap rounded-lg bg-[#F4F4F5] p-1">
               {(Object.keys(familyLabels) as VisualFamily[]).map((family) => (
                 <button
@@ -127,7 +127,7 @@ export default function VisualWorldPanel({ brand, onCommit }: VisualWorldPanelPr
                   <div key={field}>
                     <label
                       htmlFor={`world-${field}`}
-                      className="block text-[11px] font-medium text-[#666666] mb-1"
+                      className="block text-xs font-medium text-[#666666] mb-1"
                     >
                       {fieldLabels[field]}
                     </label>
@@ -149,7 +149,7 @@ export default function VisualWorldPanel({ brand, onCommit }: VisualWorldPanelPr
 
               <div className="flex flex-wrap items-center gap-6">
                 <div>
-                  <span className="block text-[11px] font-medium text-[#666666] mb-1">{t.brands.worldPeopleLabel}</span>
+                  <span className="block text-xs font-medium text-[#666666] mb-1">{t.brands.worldPeopleLabel}</span>
                   <div className="inline-flex rounded-lg bg-[#F4F4F5] p-1">
                     {(Object.keys(peopleLabels) as WorldPeopleRule[]).map((rule) => (
                       <button
@@ -179,7 +179,7 @@ export default function VisualWorldPanel({ brand, onCommit }: VisualWorldPanelPr
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-3">
-                  <span className="text-[11px] font-medium text-[#666666]">{t.brands.worldSamplesTitle}</span>
+                  <span className="text-xs font-medium text-[#666666]">{t.brands.worldSamplesTitle}</span>
                   <button
                     type="button"
                     disabled={busy !== null}

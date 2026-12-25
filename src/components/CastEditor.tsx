@@ -13,7 +13,7 @@ const VIEWS: CastReferenceView[] = ['front', 'side', 'full', 'expression', 'othe
 
 const inputClass = (size: 'md' | 'sm' = 'md') =>
   `w-full rounded-lg border border-[#EAEAEA] text-[#111111] focus:border-[#111111] focus:outline-none ${
-    size === 'md' ? 'bg-white px-3 py-2 text-sm' : 'rounded-md bg-[#FAFAFA] px-1.5 py-1 text-[11px]'
+    size === 'md' ? 'bg-white px-3 py-2 text-sm' : 'rounded-md bg-[#FAFAFA] px-1.5 py-1 text-xs'
   }`;
 
 export type CastUpdate = (cast: CastMember[]) => CastMember[];
@@ -203,7 +203,7 @@ export function CastEditor({ brandId, cast, onChange, onCommit }: CastEditorProp
               onBlur={() => onCommit((current) => current)}
               className={`${inputClass()} font-mono text-xs`}
             />
-            <p className="mt-1 text-[11px] text-[#666666]">{t.brands.castLookHint}</p>
+            <p className="mt-1 text-xs text-[#666666]">{t.brands.castLookHint}</p>
             <button
               type="button"
               onClick={() => void describeFromReferences(member)}

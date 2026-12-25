@@ -390,7 +390,7 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
                   <Sparkles className="h-3.5 w-3.5" />
                 )}
                 <span>{t.carousel.genAllVisuals}</span>
-                <span className="rounded border border-[#FDE68A] px-1 text-[11px]">{t.carousel.paidTag}</span>
+                <span className="rounded border border-[#FDE68A] px-1 text-xs">{t.carousel.paidTag}</span>
               </button>
             ))}
 
@@ -483,13 +483,13 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
             <span className="font-medium text-[#15803D]">
               {fmt(t.carousel.renderJpegsDone, { count: renderResult.slideCount })}
             </span>
-            <span className="font-mono text-[11px] text-[#666666]">{renderResult.outputDir}</span>
+            <span className="font-mono text-xs text-[#666666]">{renderResult.outputDir}</span>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => void renderAdapter.openRenderFolder(renderResult.outputDir)}
-              className="inline-flex items-center gap-1 rounded border border-[#EAEAEA] bg-white px-2 py-0.5 font-mono text-[11px] font-medium text-[#111111] hover:border-[#111111] transition-colors"
+              className="inline-flex items-center gap-1 rounded border border-[#EAEAEA] bg-white px-2 py-0.5 font-mono text-xs font-medium text-[#111111] hover:border-[#111111] transition-colors"
             >
               <FolderOpen className="h-3 w-3 text-[#666666]" />
               <span>{t.carousel.openFolderButton}</span>
@@ -500,7 +500,7 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
                 href={`${url}?t=${encodeURIComponent(renderResult.renderedAt)}`}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 rounded border border-[#EAEAEA] bg-white px-2 py-0.5 font-mono text-[11px] text-[#111111] hover:border-[#111111] transition-colors"
+                className="inline-flex items-center gap-1 rounded border border-[#EAEAEA] bg-white px-2 py-0.5 font-mono text-xs text-[#111111] hover:border-[#111111] transition-colors"
               >
                 <span>{String(idx + 1).padStart(2, '0')}.jpg</span>
                 <ExternalLink className="h-2.5 w-2.5 text-[#666666]" />
@@ -547,10 +547,10 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
                       slideImageDataUri: toAbsoluteUrl(coverSlide.mediaPublicUrl),
                     })}
                   />
-                  <span className="inline-block w-fit rounded bg-[#F4F4F5] px-2 py-0.5 font-mono text-[10.5px] font-medium text-[#111111]">
+                  <span className="inline-block w-fit rounded bg-[#F4F4F5] px-2 py-0.5 font-mono text-xs font-medium text-[#111111]">
                     {hookAngleLabel(hook.angle)}
                   </span>
-                  {hook.rationale && <p className="text-[11px] leading-snug text-[#666666]">{hook.rationale}</p>}
+                  {hook.rationale && <p className="text-xs leading-snug text-[#666666]">{hook.rationale}</p>}
                   <button
                     type="button"
                     onClick={() => handleUseCoverHook(hook.text)}
@@ -695,7 +695,7 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
                       type="button"
                       aria-pressed={activeRole === roleOption.id}
                       onClick={() => updateSlide({ role: roleOption.id })}
-                      className={`rounded-md px-2.5 py-1 text-[11.5px] font-medium transition-colors whitespace-nowrap ${
+                      className={`rounded-md px-2.5 py-1 text-[13px] font-medium transition-colors whitespace-nowrap ${
                         activeRole === roleOption.id
                           ? 'bg-white text-[#111111] shadow-xs'
                           : 'text-[#666666] hover:text-[#111111]'
@@ -730,7 +730,7 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
                         key={arch.id ?? 'default'}
                         type="button"
                         onClick={() => updateSlide({ archetype: arch.id })}
-                        className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                        className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
                           active
                             ? 'bg-white text-[#111111] shadow-xs'
                             : 'text-[#666666] hover:text-[#111111]'
@@ -745,7 +745,7 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
 
               {linesArchetype && (
                 <div>
-                  <label className="block text-[11px] font-medium text-[#666666] mb-1">
+                  <label className="block text-xs font-medium text-[#666666] mb-1">
                     {linesArchetype === 'chat' ? t.carousel.chatLinesLabel : t.carousel.stepsLinesLabel}
                   </label>
                   <textarea
@@ -762,7 +762,7 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
                     }}
                     className="w-full rounded-lg border border-[#EAEAEA] bg-white px-3 py-1.5 font-mono text-xs text-[#111111] focus:border-[#111111] focus:outline-none"
                   />
-                  <p className="mt-1 text-[10.5px] text-[#666666]">
+                  <p className="mt-1 text-xs text-[#666666]">
                     {linesArchetype === 'chat' ? t.carousel.chatLinesHint : t.carousel.stepsLinesHint}
                   </p>
                 </div>
@@ -771,7 +771,7 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
               {currentSlide.archetype === 'before-after' && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block text-[11px] font-medium text-[#666666] mb-1">
+                    <label className="block text-xs font-medium text-[#666666] mb-1">
                       {t.carousel.xBeforeTextLabel}
                     </label>
                     <input
@@ -786,7 +786,7 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-medium text-[#666666] mb-1">
+                    <label className="block text-xs font-medium text-[#666666] mb-1">
                       {t.carousel.xAfterTextLabel}
                     </label>
                     <input
@@ -806,7 +806,7 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
               {currentSlide.archetype === 'metric-proof' && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block text-[11px] font-medium text-[#666666] mb-1">
+                    <label className="block text-xs font-medium text-[#666666] mb-1">
                       {t.carousel.xMetricValueLabel}
                     </label>
                     <input
@@ -821,7 +821,7 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-medium text-[#666666] mb-1">
+                    <label className="block text-xs font-medium text-[#666666] mb-1">
                       {t.carousel.xMetricLabelLabel}
                     </label>
                     <input
@@ -841,7 +841,7 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
               {!typographicWorld && (
                 <div className="rounded-lg border border-dashed border-[#EAEAEA] bg-[#FAFAFA] p-3 space-y-2.5">
                   {isSlideImageStale(currentSlide) && (
-                    <div className="rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-1.5 text-[11px] text-[#92400E]">
+                    <div className="rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-1.5 text-xs text-[#92400E]">
                       {t.carousel.sceneStale}
                     </div>
                   )}
@@ -854,7 +854,7 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
                         type="button"
                         onClick={() => void handleGenerateSlideVisual()}
                         disabled={isGeneratingVisual}
-                        className="inline-flex items-center gap-1 rounded-md bg-[#111111] px-2.5 py-1 text-[11px] font-medium text-white transition-colors hover:bg-[#262626] disabled:opacity-50"
+                        className="inline-flex items-center gap-1 rounded-md bg-[#111111] px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-[#262626] disabled:opacity-50"
                       >
                         {isGeneratingVisual ? (
                           <Loader2 className="h-3 w-3 animate-spin" />
@@ -866,7 +866,7 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
                         </span>
                       </button>
 
-                      <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1 text-[11px] font-medium text-[#111111] transition-colors hover:border-[#111111]">
+                      <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1 text-xs font-medium text-[#111111] transition-colors hover:border-[#111111]">
                         {isUploadingVisual ? (
                           <Loader2 className="h-3 w-3 animate-spin" />
                         ) : (
@@ -896,7 +896,7 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
                               mediaSourceText: undefined,
                             })
                           }
-                          className="inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2 py-1 text-[11px] font-medium text-[#666666] hover:text-[#DC2626]"
+                          className="inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2 py-1 text-xs font-medium text-[#666666] hover:text-[#DC2626]"
                         >
                           <Trash2 className="h-3 w-3" />
                           <span>{t.carousel.removeImage}</span>
@@ -995,7 +995,7 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
                   placeholder={slideAltText({ ...currentSlide, altText: undefined })}
                   className="w-full rounded-lg border border-[#EAEAEA] bg-white px-3 py-2 text-sm text-[#111111] focus:border-[#111111] focus:outline-none"
                 />
-                <p className="mt-1 text-[11px] text-[#666666]">{t.carousel.altTextHint}</p>
+                <p className="mt-1 text-xs text-[#666666]">{t.carousel.altTextHint}</p>
               </div>
             </div>
           )}
@@ -1010,14 +1010,14 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
                 {t.carousel.captionLabel}
               </label>
               <div className="flex items-center gap-2.5">
-                <span className="font-mono text-[11px] tabular-nums text-[#999999]">
+                <span className="font-mono text-xs tabular-nums text-[#999999]">
                   {fmt(t.common.chars, { count: carousel.caption.length })}
                 </span>
                 <button
                   type="button"
                   onClick={handleCopyCaption}
                   title={t.carousel.copyCaptionTooltip}
-                  className="inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2 py-1 text-[11px] font-medium text-[#111111] transition-colors hover:border-[#111111] whitespace-nowrap"
+                  className="inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2 py-1 text-xs font-medium text-[#111111] transition-colors hover:border-[#111111] whitespace-nowrap"
                 >
                   {copiedCaption ? (
                     <>

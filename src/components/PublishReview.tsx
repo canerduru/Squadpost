@@ -46,12 +46,12 @@ export function PublishReview({ pack, brand }: PublishReviewProps) {
           <span>{busy ? t.queue.reviewWorking : t.queue.reviewButton}</span>
         </button>
         {issues !== null && issues.length === 0 && !isStale && (
-          <span className="inline-flex items-center gap-1 font-mono text-[11.5px] text-[#15803D]">
+          <span className="inline-flex items-center gap-1 font-mono text-[13px] text-[#15803D]">
             <Check className="h-3 w-3" />
             <span>{t.queue.reviewClean}</span>
           </span>
         )}
-        {isStale && <span className="text-[11.5px] text-[#B45309]">{t.queue.reviewStale}</span>}
+        {isStale && <span className="text-[13px] text-[#B45309]">{t.queue.reviewStale}</span>}
       </div>
 
       {error && <p className="text-xs text-[#DC2626]">{error}</p>}
@@ -63,10 +63,10 @@ export function PublishReview({ pack, brand }: PublishReviewProps) {
             {issues.map((issue, idx) => (
               <li key={`${issue.location}-${idx}`} className="text-xs text-[#111111]">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="rounded border border-[#FDE68A] bg-white px-1.5 py-0.5 font-mono text-[10.5px] text-[#B45309]">
+                  <span className="rounded border border-[#FDE68A] bg-white px-1.5 py-0.5 font-mono text-xs text-[#B45309]">
                     {issue.kind === 'typo' ? t.queue.reviewKindTypo : t.queue.reviewKindUnsupported}
                   </span>
-                  <span className="font-mono text-[11px] text-[#666666]">{issue.location}</span>
+                  <span className="font-mono text-xs text-[#666666]">{issue.location}</span>
                 </div>
                 <p className="mt-1">&ldquo;{issue.quote}&rdquo;</p>
                 {issue.suggestion && (
@@ -77,7 +77,7 @@ export function PublishReview({ pack, brand }: PublishReviewProps) {
               </li>
             ))}
           </ul>
-          <p className="text-[11px] text-[#92400E]/80">{t.queue.reviewDisclaimer}</p>
+          <p className="text-xs text-[#92400E]/80">{t.queue.reviewDisclaimer}</p>
         </div>
       )}
     </div>

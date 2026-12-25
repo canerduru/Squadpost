@@ -89,7 +89,7 @@ export function PackOverview({ pack, brand, onEdit, onPatchPack }: PackOverviewP
 
   const emptyFrame = (aspect: string) => (
     <div
-      className={`flex ${aspect} w-full items-center justify-center rounded-lg border border-dashed border-[#DCDCDC] bg-[#FAFAFA] text-[11.5px] text-[#999999]`}
+      className={`flex ${aspect} w-full items-center justify-center rounded-lg border border-dashed border-[#DCDCDC] bg-[#FAFAFA] text-[13px] text-[#999999]`}
     >
       <ImageIcon className="mr-1.5 h-3.5 w-3.5" />
       {t.queue.overviewNoVisual}
@@ -124,20 +124,20 @@ export function PackOverview({ pack, brand, onEdit, onPatchPack }: PackOverviewP
     return (
       <details className="group">
         <summary
-          className={`inline-flex cursor-pointer list-none items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10.5px] ${
+          className={`inline-flex cursor-pointer list-none items-center gap-1 rounded px-1.5 py-0.5 font-mono text-xs ${
             audit.errors > 0 ? 'bg-[#FEF2F2] text-[#DC2626]' : 'bg-[#FFFBEB] text-[#B45309]'
           }`}
         >
           {fmt(t.queue.auditBadgeFindings, { count: total })}
           <ChevronDown className="h-3 w-3 transition-transform group-open:rotate-180" />
         </summary>
-        <div className="mt-1.5 space-y-1.5 rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-2.5 py-2 text-[11px] text-[#111111]">
+        <div className="mt-1.5 space-y-1.5 rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-2.5 py-2 text-xs text-[#111111]">
           {audit.findings.map((finding, idx) => {
             const label = auditFindingLabel(finding);
             return (
               <div key={idx} className="space-y-0.5">
                 <div className="font-medium">{label.type}</div>
-                <div className="font-mono text-[10.5px] text-[#666666]">
+                <div className="font-mono text-xs text-[#666666]">
                   {t.queue.auditTarget}: {finding.target} · {label.measured}
                 </div>
                 <div className="text-[#444444]">{label.suggestion}</div>
@@ -160,14 +160,14 @@ export function PackOverview({ pack, brand, onEdit, onPatchPack }: PackOverviewP
       data-testid={`overview-card-${tab}`}
       className="flex min-w-0 max-w-[360px] flex-col gap-2.5 rounded-xl border border-[#EAEAEA] bg-white p-3"
     >
-      <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-[#666666]">
+      <div className="flex items-center justify-between gap-2 font-mono text-xs text-[#666666]">
         <span>{meta}</span>
         <div className="flex items-center gap-1.5">
           {auditBadge(audit)}
           {stale && (
             <span
               data-testid={`overview-stale-${tab}`}
-              className="rounded border border-[#FDE68A] bg-[#FFFBEB] px-1.5 py-0.5 text-[10.5px] text-[#B45309]"
+              className="rounded border border-[#FDE68A] bg-[#FFFBEB] px-1.5 py-0.5 text-xs text-[#B45309]"
             >
               {t.queue.overviewStale}
             </span>
@@ -253,7 +253,7 @@ export function PackOverview({ pack, brand, onEdit, onPatchPack }: PackOverviewP
               )}
               <p className="whitespace-pre-wrap text-[13px] leading-[1.5] text-[#111111]">{model.x.text}</p>
               {model.x.replyCount > 0 && (
-                <p className="text-[11.5px] text-[#999999]">
+                <p className="text-[13px] text-[#999999]">
                   {fmt(t.queue.overviewReplies, { count: model.x.replyCount })}
                 </p>
               )}
@@ -289,7 +289,7 @@ export function PackOverview({ pack, brand, onEdit, onPatchPack }: PackOverviewP
               ) : (
                 <>
                   {emptyFrame('aspect-[4/5]')}
-                  <ol className="list-decimal space-y-0.5 pl-4 text-[12px] text-[#666666]">
+                  <ol className="list-decimal space-y-0.5 pl-4 text-[13px] text-[#666666]">
                     {model.carousel.headlines.map((headline, idx) => (
                       <li key={idx}>{headline}</li>
                     ))}
@@ -321,7 +321,7 @@ export function PackOverview({ pack, brand, onEdit, onPatchPack }: PackOverviewP
                 <div className="mx-auto max-w-[200px]">{emptyFrame('aspect-[9/16]')}</div>
               )}
               <p className="text-[13px] font-medium leading-[1.4] text-[#111111]">{model.reels.hookTitle}</p>
-              <p className="text-[12px] leading-[1.5] text-[#666666]">{model.reels.firstLine}</p>
+              <p className="text-[13px] leading-[1.5] text-[#666666]">{model.reels.firstLine}</p>
             </>,
           )}
       </div>

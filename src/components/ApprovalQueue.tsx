@@ -2,7 +2,6 @@ import {
   AlertTriangle,
   BookmarkPlus,
   CalendarClock,
-  CalendarDays,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -13,7 +12,6 @@ import {
   FolderOpen,
   Image as ImageIcon,
   Layers,
-  List,
   Loader2,
   Plus,
   RefreshCw,
@@ -75,12 +73,14 @@ import { ProductionPanel } from './ProductionPanel';
 import { PublishReview } from './PublishReview';
 import { PublishRiskList } from './PublishRiskList';
 import { assessContentRisks, type PublishRisk } from '../utils/publishRisk';
+import { packsInScope } from '../utils/brandScope';
 import { ReelsStoryboard } from './ReelsStoryboard';
-import { ScheduleCalendar } from './ScheduleCalendar';
 
 interface ApprovalQueueProps {
   brands: BrandProfile[];
   packs: ContentPack[];
+  // 'all' or a brand id, from the sidebar brand picker.
+  brandScope: string;
   selectedPackId: string | null;
   onSelectPack: (packId: string | null) => void;
   onUpdatePack: (pack: ContentPack) => void;
@@ -100,6 +100,7 @@ interface ApprovalQueueProps {
 export function ApprovalQueue({
   brands,
   packs,
+  brandScope,
   selectedPackId,
   onSelectPack,
   onUpdatePack,
@@ -111,8 +112,6 @@ export function ApprovalQueue({
   onNavigateCreate,
 }: ApprovalQueueProps) {
   const { language, t, fmt } = useLanguage();
-  const [viewMode, setViewMode] = useState<'list' | 'calendar'>('list');
-  const [brandFilter, setBrandFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | QueueStatus>('all');
   const [activeTab, setActiveTab] = useState<PlatformTab>('x');
   const [showOverview, setShowOverview] = useState(true);
@@ -195,8 +194,7 @@ export function ApprovalQueue({
   }, [brands]);
 
   const statusCounts = useMemo(() => {
-    const scoped =
-      brandFilter === 'all' ? packs : packs.filter((p) => p.brandId === brandFilter);
+    const scoped = packsInScope(packs, brandScope);
     return {
       all: scoped.length,
       draft: scoped.filter((p) => p.status === 'draft').length,
@@ -205,15 +203,15 @@ export function ApprovalQueue({
       posted: scoped.filter((p) => p.status === 'posted').length,
       rejected: scoped.filter((p) => p.status === 'rejected').length,
     };
-  }, [packs, brandFilter]);
+  }, [packs, brandScope]);
 
   const filteredPacks = useMemo(() => {
     return packs.filter((pack) => {
-      if (brandFilter !== 'all' && pack.brandId !== brandFilter) return false;
+      if (brandScope !== 'all' && pack.brandId !== brandScope) return false;
       if (statusFilter !== 'all' && pack.status !== statusFilter) return false;
       return true;
     });
-  }, [packs, brandFilter, statusFilter]);
+  }, [packs, brandScope, statusFilter]);
 
   const selectedPack = useMemo(() => {
     if (selectedPackId) {
@@ -792,87 +790,33 @@ export function ApprovalQueue({
       {/* Top Filter Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          {/* List | Calendar Segmented Toggle */}
+          {/* Status Segmented Filter */}
           <div
             role="group"
-            aria-label={t.queue.viewModeAria}
-            className="inline-flex items-center rounded-lg bg-[#EFEFEF] p-1"
+            aria-label={t.queue.filterStatusAria}
+            className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-[#EFEFEF] p-1"
           >
-            <button
-              type="button"
-              aria-pressed={viewMode === 'list'}
-              onClick={() => setViewMode('list')}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                viewMode === 'list'
-                  ? 'bg-white text-[#111111] shadow-xs'
-                  : 'text-[#666666] hover:text-[#111111]'
-              }`}
-            >
-              <List className="h-3.5 w-3.5" />
-              <span>{t.queue.viewList}</span>
-            </button>
-            <button
-              type="button"
-              aria-pressed={viewMode === 'calendar'}
-              onClick={() => setViewMode('calendar')}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                viewMode === 'calendar'
-                  ? 'bg-white text-[#111111] shadow-xs'
-                  : 'text-[#666666] hover:text-[#111111]'
-              }`}
-            >
-              <CalendarDays className="h-3.5 w-3.5" />
-              <span>{t.queue.viewCalendar}</span>
-            </button>
+            {statusFilters.map((item) => {
+              const active = statusFilter === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setStatusFilter(item.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                    active
+                      ? 'bg-white text-[#111111] shadow-xs'
+                      : 'text-[#666666] hover:text-[#111111]'
+                  }`}
+                >
+                  <span>{item.label}</span>
+                  <span className="font-mono text-xs tabular-nums text-[#666666]">
+                    {statusCounts[item.id]}
+                  </span>
+                </button>
+              );
+            })}
           </div>
-
-          {/* Project Filter */}
-          <label htmlFor="queue-brand-filter" className="sr-only">
-            {t.queue.filterBrandAria}
-          </label>
-          <select
-            id="queue-brand-filter"
-            value={brandFilter}
-            onChange={(e) => setBrandFilter(e.target.value)}
-            className="rounded-lg border border-[#EAEAEA] bg-white px-3 py-2 text-[13px] font-medium text-[#111111] focus:border-[#111111] focus:outline-none"
-          >
-            <option value="all">{fmt(t.queue.allProjects, { count: packs.length })}</option>
-            {brands.map((brand) => (
-              <option key={brand.id} value={brand.id}>
-                {brand.name}
-              </option>
-            ))}
-          </select>
-
-          {/* Status Segmented Filter (List Mode) */}
-          {viewMode === 'list' && (
-            <div
-              role="group"
-              aria-label={t.queue.filterStatusAria}
-              className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-[#EFEFEF] p-1"
-            >
-              {statusFilters.map((item) => {
-                const active = statusFilter === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setStatusFilter(item.id)}
-                    className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                      active
-                        ? 'bg-white text-[#111111] shadow-xs'
-                        : 'text-[#666666] hover:text-[#111111]'
-                    }`}
-                  >
-                    <span>{item.label}</span>
-                    <span className="font-mono text-[11px] tabular-nums text-[#666666]">
-                      {statusCounts[item.id]}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
         </div>
 
         {actionNotice && (
@@ -886,20 +830,8 @@ export function ApprovalQueue({
         )}
       </div>
 
-      {/* Calendar View OR Master-Detail List View */}
-      {viewMode === 'calendar' ? (
-        <ScheduleCalendar
-          brands={brands}
-          packs={packs}
-          brandFilter={brandFilter}
-          onSelectBrandFilter={setBrandFilter}
-          onSelectScheduledPack={(packId) => {
-            setStatusFilter('all');
-            onSelectPack(packId);
-            setViewMode('list');
-          }}
-        />
-      ) : filteredPacks.length === 0 ? (
+      {/* Master-Detail List View */}
+      {filteredPacks.length === 0 ? (
         <div className="rounded-xl border border-[#EAEAEA] bg-white px-6 py-16 text-center">
           <h3 className="font-display text-base font-semibold text-[#111111]">
             {t.queue.emptyHeading}
@@ -932,7 +864,7 @@ export function ApprovalQueue({
                       : 'border-[#EAEAEA] bg-white hover:border-[#D4D4D4]'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2 text-[11.5px] text-[#666666]">
+                  <div className="flex items-center justify-between gap-2 text-[13px] text-[#666666]">
                     <span className="flex items-center gap-1.5 min-w-0">
                       <span
                         className="h-2 w-2 shrink-0 rounded-full"
@@ -944,7 +876,7 @@ export function ApprovalQueue({
                       </span>
                     </span>
                     <span
-                      className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-medium shrink-0 ${
+                      className={`rounded-full px-2 py-0.5 font-mono text-xs font-medium shrink-0 ${
                         pack.status === 'approved'
                           ? 'bg-[#F0FDF4] text-[#15803D]'
                           : pack.status === 'scheduled'
@@ -964,7 +896,7 @@ export function ApprovalQueue({
                     {pack.title}
                   </div>
 
-                  <div className="mt-2.5 flex items-center gap-2 text-[11px] font-mono text-[#666666] tabular-nums">
+                  <div className="mt-2.5 flex items-center gap-2 text-xs font-mono text-[#666666] tabular-nums">
                     <span>
                       {pack.sourceType === 'audio' ? t.queue.sourceVoice : t.queue.sourceText}
                     </span>
@@ -985,7 +917,7 @@ export function ApprovalQueue({
                   </div>
 
                   {pack.status === 'scheduled' && pack.scheduledFor && (
-                    <div className="mt-2 inline-flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-[#2563EB]">
+                    <div className="mt-2 inline-flex items-center gap-1.5 font-mono text-xs tabular-nums text-[#2563EB]">
                       <CalendarClock className="h-3 w-3 shrink-0" />
                       <span>
                         {fmt(t.queue.scheduledForBadge, {
@@ -995,7 +927,7 @@ export function ApprovalQueue({
                     </div>
                   )}
                   {pack.status === 'posted' && pack.postedAt && (
-                    <div className="mt-2 inline-flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-[#6D28D9]">
+                    <div className="mt-2 inline-flex items-center gap-1.5 font-mono text-xs tabular-nums text-[#6D28D9]">
                       <CheckCircle2 className="h-3 w-3 shrink-0" />
                       <span>{fmt(t.queue.postedOnBadge, { date: formatScheduledDate(pack.postedAt) })}</span>
                     </div>
@@ -1028,7 +960,7 @@ export function ApprovalQueue({
                           <span aria-hidden="true">·</span>
                           <span
                             data-testid="pack-scheduled-badge"
-                            className="inline-flex items-center gap-1 font-mono text-[11.5px] tabular-nums text-[#2563EB]"
+                            className="inline-flex items-center gap-1 font-mono text-[13px] tabular-nums text-[#2563EB]"
                           >
                             <CalendarClock className="h-3 w-3 shrink-0" />
                             <span>
@@ -1044,7 +976,7 @@ export function ApprovalQueue({
                           <span aria-hidden="true">·</span>
                           <span
                             data-testid="pack-posted-badge"
-                            className="inline-flex items-center gap-1 font-mono text-[11.5px] tabular-nums text-[#6D28D9]"
+                            className="inline-flex items-center gap-1 font-mono text-[13px] tabular-nums text-[#6D28D9]"
                           >
                             <CheckCircle2 className="h-3 w-3 shrink-0" />
                             <span>{fmt(t.queue.postedOnBadge, { date: formatScheduledDate(selectedPack.postedAt) })}</span>
@@ -1058,7 +990,7 @@ export function ApprovalQueue({
                     {selectedPack.angle && (
                       <span
                         data-testid="post-angle-badge"
-                        className="mt-1 inline-flex rounded bg-[#EFEFEF] px-2 py-0.5 font-mono text-[10.5px] text-[#666666]"
+                        className="mt-1 inline-flex rounded bg-[#EFEFEF] px-2 py-0.5 font-mono text-xs text-[#666666]"
                       >
                         {fmt(t.queue.postAngleBadge, { angle: postAngleLabel(t, selectedPack.angle) })}
                       </span>
@@ -1067,7 +999,7 @@ export function ApprovalQueue({
                       <details data-testid="quality-details" className="group mt-1">
                         <summary
                           title={t.queue.qualityFirstDraft}
-                          className={`inline-flex cursor-pointer list-none items-center gap-1 rounded px-2 py-0.5 font-mono text-[10.5px] ${
+                          className={`inline-flex cursor-pointer list-none items-center gap-1 rounded px-2 py-0.5 font-mono text-xs ${
                             qualityAverage(selectedPack.quality) < 3.5
                               ? 'bg-[#FFFBEB] text-[#B45309]'
                               : 'bg-[#F0FDF4] text-[#15803D]'
@@ -1077,7 +1009,7 @@ export function ApprovalQueue({
                           <ChevronDown className="h-3 w-3 transition-transform group-open:rotate-180" />
                         </summary>
                         <div className="mt-2 space-y-1.5 rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-3 py-2.5 text-xs text-[#111111]">
-                          <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-[#666666]">
+                          <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-xs text-[#666666]">
                             <span>{t.queue.qualityHook} {selectedPack.quality.hook}</span>
                             <span>{t.queue.qualitySpecificity} {selectedPack.quality.specificity}</span>
                             <span>{t.queue.qualityValue} {selectedPack.quality.value}</span>
@@ -1093,7 +1025,7 @@ export function ApprovalQueue({
                               </ul>
                             </div>
                           )}
-                          <p className="text-[11px] text-[#999999]">
+                          <p className="text-xs text-[#999999]">
                             {selectedPack.quality.revised ? `${t.queue.qualityRevised} · ` : ''}
                             {t.queue.qualityFirstDraft}
                           </p>
@@ -1103,7 +1035,7 @@ export function ApprovalQueue({
 
                     {selectedPack.status === 'posted' && (
                       <div data-testid="posted-links" className="mt-3 space-y-2 rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-3 py-2.5">
-                        <div className="text-[11px] font-semibold text-[#111111]">{t.queue.postedLinksTitle}</div>
+                        <div className="text-xs font-semibold text-[#111111]">{t.queue.postedLinksTitle}</div>
                         {(
                           [
                             ['x', selectedPack.xPost, t.queue.postedLinkX],
@@ -1120,7 +1052,7 @@ export function ApprovalQueue({
                               <div key={platform}>
                                 <label
                                   htmlFor={`posted-link-${platform}`}
-                                  className="block text-[11px] font-medium text-[#666666] mb-1"
+                                  className="block text-xs font-medium text-[#666666] mb-1"
                                 >
                                   {label}
                                 </label>
@@ -1151,7 +1083,7 @@ export function ApprovalQueue({
                                   )}
                                 </div>
                                 {trimmed && !valid && (
-                                  <p className="mt-1 text-[11px] text-[#B91C1C]">{t.queue.postedLinkInvalid}</p>
+                                  <p className="mt-1 text-xs text-[#B91C1C]">{t.queue.postedLinkInvalid}</p>
                                 )}
                               </div>
                             );
@@ -1162,18 +1094,18 @@ export function ApprovalQueue({
                     {remotePosts.length > 0 && (
                       <div data-testid="remote-posts" className="mt-3 space-y-1.5 rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-3 py-2.5">
                         <div className="flex items-center justify-between gap-2">
-                          <div className="text-[11px] font-semibold text-[#111111]">{t.publish.remoteTitle}</div>
+                          <div className="text-xs font-semibold text-[#111111]">{t.publish.remoteTitle}</div>
                           <button
                             type="button"
                             onClick={() => void handleRefreshRemote()}
-                            className="inline-flex items-center gap-1 text-[11px] font-medium text-[#2563EB] hover:underline"
+                            className="inline-flex items-center gap-1 text-xs font-medium text-[#2563EB] hover:underline"
                           >
                             <RefreshCw className="h-3 w-3" />
                             <span>{t.publish.remoteRefresh}</span>
                           </button>
                         </div>
                         {remotePosts.map((row) => (
-                          <div key={row.target} className="text-[11px] text-[#444444]">
+                          <div key={row.target} className="text-xs text-[#444444]">
                             <span className="font-medium text-[#111111]">{publishTargetLabel(t, row.target)}</span>
                             <span aria-hidden="true"> · </span>
                             <span
@@ -1237,7 +1169,7 @@ export function ApprovalQueue({
                       {showFounderNote && (
                         <div className="mt-2 rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-3.5 py-2.5 space-y-1.5">
                           {selectedPack.sourceType === 'audio' && selectedPack.sourceAudioName && (
-                            <div className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[#666666]">
+                            <div className="inline-flex items-center gap-1.5 font-mono text-xs text-[#666666]">
                               <FileAudio className="h-3.5 w-3.5 text-[#111111]" />
                               <span>
                                 {t.queue.founderNoteAudioLabel}: {selectedPack.sourceAudioName}
@@ -1266,7 +1198,7 @@ export function ApprovalQueue({
                           data-testid="pack-cost-chip"
                           aria-expanded={costBreakdownOpen}
                           onClick={() => setCostPinned((prev) => !prev)}
-                          className={`rounded-md border px-2.5 py-1.5 font-mono text-[11.5px] font-medium tabular-nums text-[#111111] transition-colors whitespace-nowrap ${
+                          className={`rounded-md border px-2.5 py-1.5 font-mono text-[13px] font-medium tabular-nums text-[#111111] transition-colors whitespace-nowrap ${
                             costPinned
                               ? 'border-[#111111] bg-white'
                               : 'border-[#EAEAEA] bg-[#FAFAFA] hover:border-[#111111] hover:bg-white'
@@ -1284,7 +1216,7 @@ export function ApprovalQueue({
                               aria-label={t.queue.costBreakdownTitle}
                               className="w-72 rounded-xl border border-[#EAEAEA] bg-white p-3.5 shadow-[0_12px_30px_rgba(0,0,0,0.08)] space-y-2.5"
                             >
-                            <div className="text-[11.5px] font-semibold text-[#111111]">
+                            <div className="text-[13px] font-semibold text-[#111111]">
                               {t.queue.costBreakdownTitle}
                             </div>
                             <div className="space-y-1.5 text-xs">
@@ -1292,7 +1224,7 @@ export function ApprovalQueue({
                                 <span>
                                   {t.queue.costXApi}{' '}
                                   {selectedPack.xPost && (
-                                    <span className="font-mono text-[10.5px] text-[#999999]">
+                                    <span className="font-mono text-xs text-[#999999]">
                                       (
                                       {guardrails.hasLinkInMainXPost
                                         ? t.queue.costXLinkFee
@@ -1309,7 +1241,7 @@ export function ApprovalQueue({
                               <div className="flex items-center justify-between gap-2 text-[#666666]">
                                 <span>
                                   {t.queue.costLocalRender}{' '}
-                                  <span className="font-mono text-[10.5px] text-[#999999]">
+                                  <span className="font-mono text-xs text-[#999999]">
                                     ({t.queue.costLocalPlaywright})
                                   </span>
                                 </span>
@@ -1321,7 +1253,7 @@ export function ApprovalQueue({
                               <div className="flex items-center justify-between gap-2 text-[#666666]">
                                 <span>
                                   {t.queue.costFalTts}{' '}
-                                  <span className="font-mono text-[10.5px] text-[#999999]">
+                                  <span className="font-mono text-xs text-[#999999]">
                                     ({fmt(t.queue.costFalTtsChars, { chars: costEstimate.ttsChars })})
                                   </span>
                                 </span>
@@ -1333,7 +1265,7 @@ export function ApprovalQueue({
                               <div className="flex items-center justify-between gap-2 text-[#666666]">
                                 <span>
                                   {t.queue.costFalBroll}{' '}
-                                  <span className="font-mono text-[10.5px] text-[#999999]">
+                                  <span className="font-mono text-xs text-[#999999]">
                                     (
                                     {fmt(t.queue.costFalBrollMeta, {
                                       count: costEstimate.brollScenesCount,
@@ -1470,7 +1402,7 @@ export function ApprovalQueue({
                         <span className="inline-flex flex-wrap items-center gap-2">
                           <span
                             data-testid="x-link-warning"
-                            className="inline-flex items-center gap-1.5 rounded bg-[#FFFBEB] border border-[#FDE68A] px-2 py-0.5 text-[11.5px] font-medium text-[#B45309]"
+                            className="inline-flex items-center gap-1.5 rounded bg-[#FFFBEB] border border-[#FDE68A] px-2 py-0.5 text-[13px] font-medium text-[#B45309]"
                           >
                             <AlertTriangle className="h-3 w-3 shrink-0" />
                             <span>{t.queue.xLinkWarning}</span>
@@ -1479,7 +1411,7 @@ export function ApprovalQueue({
                             type="button"
                             data-testid="move-x-links-btn"
                             onClick={handleMoveXLinksToReply}
-                            className="inline-flex items-center gap-1 rounded-md border border-[#FDE68A] bg-white px-2 py-0.5 text-[11.5px] font-medium text-[#B45309] hover:border-[#B45309] transition-colors whitespace-nowrap"
+                            className="inline-flex items-center gap-1 rounded-md border border-[#FDE68A] bg-white px-2 py-0.5 text-[13px] font-medium text-[#B45309] hover:border-[#B45309] transition-colors whitespace-nowrap"
                           >
                             <span>{t.queue.moveLinksButton}</span>
                           </button>
@@ -1487,7 +1419,7 @@ export function ApprovalQueue({
                       ) : (
                         <span
                           data-testid="x-link-safe"
-                          className="inline-flex items-center gap-1 font-mono text-[11.5px] text-[#15803D]"
+                          className="inline-flex items-center gap-1 font-mono text-[13px] text-[#15803D]"
                         >
                           <Check className="h-3 w-3" />
                           <span>{t.queue.xLinkSafe}</span>
@@ -1601,7 +1533,7 @@ export function ApprovalQueue({
                     type="button"
                     onClick={() => void handleGenerateSingleFormat(activeTab)}
                     disabled={isGeneratingSingleFormat}
-                    className="mb-2 inline-flex items-center gap-1.5 rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1 text-[11.5px] font-medium text-[#666666] hover:border-[#111111] hover:text-[#111111] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+                    className="mb-2 inline-flex items-center gap-1.5 rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1 text-[13px] font-medium text-[#666666] hover:border-[#111111] hover:text-[#111111] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
                   >
                     {isGeneratingSingleFormat ? (
                       <>
@@ -1679,7 +1611,7 @@ export function ApprovalQueue({
                         <button
                           type="button"
                           onClick={handleSaveToBrandExamples}
-                          className="inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2 py-1 font-sans text-[11px] font-medium text-[#111111] transition-colors hover:border-[#111111] whitespace-nowrap"
+                          className="inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2 py-1 font-sans text-xs font-medium text-[#111111] transition-colors hover:border-[#111111] whitespace-nowrap"
                         >
                           <BookmarkPlus className="h-3 w-3 text-[#666666]" />
                           <span>{t.queue.saveToExamplesButton}</span>
@@ -1689,7 +1621,7 @@ export function ApprovalQueue({
                         type="button"
                         onClick={handleCopyXPost}
                         title={t.queue.copyPostTooltip}
-                        className="inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2 py-1 font-sans text-[11px] font-medium text-[#111111] transition-colors hover:border-[#111111] whitespace-nowrap"
+                        className="inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2 py-1 font-sans text-xs font-medium text-[#111111] transition-colors hover:border-[#111111] whitespace-nowrap"
                       >
                         {copiedXPost ? (
                           <>
@@ -1708,7 +1640,7 @@ export function ApprovalQueue({
                         type="button"
                         onClick={() => handleGenerateHooks('x')}
                         disabled={isGeneratingHooks}
-                        className="inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2 py-1 font-sans text-[11px] font-medium text-[#111111] transition-colors hover:border-[#111111] disabled:opacity-50 whitespace-nowrap"
+                        className="inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2 py-1 font-sans text-xs font-medium text-[#111111] transition-colors hover:border-[#111111] disabled:opacity-50 whitespace-nowrap"
                       >
                         {isGeneratingHooks && activeTab === 'x' ? (
                           <>
@@ -1756,14 +1688,14 @@ export function ApprovalQueue({
                               className="flex flex-col justify-between gap-3 rounded-lg border border-[#EAEAEA] bg-white p-3.5"
                             >
                               <div className="space-y-2">
-                                <span className="inline-block rounded bg-[#F4F4F5] px-2 py-0.5 font-mono text-[10.5px] font-medium text-[#111111]">
+                                <span className="inline-block rounded bg-[#F4F4F5] px-2 py-0.5 font-mono text-xs font-medium text-[#111111]">
                                   {hookAngleLabels[hook.angle]}
                                 </span>
                                 <p className="whitespace-pre-wrap text-xs leading-relaxed text-[#111111]">
                                   {hook.text}
                                 </p>
                                 {hook.rationale && (
-                                  <p className="text-[11px] leading-snug text-[#666666]">
+                                  <p className="text-xs leading-snug text-[#666666]">
                                     {hook.rationale}
                                   </p>
                                 )}
@@ -1771,7 +1703,7 @@ export function ApprovalQueue({
                               <button
                                 type="button"
                                 onClick={() => handleApplyHook('x', hook)}
-                                className="w-full rounded-md border border-[#EAEAEA] bg-[#FAFAFA] px-2.5 py-1.5 text-[11.5px] font-medium text-[#111111] transition-colors hover:border-[#111111] hover:bg-white"
+                                className="w-full rounded-md border border-[#EAEAEA] bg-[#FAFAFA] px-2.5 py-1.5 text-[13px] font-medium text-[#111111] transition-colors hover:border-[#111111] hover:bg-white"
                               >
                                 {t.queue.useHookButton}
                               </button>
@@ -1889,7 +1821,7 @@ export function ApprovalQueue({
                           <div className="text-xs font-semibold text-[#111111]">
                             {t.carousel.xVisualTitle}
                           </div>
-                          <p className="text-[11px] text-[#666666]">{t.carousel.xVisualHint}</p>
+                          <p className="text-xs text-[#666666]">{t.carousel.xVisualHint}</p>
                         </div>
 
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -1909,7 +1841,7 @@ export function ApprovalQueue({
                                   key={st.id}
                                   type="button"
                                   onClick={() => updateXPost({ mediaStyle: st.id })}
-                                  className={`rounded px-2 py-0.5 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                                  className={`rounded px-2 py-0.5 text-xs font-medium transition-colors whitespace-nowrap ${
                                     active
                                       ? 'bg-white text-[#111111] shadow-xs'
                                       : 'text-[#666666] hover:text-[#111111]'
@@ -1929,7 +1861,7 @@ export function ApprovalQueue({
                                   key={ratio}
                                   type="button"
                                   onClick={() => updateXPost({ mediaAspectRatio: ratio })}
-                                  className={`rounded px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                                  className={`rounded px-2 py-0.5 text-xs font-medium transition-colors ${
                                     active
                                       ? 'bg-white text-[#111111] shadow-xs'
                                       : 'text-[#666666] hover:text-[#111111]'
@@ -1951,7 +1883,7 @@ export function ApprovalQueue({
                                   showLogo: !resolveXCardShowLogo(selectedPack.xPost, selectedBrand),
                                 })
                               }
-                              className="inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2 py-1 text-[11px] font-medium text-[#111111] hover:border-[#111111]"
+                              className="inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2 py-1 text-xs font-medium text-[#111111] hover:border-[#111111]"
                             >
                               <span
                                 className={`h-1.5 w-1.5 rounded-full ${
@@ -2075,7 +2007,7 @@ export function ApprovalQueue({
                         <button
                           type="button"
                           onClick={() => setShowXPosterEditor((prev) => !prev)}
-                          className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#666666] hover:text-[#111111]"
+                          className="inline-flex items-center gap-1 text-[13px] font-medium text-[#666666] hover:text-[#111111]"
                         >
                           {showXPosterEditor ? (
                             <ChevronDown className="h-3.5 w-3.5" />
@@ -2088,7 +2020,7 @@ export function ApprovalQueue({
                         {showXPosterEditor && (
                           <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                             <div>
-                              <label className="block text-[11px] text-[#666666] mb-1">
+                              <label className="block text-xs text-[#666666] mb-1">
                                 {t.carousel.xEyebrowLabel}
                               </label>
                               <input
@@ -2106,7 +2038,7 @@ export function ApprovalQueue({
                               />
                             </div>
                             <div>
-                              <label className="block text-[11px] text-[#666666] mb-1">
+                              <label className="block text-xs text-[#666666] mb-1">
                                 {t.carousel.xCtaLabel}
                               </label>
                               <input
@@ -2124,7 +2056,7 @@ export function ApprovalQueue({
                               />
                             </div>
                             <div>
-                              <label className="block text-[11px] text-[#666666] mb-1">
+                              <label className="block text-xs text-[#666666] mb-1">
                                 {t.carousel.xHeadlineLeadLabel}
                               </label>
                               <input
@@ -2142,7 +2074,7 @@ export function ApprovalQueue({
                               />
                             </div>
                             <div>
-                              <label className="block text-[11px] text-[#666666] mb-1">
+                              <label className="block text-xs text-[#666666] mb-1">
                                 {t.carousel.xHeadlineAccentLabel}
                               </label>
                               <input
@@ -2160,7 +2092,7 @@ export function ApprovalQueue({
                               />
                             </div>
                             <div className="sm:col-span-2">
-                              <label className="block text-[11px] text-[#666666] mb-1">
+                              <label className="block text-xs text-[#666666] mb-1">
                                 {t.carousel.xSubcopyLabel}
                               </label>
                               <input
@@ -2180,7 +2112,7 @@ export function ApprovalQueue({
                             {selectedPack.xPost.mediaStyle === 'before-after' && (
                               <>
                                 <div>
-                                  <label className="block text-[11px] text-[#666666] mb-1">
+                                  <label className="block text-xs text-[#666666] mb-1">
                                     {t.carousel.xBeforeTextLabel}
                                   </label>
                                   <input
@@ -2198,7 +2130,7 @@ export function ApprovalQueue({
                                   />
                                 </div>
                                 <div>
-                                  <label className="block text-[11px] text-[#666666] mb-1">
+                                  <label className="block text-xs text-[#666666] mb-1">
                                     {t.carousel.xAfterTextLabel}
                                   </label>
                                   <input
@@ -2220,7 +2152,7 @@ export function ApprovalQueue({
                             {selectedPack.xPost.mediaStyle === 'metric-proof' && (
                               <>
                                 <div>
-                                  <label className="block text-[11px] text-[#666666] mb-1">
+                                  <label className="block text-xs text-[#666666] mb-1">
                                     {t.carousel.xMetricValueLabel}
                                   </label>
                                   <input
@@ -2238,7 +2170,7 @@ export function ApprovalQueue({
                                   />
                                 </div>
                                 <div>
-                                  <label className="block text-[11px] text-[#666666] mb-1">
+                                  <label className="block text-xs text-[#666666] mb-1">
                                     {t.carousel.xMetricLabelLabel}
                                   </label>
                                   <input
@@ -2336,7 +2268,7 @@ export function ApprovalQueue({
                               className="flex flex-col justify-between gap-3 rounded-lg border border-[#EAEAEA] bg-white p-3.5"
                             >
                               <div className="space-y-2">
-                                <span className="inline-block rounded bg-[#F4F4F5] px-2 py-0.5 font-mono text-[10.5px] font-medium text-[#111111]">
+                                <span className="inline-block rounded bg-[#F4F4F5] px-2 py-0.5 font-mono text-xs font-medium text-[#111111]">
                                   {hookAngleLabels[hook.angle]}
                                 </span>
                                 <p className="text-xs font-semibold leading-snug text-[#111111]">
@@ -2348,7 +2280,7 @@ export function ApprovalQueue({
                                   </p>
                                 )}
                                 {hook.rationale && (
-                                  <p className="text-[11px] leading-snug text-[#666666]">
+                                  <p className="text-xs leading-snug text-[#666666]">
                                     {hook.rationale}
                                   </p>
                                 )}
@@ -2356,7 +2288,7 @@ export function ApprovalQueue({
                               <button
                                 type="button"
                                 onClick={() => handleApplyHook('reels', hook)}
-                                className="w-full rounded-md border border-[#EAEAEA] bg-[#FAFAFA] px-2.5 py-1.5 text-[11.5px] font-medium text-[#111111] transition-colors hover:border-[#111111] hover:bg-white"
+                                className="w-full rounded-md border border-[#EAEAEA] bg-[#FAFAFA] px-2.5 py-1.5 text-[13px] font-medium text-[#111111] transition-colors hover:border-[#111111] hover:bg-white"
                               >
                                 {t.queue.useHookButton}
                               </button>
@@ -2377,7 +2309,7 @@ export function ApprovalQueue({
                       />
                     )}
                     {selectedPack.production && (
-                      <p className="text-[11px] text-[#666666]">{t.production.reelsHint}</p>
+                      <p className="text-xs text-[#666666]">{t.production.reelsHint}</p>
                     )}
 
                     <ReelsStoryboard
@@ -2421,7 +2353,7 @@ export function ApprovalQueue({
                       {publishPreview.live ? t.publish.previewLive : t.publish.previewLocal}
                     </p>
                     <section className="space-y-1">
-                      <h4 className="text-[11px] font-semibold text-[#111111]">{t.publish.previewProblems}</h4>
+                      <h4 className="text-xs font-semibold text-[#111111]">{t.publish.previewProblems}</h4>
                       {publishPreview.problems.length === 0 && !publishPreview.guardrailError ? (
                         <p className="text-xs text-[#15803D]">{t.publish.previewNothingToFix}</p>
                       ) : (
@@ -2435,7 +2367,7 @@ export function ApprovalQueue({
                     </section>
                     {publishPreview.warnings.length > 0 && (
                       <section className="space-y-1">
-                        <h4 className="text-[11px] font-semibold text-[#111111]">{t.publish.previewNotes}</h4>
+                        <h4 className="text-xs font-semibold text-[#111111]">{t.publish.previewNotes}</h4>
                         <ul className="list-disc space-y-0.5 pl-4 text-xs text-[#444444]">
                           {publishPreview.warnings.map((warning) => (
                             <li key={warning}>{publishWarningText(t, warning)}</li>
@@ -2445,13 +2377,13 @@ export function ApprovalQueue({
                     )}
                     {publishPreview.risks.length > 0 && (
                       <section className="space-y-1">
-                        <h4 className="text-[11px] font-semibold text-[#111111]">{t.publish.previewChecks}</h4>
+                        <h4 className="text-xs font-semibold text-[#111111]">{t.publish.previewChecks}</h4>
                         <PublishRiskList risks={publishPreview.risks} />
                       </section>
                     )}
                     <section className="space-y-1">
-                      <h4 className="text-[11px] font-semibold text-[#111111]">{t.publish.previewBodies}</h4>
-                      <pre className="max-h-80 overflow-auto rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] p-3 font-mono text-[10.5px] text-[#111111]">
+                      <h4 className="text-xs font-semibold text-[#111111]">{t.publish.previewBodies}</h4>
+                      <pre className="max-h-80 overflow-auto rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] p-3 font-mono text-xs text-[#111111]">
                         {JSON.stringify(publishPreview.bodies, null, 2)}
                       </pre>
                     </section>
@@ -2501,7 +2433,7 @@ export function ApprovalQueue({
                         <div>
                           <label
                             htmlFor="schedule-datetime-input"
-                            className="block text-[11px] font-medium text-[#666666] mb-1"
+                            className="block text-xs font-medium text-[#666666] mb-1"
                           >
                             {t.queue.scheduleDateTimeLabel}
                           </label>
@@ -2518,7 +2450,7 @@ export function ApprovalQueue({
                           />
                         </div>
                         <fieldset>
-                          <legend className="block text-[11px] font-medium text-[#666666] mb-1">
+                          <legend className="block text-xs font-medium text-[#666666] mb-1">
                             {t.publish.scheduleTargetsLabel}
                           </legend>
                           <div className="space-y-1">
@@ -2544,7 +2476,7 @@ export function ApprovalQueue({
                         </button>
                         {pendingRisks && (
                           <div role="alert" className="space-y-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] p-2.5">
-                            <div className="text-[11px] font-semibold text-[#B91C1C]">
+                            <div className="text-xs font-semibold text-[#B91C1C]">
                               {t.queue.riskConfirmTitle}
                             </div>
                             <PublishRiskList risks={pendingRisks} />

@@ -287,7 +287,7 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
           )}
 
           {!pack?.production && (
-          <span className="inline-flex items-center gap-1.5 font-mono text-[11.5px] text-[#666666]">
+          <span className="inline-flex items-center gap-1.5 font-mono text-[13px] text-[#666666]">
             <Volume2 className="h-3.5 w-3.5 text-[#111111]" />
             <span>{reels.ttsVoiceLabel || 'fal-ai/elevenlabs/tts/eleven-v3'}</span>
           </span>
@@ -314,7 +314,7 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
               <span>{showLogo ? t.reels.logoToggleOn : t.reels.logoToggleOff}</span>
             </button>
           )}
-          <span className="font-mono text-[11.5px] text-[#666666] tabular-nums">
+          <span className="font-mono text-[13px] text-[#666666] tabular-nums">
             {t.reels.blueprintMeta}
           </span>
           {pack && !pack.production && (
@@ -350,19 +350,19 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
               <span className="font-medium text-[#15803D]">
                 {fmt(t.reels.renderMp4Done, { sec: Math.round(renderResult.durationSec) })}
               </span>
-              <span className="font-mono text-[11px] text-[#666666]">
+              <span className="font-mono text-xs text-[#666666]">
                 {renderResult.outputFile}
               </span>
             </div>
             {renderResult.falWarnings.length > 0 && (
-              <p className="text-[11px] text-[#666666]">{renderResult.falWarnings[0]}</p>
+              <p className="text-xs text-[#666666]">{renderResult.falWarnings[0]}</p>
             )}
           </div>
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => void renderAdapter.openRenderFolder(renderResult.outputFile)}
-              className="inline-flex items-center gap-1.5 rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1 font-mono text-[11px] font-medium text-[#111111] hover:border-[#111111] transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1 font-mono text-xs font-medium text-[#111111] hover:border-[#111111] transition-colors whitespace-nowrap"
             >
               <FolderOpen className="h-3 w-3 text-[#666666]" />
               <span>{t.reels.openFolderButton}</span>
@@ -371,7 +371,7 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
               href={`${renderResult.publicUrl}?t=${encodeURIComponent(renderResult.renderedAt)}`}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1 font-mono text-[11px] font-medium text-[#111111] hover:border-[#111111] transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1 font-mono text-xs font-medium text-[#111111] hover:border-[#111111] transition-colors whitespace-nowrap"
             >
               <span>{t.reels.renderMp4Open}</span>
               <ExternalLink className="h-3 w-3 text-[#666666]" />
@@ -584,7 +584,7 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
 
           {/* Subtle Caption Position Toggle (Bottom | Center) */}
           <div className="mt-3 flex w-full max-w-[280px] items-center justify-between gap-2">
-            <span className="text-[11px] font-medium text-[#666666]">
+            <span className="text-xs font-medium text-[#666666]">
               {t.reels.captionPosLabel}
             </span>
             <div
@@ -603,7 +603,7 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
                   type="button"
                   aria-pressed={captionPosition === pos.id}
                   onClick={() => onChange({ ...reels, captionPosition: pos.id })}
-                  className={`rounded px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                  className={`rounded px-2.5 py-0.5 text-xs font-medium transition-colors ${
                     captionPosition === pos.id
                       ? 'bg-white text-[#111111] shadow-xs'
                       : 'text-[#666666] hover:text-[#111111]'
@@ -645,7 +645,7 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
                           num: String(scene.sceneNumber).padStart(2, '0'),
                         })}
                       </span>
-                      <span className="font-mono text-[11px] tabular-nums text-[#666666]">
+                      <span className="font-mono text-xs tabular-nums text-[#666666]">
                         {startVal.toFixed(0)}s–{endVal.toFixed(0)}s ({estDur.toFixed(1)}s)
                       </span>
                     </button>
@@ -708,7 +708,7 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
                     <div>
                       <label
                         htmlFor={`scene-onscreen-${scene.id}`}
-                        className="block text-[11px] font-medium text-[#666666] mb-1"
+                        className="block text-xs font-medium text-[#666666] mb-1"
                       >
                         {t.reels.onScreenTextLabel}
                       </label>
@@ -725,7 +725,7 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
                     <div>
                       <label
                         htmlFor={`scene-vo-${scene.id}`}
-                        className="block text-[11px] font-medium text-[#666666] mb-1"
+                        className="block text-xs font-medium text-[#666666] mb-1"
                       >
                         {pack?.production && !pack.production.needsVoice
                           ? t.reels.silentTextLabel
@@ -745,7 +745,7 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-[#EAEAEA] bg-[#FAFAFA] px-3 py-2">
                       <div className="flex items-center gap-2 min-w-0 text-xs">
                         <ImageIcon className="h-3.5 w-3.5 text-[#666666] shrink-0" />
-                        <span className="truncate font-mono text-[11px] text-[#666666]">
+                        <span className="truncate font-mono text-xs text-[#666666]">
                           {scene.mediaPath
                             ? scene.mediaPath.split('/').pop()
                             : t.reels.sceneMediaLabel}
@@ -757,7 +757,7 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
                           type="button"
                           onClick={() => void handleGenerateSceneVisual(idx, scene)}
                           disabled={generatingSceneId === scene.id}
-                          className="inline-flex items-center gap-1 rounded-md bg-[#111111] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#262626] disabled:opacity-50 transition-colors"
+                          className="inline-flex items-center gap-1 rounded-md bg-[#111111] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#262626] disabled:opacity-50 transition-colors"
                         >
                           {generatingSceneId === scene.id ? (
                             <Loader2 className="h-3 w-3 animate-spin" />
@@ -772,7 +772,7 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
                         </button>
                         )}
 
-                        <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1 text-[11px] font-medium text-[#111111] hover:border-[#111111] transition-colors">
+                        <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1 text-xs font-medium text-[#111111] hover:border-[#111111] transition-colors">
                           {uploadingSceneId === scene.id ? (
                             <Loader2 className="h-3 w-3 animate-spin" />
                           ) : (
@@ -813,7 +813,7 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
                       <div>
                         <label
                           htmlFor={`scene-prompt-${scene.id}`}
-                          className="block text-[11px] font-medium text-[#666666] mb-1"
+                          className="block text-xs font-medium text-[#666666] mb-1"
                         >
                           {t.reels.brollPromptLabel}
                         </label>
@@ -855,14 +855,14 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
                 {t.reels.captionLabel}
               </label>
               <div className="flex items-center gap-2.5">
-                <span className="font-mono text-[11px] tabular-nums text-[#999999]">
+                <span className="font-mono text-xs tabular-nums text-[#999999]">
                   {fmt(t.common.chars, { count: reels.caption.length })}
                 </span>
                 <button
                   type="button"
                   onClick={handleCopyCaption}
                   title={t.reels.copyCaptionTooltip}
-                  className="inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2 py-1 text-[11px] font-medium text-[#111111] transition-colors hover:border-[#111111] whitespace-nowrap"
+                  className="inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2 py-1 text-xs font-medium text-[#111111] transition-colors hover:border-[#111111] whitespace-nowrap"
                 >
                   {copiedCaption ? (
                     <>

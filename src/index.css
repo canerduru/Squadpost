@@ -5,6 +5,9 @@
   --font-display: "Plus Jakarta Sans", "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-serif: "Fraunces", Georgia, serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* Smallest label size: 13 px (was 12 px) so long sessions stay readable. */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: calc(1.125 / 0.8125);
 }
 
 :root {
@@ -232,4 +235,9 @@
   button:not(:disabled):active {
     transform: none;
   }
+}
+
+/* Form text stays readable: 14 px whatever size class a field carries (unlayered, so it beats utilities). */
+.squadpost-dark :is(input:not([type="checkbox"]):not([type="radio"]), textarea, select) {
+  font-size: 14px;
 }

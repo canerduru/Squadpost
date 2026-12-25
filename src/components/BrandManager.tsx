@@ -518,7 +518,7 @@ export function BrandManager({
                       {brand.name}
                     </span>
                   </span>
-                  <span className="font-mono text-[11px] text-[#666666] shrink-0">
+                  <span className="font-mono text-xs text-[#666666] shrink-0">
                     {brand.outputLanguage}
                   </span>
                 </div>
@@ -526,7 +526,7 @@ export function BrandManager({
                 <div className="mt-1.5 flex items-center justify-between text-xs text-[#666666]">
                   <span className="truncate">{brand.niche}</span>
                   {isActiveContext && (
-                    <span className="font-mono text-[11px] text-[#111111] shrink-0">
+                    <span className="font-mono text-xs text-[#111111] shrink-0">
                       {t.common.active}
                     </span>
                   )}
@@ -938,7 +938,7 @@ export function BrandManager({
                               type="button"
                               aria-pressed={draft.storyPersona?.narratorMode === mode.id}
                               onClick={() => updatePersona({ narratorMode: mode.id }, true)}
-                              className={`rounded-md px-2 py-1.5 text-[11.5px] font-medium transition-colors ${
+                              className={`rounded-md px-2 py-1.5 text-[13px] font-medium transition-colors ${
                                 draft.storyPersona?.narratorMode === mode.id
                                   ? 'bg-white text-[#111111] shadow-xs'
                                   : 'text-[#666666] hover:text-[#111111]'
@@ -1035,7 +1035,7 @@ export function BrandManager({
                           type="button"
                           aria-pressed={active}
                           onClick={() => commitDraft({ ...draft, productionPath: path.id })}
-                          className={`rounded-md px-2 py-1.5 text-[11.5px] font-medium transition-colors ${
+                          className={`rounded-md px-2 py-1.5 text-[13px] font-medium transition-colors ${
                             active ? 'bg-white text-[#111111] shadow-xs' : 'text-[#666666] hover:text-[#111111]'
                           }`}
                         >
@@ -1101,7 +1101,7 @@ export function BrandManager({
                 >
                   {t.brands.voiceGuideTitle} (<span className="font-mono text-xs font-normal">voice.md</span>)
                 </label>
-                <span className="font-mono text-[11px] text-[#999999]">
+                <span className="font-mono text-xs text-[#999999]">
                   {t.brands.voiceGuideHint}
                 </span>
               </div>
@@ -1244,7 +1244,7 @@ export function BrandManager({
                       <div key={field.key}>
                         <label
                           htmlFor={`vkit-${field.key}`}
-                          className="block text-[11px] font-medium text-[#666666] mb-1"
+                          className="block text-xs font-medium text-[#666666] mb-1"
                         >
                           {field.label}
                         </label>
@@ -1289,7 +1289,7 @@ export function BrandManager({
                     <div>
                       <label
                         htmlFor="vkit-font-style"
-                        className="block text-[11px] font-medium text-[#666666] mb-1"
+                        className="block text-xs font-medium text-[#666666] mb-1"
                       >
                         {t.brands.vkitFontLabel}
                       </label>
@@ -1316,7 +1316,7 @@ export function BrandManager({
                     <div>
                       <label
                         htmlFor="vkit-carousel-template"
-                        className="block text-[11px] font-medium text-[#666666] mb-1"
+                        className="block text-xs font-medium text-[#666666] mb-1"
                       >
                         {t.brands.vkitTemplateLabel}
                       </label>
@@ -1387,7 +1387,7 @@ export function BrandManager({
                     <p className="mt-1 text-xs opacity-75">{t.brands.vkitPreviewBody}</p>
                   </div>
                   <div
-                    className="font-mono text-[11px] font-medium"
+                    className="font-mono text-xs font-medium"
                     style={{ color: draft.visualKit.accentColor }}
                   >
                     {draft.name}
@@ -1402,7 +1402,7 @@ export function BrandManager({
                     <div className="text-xs font-semibold text-[#111111]">
                       {t.brands.vkitLogoTitle}
                     </div>
-                    <p className="mt-0.5 text-[11.5px] text-[#666666]">
+                    <p className="mt-0.5 text-[13px] text-[#666666]">
                       {t.brands.vkitLogoSubtitle}
                     </p>
                   </div>
@@ -1463,7 +1463,7 @@ export function BrandManager({
                           className="max-h-full max-w-full object-contain"
                         />
                       </div>
-                      <span className="font-mono text-[11px] text-[#666666]">
+                      <span className="font-mono text-xs text-[#666666]">
                         {t.brands.vkitLogoDefaultsLabel}
                       </span>
                     </div>
@@ -1485,7 +1485,7 @@ export function BrandManager({
                             role="checkbox"
                             aria-checked={active}
                             onClick={() => toggleLogoPlacement(opt.key)}
-                            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
+                            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[13px] font-medium transition-colors ${
                               active
                                 ? 'border-[#111111] bg-white text-[#111111]'
                                 : 'border-[#EAEAEA] bg-transparent text-[#666666] hover:border-[#CCCCCC]'

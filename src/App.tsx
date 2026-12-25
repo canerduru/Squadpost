@@ -2,12 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApprovalQueue } from './components/ApprovalQueue';
 import { BrandManager } from './components/BrandManager';
 import { CreateStudio } from './components/CreateStudio';
+import { Menu, Plus } from 'lucide-react';
 import { MissionCockpit } from './components/MissionCockpit';
+import { PageHeader } from './components/PageHeader';
+import { ScheduleCalendar } from './components/ScheduleCalendar';
 import { Sidebar } from './components/Sidebar';
 import { SystemHandoff } from './components/SystemHandoff';
-import { TopContextBar } from './components/TopContextBar';
 import { useLanguage } from './i18n/LanguageContext';
 import { storageService } from './services/storageService';
+import { draftCountsByBrand, scopeAfterBrandChange, scopeForOpenedPack, type BrandScope } from './utils/brandScope';
 import { createPendingSaves, planUnloadSaves } from './utils/pendingSaves';
 import type {
   ActiveSection,
@@ -21,12 +24,13 @@ const SAVE_RETRY_MS = 5000;
 
 export default function App() {
   const { t } = useLanguage();
-  const [activeSection, setActiveSection] = useState<ActiveSection>('cockpit');
+  const [activeSection, setActiveSection] = useState<ActiveSection>('today');
   const [brands, setBrands] = useState<BrandProfile[]>([]);
   const [packs, setPacks] = useState<ContentPack[]>([]);
   const [activeBrandId, setActiveBrandId] = useState<string>('');
+  const [brandScope, setBrandScope] = useState<BrandScope>('all');
   const [selectedPackId, setSelectedPackId] = useState<string | null>(null);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isHydrated, setIsHydrated] = useState(false);
   const [hydrateError, setHydrateError] = useState<string | null>(null);
@@ -166,6 +170,8 @@ export default function App() {
     setActiveSection(section);
   };
 
+  const draftCounts = useMemo(() => draftCountsByBrand(packs), [packs]);
+
   const packCounts = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const p of packs) counts[p.brandId] = (counts[p.brandId] ?? 0) + 1;
@@ -182,6 +188,18 @@ export default function App() {
     void storageService.setActiveBrandId(brandId);
   };
 
+  const handleSelectScope = (scope: BrandScope) => {
+    setBrandScope(scope);
+    if (scope !== 'all') handleSelectBrand(scope);
+  };
+
+  const openPackInQueue = (packId: string) => {
+    const pack = packs.find((p) => p.id === packId);
+    if (pack) setBrandScope((scope) => scopeForOpenedPack(scope, pack.brandId));
+    setSelectedPackId(packId);
+    navigate('queue');
+  };
+
   const handleSaveBrand = async (brand: BrandProfile) => {
     const saved = await storageService.saveBrand(brand);
     setBrands((prev) => {
@@ -194,6 +212,7 @@ export default function App() {
     // Pending edits are dropped only once the delete succeeded (it is refused while a Zernio cancel fails).
     await storageService.deleteBrand(brandId);
     packs.filter((p) => p.brandId === brandId).forEach((p) => clearPendingSaves(p.id));
+    setBrandScope((scope) => (scope === brandId ? 'all' : scope));
     setBrands((prev) => {
       const next = prev.filter((b) => b.id !== brandId);
       if (activeBrandId === brandId && next[0]) {
@@ -300,6 +319,7 @@ export default function App() {
     const { brands: nextBrands, packs: nextPacks } = await storageService.resetDemoData();
     setBrands(nextBrands);
     setPacks(nextPacks);
+    setBrandScope('all');
     if (nextBrands[0]) handleSelectBrand(nextBrands[0].id);
     setSelectedPackId(nextPacks[0]?.id ?? null);
   };
@@ -328,14 +348,44 @@ export default function App() {
     );
   }
 
+  const pageHeaders: Partial<Record<ActiveSection, { title: string; subtitle: string }>> = {
+    create: { title: t.pages.createTitle, subtitle: t.pages.createSubtitle },
+    queue: { title: t.pages.queueTitle, subtitle: t.pages.queueSubtitle },
+    calendar: { title: t.pages.calendarTitle, subtitle: t.pages.calendarSubtitle },
+    cockpit: { title: t.pages.mapTitle, subtitle: t.pages.mapSubtitle },
+    brands: { title: t.pages.brandsTitle, subtitle: t.pages.brandsSubtitle },
+  };
+  const pageHeader = pageHeaders[activeSection];
+  const sectionLabels: Record<ActiveSection, string> = {
+    today: t.nav.today,
+    create: t.nav.create,
+    queue: t.nav.queue,
+    calendar: t.nav.calendar,
+    cockpit: t.nav.cockpit,
+    brands: t.nav.brands,
+    system: t.nav.system,
+  };
+  const newPackButton = (
+    <button
+      type="button"
+      onClick={() => navigate('create')}
+      className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#2563EB] px-3.5 text-sm font-semibold text-white transition-colors hover:bg-[#1D4ED8]"
+    >
+      <Plus className="h-4 w-4" />
+      <span>{t.common.newPack}</span>
+    </button>
+  );
+
   return (
     <div className="squadpost-dark min-h-screen bg-[#0B0E14] text-[#F1F5F9]">
       <Sidebar
         activeSection={activeSection}
         onSelectSection={navigate}
-        activeBrand={activeBrand}
+        brands={brands}
+        brandScope={brandScope}
+        onSelectScope={handleSelectScope}
+        draftCounts={draftCounts}
         draftCount={draftCount}
-        brandCount={brands.length}
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
         mobileOpen={mobileMenuOpen}
@@ -344,17 +394,20 @@ export default function App() {
 
       <div
         className={`flex min-h-screen flex-col transition-[padding] duration-200 ${
-          sidebarCollapsed ? 'lg:pl-[64px]' : 'lg:pl-[228px]'
+          sidebarCollapsed ? 'lg:pl-[72px]' : 'lg:pl-[240px]'
         }`}
       >
-        <TopContextBar
-          activeSection={activeSection}
-          brands={brands}
-          activeBrandId={activeBrandId}
-          onSelectBrand={handleSelectBrand}
-          onNavigateCreate={() => navigate('create')}
-          onOpenMobileMenu={() => setMobileMenuOpen(true)}
-        />
+        <div className="sticky top-0 z-20 flex h-12 items-center gap-2 border-b border-[#232C3F] bg-[#0B0E14]/95 px-3 backdrop-blur-sm lg:hidden">
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            aria-label={t.nav.openMenu}
+            className="rounded-md p-2 text-[#94A3B8] hover:bg-[#181F2E] hover:text-[#F1F5F9]"
+          >
+            <Menu className="h-4 w-4" />
+          </button>
+          <span className="font-display text-sm font-semibold text-[#F1F5F9]">{sectionLabels[activeSection]}</span>
+        </div>
 
         {saveFailed && (
           <div
@@ -366,38 +419,37 @@ export default function App() {
               type="button"
               onClick={() => setSaveFailed(false)}
               aria-label={t.common.close}
-              className="font-mono text-[11px] underline"
+              className="font-mono text-xs underline"
             >
               ×
             </button>
           </div>
         )}
 
-        <main
-          className={`flex-1 ${
-            activeSection === 'cockpit'
-              ? 'px-3 py-3.5 sm:px-4 lg:px-5 lg:py-4'
-              : 'px-4 py-5 sm:px-6 lg:px-7 lg:py-6'
-          }`}
-        >
-          {activeSection === 'cockpit' && (
+        <main className="flex-1 px-4 py-5 sm:px-6 lg:px-8 lg:py-6">
+          {pageHeader && (
+            <PageHeader
+              title={pageHeader.title}
+              subtitle={pageHeader.subtitle}
+              actions={activeSection === 'create' ? undefined : newPackButton}
+            />
+          )}
+
+          {(activeSection === 'today' || activeSection === 'cockpit') && (
             <MissionCockpit
               brands={brands}
               packs={packs}
-              activeBrandId={activeBrandId}
-              onSelectBrand={handleSelectBrand}
-              onOpenPackInQueue={(packId) => {
-                setSelectedPackId(packId);
-                setActiveSection('queue');
-              }}
+              activeBrandId={brandScope === 'all' ? activeBrandId : brandScope}
+              onSelectBrand={handleSelectScope}
+              onOpenPackInQueue={openPackInQueue}
               onQuickApprovePack={(packId) => {
                 void handleUpdatePackStatus(packId, 'approved');
               }}
               onNavigateCreate={(brandId) => {
                 if (brandId) handleSelectBrand(brandId);
-                setActiveSection('create');
+                navigate('create');
               }}
-              onNavigateBrands={() => setActiveSection('brands')}
+              onNavigateBrands={() => navigate('brands')}
             />
           )}
 
@@ -405,7 +457,10 @@ export default function App() {
             <CreateStudio
               brands={brands}
               activeBrandId={activeBrandId}
-              onSelectBrand={handleSelectBrand}
+              onSelectBrand={(brandId) => {
+                handleSelectBrand(brandId);
+                setBrandScope((scope) => scopeAfterBrandChange(scope, brandId));
+              }}
               onPackGenerated={handlePackGenerated}
               hasEpisodes={packs.some((p) => p.brandId === activeBrandId && p.production?.plan.episode)}
             />
@@ -415,6 +470,7 @@ export default function App() {
             <ApprovalQueue
               brands={brands}
               packs={packs}
+              brandScope={brandScope}
               selectedPackId={selectedPackId}
               onSelectPack={setSelectedPackId}
               onUpdatePack={handleUpdatePack}
@@ -423,7 +479,17 @@ export default function App() {
               onDeletePack={handleDeletePack}
               onPacksSynced={handlePacksSynced}
               onSaveBrand={handleSaveBrand}
-              onNavigateCreate={() => setActiveSection('create')}
+              onNavigateCreate={() => navigate('create')}
+            />
+          )}
+
+          {activeSection === 'calendar' && (
+            <ScheduleCalendar
+              brands={brands}
+              packs={packs}
+              brandFilter={brandScope}
+              onSelectBrandFilter={handleSelectScope}
+              onSelectScheduledPack={openPackInQueue}
             />
           )}
 

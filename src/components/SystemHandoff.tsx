@@ -140,12 +140,12 @@ export function SystemHandoff({
                     {item.label}
                   </span>
                 </div>
-                <div className="mt-1 truncate font-mono text-[11px] text-[#666666]">
+                <div className="mt-1 truncate font-mono text-xs text-[#666666]">
                   {item.detail}
                 </div>
               </div>
               <span
-                className={`shrink-0 font-mono text-[10.5px] font-medium ${
+                className={`shrink-0 font-mono text-xs font-medium ${
                   item.ok
                     ? 'text-[#15803D]'
                     : item.required
@@ -163,7 +163,7 @@ export function SystemHandoff({
           ))}
         </div>
 
-        <p className="font-mono text-[11px] text-[#666666]">{t.system.envHint}</p>
+        <p className="font-mono text-xs text-[#666666]">{t.system.envHint}</p>
       </div>
 
       {/* One-Click SQLite Backup */}

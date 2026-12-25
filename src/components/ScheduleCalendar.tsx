@@ -149,7 +149,7 @@ export function ScheduleCalendar({
           <h3 className="font-display text-xs font-semibold uppercase tracking-wide text-[#666666]">
             {t.queue.calendarWeeklyTitle}
           </h3>
-          <span className="font-mono text-[11px] text-[#999999]">
+          <span className="font-mono text-xs text-[#999999]">
             {t.queue.calendarDraftShort}: {t.queue.statusDraft} · {t.queue.calendarApprovedShort}:{' '}
             {t.queue.statusApproved} · {t.queue.calendarScheduledShort}: {t.queue.statusScheduled}
           </span>
@@ -181,12 +181,12 @@ export function ScheduleCalendar({
                       {brand.name}
                     </span>
                   </span>
-                  <span className="font-mono text-[10.5px] text-[#888888] shrink-0">
+                  <span className="font-mono text-xs text-[#888888] shrink-0">
                     {brand.outputLanguage}
                   </span>
                 </div>
 
-                <div className="flex items-center justify-between gap-2 font-mono text-[11px] tabular-nums">
+                <div className="flex items-center justify-between gap-2 font-mono text-xs tabular-nums">
                   {needsContent ? (
                     <span className="text-[#B45309]">{t.queue.calendarNeedsContent}</span>
                   ) : (
@@ -281,7 +281,7 @@ export function ScheduleCalendar({
               {weekdayHeaders.map((label) => (
                 <div
                   key={label}
-                  className="border-r border-[#EAEAEA] last:border-r-0 px-3 py-2 font-mono text-[11px] font-medium text-[#666666] uppercase"
+                  className="border-r border-[#EAEAEA] last:border-r-0 px-3 py-2 font-mono text-xs font-medium text-[#666666] uppercase"
                 >
                   {label}
                 </div>
@@ -306,7 +306,7 @@ export function ScheduleCalendar({
                   >
                     <div className="flex items-center justify-between">
                       <span
-                        className={`inline-flex h-6 w-6 items-center justify-center rounded-full font-mono text-[11.5px] tabular-nums ${
+                        className={`inline-flex h-6 w-6 items-center justify-center rounded-full font-mono text-[13px] tabular-nums ${
                           isToday
                             ? 'bg-[#111111] font-semibold text-white'
                             : isCurrentMonth
@@ -317,7 +317,7 @@ export function ScheduleCalendar({
                         {dayDate.getDate()}
                       </span>
                       {dayPacks.length > 0 && (
-                        <span className="font-mono text-[10px] text-[#999999] tabular-nums">
+                        <span className="font-mono text-xs text-[#999999] tabular-nums">
                           {dayPacks.length}
                         </span>
                       )}
@@ -352,20 +352,20 @@ export function ScheduleCalendar({
                                   style={{ backgroundColor: brand?.accentColor ?? '#111111' }}
                                   aria-hidden="true"
                                 />
-                                <span className="font-mono text-[10.5px] font-medium tabular-nums text-[#111111]">
+                                <span className="font-mono text-xs font-medium tabular-nums text-[#111111]">
                                   {timeStr}
                                 </span>
                               </span>
-                              <span className="font-mono text-[9.5px] text-[#666666] whitespace-nowrap truncate">
+                              <span className="font-mono text-xs text-[#666666] whitespace-nowrap truncate">
                                 {platformTags.join('·')}
                               </span>
                             </div>
                             {pack.status === 'posted' && (
-                              <div className="mt-0.5 font-mono text-[9.5px] font-medium text-[#6D28D9]">
+                              <div className="mt-0.5 font-mono text-xs font-medium text-[#6D28D9]">
                                 {t.queue.statusPosted}
                               </div>
                             )}
-                            <div className="mt-0.5 truncate text-[11px] font-medium text-[#111111]">
+                            <div className="mt-0.5 truncate text-xs font-medium text-[#111111]">
                               {pack.title}
                             </div>
                           </button>

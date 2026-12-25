@@ -360,11 +360,11 @@ export function MissionCockpit({
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#232C3F] bg-[#121722] px-4 py-3 shadow-[0_8px_24px_rgba(0,0,0,0.28)]">
         <div className="space-y-1 min-w-0">
           <div className="flex flex-wrap items-center gap-2.5">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#22C55E]/15 px-2 py-0.5 font-mono text-[10.5px] font-semibold text-[#4ADE80]">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#22C55E]/15 px-2 py-0.5 font-mono text-xs font-semibold text-[#4ADE80]">
               <span className="h-1.5 w-1.5 rounded-full bg-[#22C55E] animate-pulse" />
               {t.cockpit.liveBadge}
             </span>
-            <span className="font-mono text-[10.5px] uppercase tracking-wider text-[#94A3B8]">
+            <span className="font-mono text-xs uppercase tracking-wider text-[#94A3B8]">
               {t.cockpit.nextUpLabel}
             </span>
             {nextScheduledPack && nextScheduledPack.scheduledFor ? (
@@ -384,7 +384,7 @@ export function MissionCockpit({
           </div>
 
           {latestPack && (
-            <div className="flex items-center gap-2 font-mono text-[11px] text-[#7C8EA6] truncate">
+            <div className="flex items-center gap-2 font-mono text-xs text-[#7C8EA6] truncate">
               <span>▸ {t.cockpit.lastActivityPrefix}</span>
               <span className="text-[#CBD5E1] truncate">{latestPack.title}</span>
               <span>·</span>
@@ -402,26 +402,26 @@ export function MissionCockpit({
 
           <div className="flex items-center gap-3.5 rounded-lg border border-[#232C3F] bg-[#0B0E14] px-3.5 py-1.5">
             <div>
-              <div className="font-mono text-[9.5px] text-[#7C8EA6]">{t.cockpit.kpiEstCost}</div>
+              <div className="font-mono text-xs text-[#7C8EA6]">{t.cockpit.kpiEstCost}</div>
               <div className="font-mono text-[15px] font-bold tabular-nums text-[#4ADE80]">
                 ${metrics.totalCostUsd.toFixed(2)}
               </div>
             </div>
             <div className="h-6 w-px bg-[#232C3F]" />
             <div>
-              <div className="font-mono text-[9.5px] text-[#7C8EA6]">{t.cockpit.kpiPacks}</div>
+              <div className="font-mono text-xs text-[#7C8EA6]">{t.cockpit.kpiPacks}</div>
               <div className="font-mono text-xs font-semibold tabular-nums text-[#F1F5F9]">
                 {packs.length}
               </div>
             </div>
             <div>
-              <div className="font-mono text-[9.5px] text-[#7C8EA6]">{t.cockpit.kpiDrafts}</div>
+              <div className="font-mono text-xs text-[#7C8EA6]">{t.cockpit.kpiDrafts}</div>
               <div className="font-mono text-xs font-semibold tabular-nums text-[#FBBF24]">
                 {metrics.draftCount}
               </div>
             </div>
             <div>
-              <div className="font-mono text-[9.5px] text-[#7C8EA6]">{t.cockpit.kpiScheduled}</div>
+              <div className="font-mono text-xs text-[#7C8EA6]">{t.cockpit.kpiScheduled}</div>
               <div className="font-mono text-xs font-semibold tabular-nums text-[#60A5FA]">
                 {metrics.scheduledCount}
               </div>
@@ -455,10 +455,10 @@ export function MissionCockpit({
         {!wideBoard && (
           <section className="flex flex-col rounded-xl border border-[#232C3F] bg-[#121722] p-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-mono text-[10.5px] font-semibold tracking-wider text-[#94A3B8]">
+              <h2 className="font-mono text-xs font-semibold tracking-wider text-[#94A3B8]">
                 {t.cockpit.brandsHeading}
               </h2>
-              <span className="font-mono text-[10.5px] tabular-nums text-[#7C8EA6]">
+              <span className="font-mono text-xs tabular-nums text-[#7C8EA6]">
                 {fmt(t.cockpit.totalPostsSummary, { count: packs.length })}
               </span>
             </div>
@@ -468,13 +468,13 @@ export function MissionCockpit({
                 <div className="font-mono text-xs font-semibold tabular-nums text-[#FBBF24]">
                   {metrics.draftCount}
                 </div>
-                <div className="font-mono text-[9.5px] text-[#7C8EA6]">{t.cockpit.filterDraft}</div>
+                <div className="font-mono text-xs text-[#7C8EA6]">{t.cockpit.filterDraft}</div>
               </div>
               <div>
                 <div className="font-mono text-xs font-semibold tabular-nums text-[#4ADE80]">
                   {metrics.approvedCount}
                 </div>
-                <div className="font-mono text-[9.5px] text-[#7C8EA6]">
+                <div className="font-mono text-xs text-[#7C8EA6]">
                   {t.cockpit.filterApproved}
                 </div>
               </div>
@@ -482,7 +482,7 @@ export function MissionCockpit({
                 <div className="font-mono text-xs font-semibold tabular-nums text-[#60A5FA]">
                   {metrics.scheduledCount}
                 </div>
-                <div className="font-mono text-[9.5px] text-[#7C8EA6]">
+                <div className="font-mono text-xs text-[#7C8EA6]">
                   {t.cockpit.filterScheduled}
                 </div>
               </div>
@@ -509,23 +509,23 @@ export function MissionCockpit({
                           className="h-2 w-2 shrink-0 rounded-full"
                           style={{ backgroundColor: item.brand.accentColor }}
                         />
-                        <span className="truncate text-[12.5px] font-semibold text-[#F1F5F9]">
+                        <span className="truncate text-[13px] font-semibold text-[#F1F5F9]">
                           {item.brand.name}
                         </span>
                       </span>
                       <span className="flex items-center gap-1 shrink-0">
                         {archTag && (
-                          <span className="rounded bg-[#2563EB]/20 px-1 py-0.5 font-mono text-[9px] font-semibold text-[#93C5FD]">
+                          <span className="rounded bg-[#2563EB]/20 px-1 py-0.5 font-mono text-xs font-semibold text-[#93C5FD]">
                             {archTag}
                           </span>
                         )}
-                        <span className="rounded bg-[#181F2E] px-1 py-0.5 font-mono text-[9.5px] text-[#94A3B8]">
+                        <span className="rounded bg-[#181F2E] px-1 py-0.5 font-mono text-xs text-[#94A3B8]">
                           {item.brand.outputLanguage}
                         </span>
                       </span>
                     </div>
 
-                    <div className="mt-1.5 flex items-center justify-between gap-1.5 font-mono text-[10px]">
+                    <div className="mt-1.5 flex items-center justify-between gap-1.5 font-mono text-xs">
                       <span
                         className={`inline-flex items-center rounded px-1.5 py-0.5 font-medium truncate ${
                           item.stepTone === 'live'
@@ -548,7 +548,7 @@ export function MissionCockpit({
                       </span>
                     </div>
 
-                    <div className="mt-2 flex items-center justify-between border-t border-[#232C3F]/80 pt-1.5 font-mono text-[10px] tabular-nums">
+                    <div className="mt-2 flex items-center justify-between border-t border-[#232C3F]/80 pt-1.5 font-mono text-xs tabular-nums">
                       <span className="text-[#FBBF24]">
                         {fmt(t.cockpit.draftsShort, { count: item.drafts })}
                       </span>
@@ -569,13 +569,13 @@ export function MissionCockpit({
         {/* CENTER STAGE: FULL WIDE-ANGLE AUTO-FIT NODE-GRAPH PIPELINE BOARD */}
         <section className="flex flex-col rounded-xl border border-[#232C3F] bg-[#0D1119] overflow-hidden shadow-[0_12px_36px_rgba(0,0,0,0.32)]">
           {/* Canvas Top Control Strip */}
-          <div className="flex items-center justify-between gap-2 border-b border-[#232C3F] bg-[#121722]/95 px-3.5 py-2 font-mono text-[11px] text-[#7C8EA6]">
+          <div className="flex items-center justify-between gap-2 border-b border-[#232C3F] bg-[#121722]/95 px-3.5 py-2 font-mono text-xs text-[#7C8EA6]">
             <span className="truncate">{t.cockpit.canvasHint}</span>
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={handleResetView}
-                className="inline-flex items-center gap-1 rounded-md border border-[#232C3F] bg-[#0B0E14] px-2 py-0.5 text-[10.5px] text-[#CBD5E1] hover:border-[#3B82F6] hover:text-white transition-colors"
+                className="inline-flex items-center gap-1 rounded-md border border-[#232C3F] bg-[#0B0E14] px-2 py-0.5 text-xs text-[#CBD5E1] hover:border-[#3B82F6] hover:text-white transition-colors"
               >
                 <RotateCcw className="h-3 w-3" />
                 <span>{t.cockpit.canvasReset}</span>
@@ -587,7 +587,7 @@ export function MissionCockpit({
                   setPan({ x: 0, y: 0 });
                   setZoomMultiplier(1);
                 }}
-                className="inline-flex items-center gap-1 rounded-md border border-[#232C3F] bg-[#0B0E14] px-2 py-0.5 text-[10.5px] text-[#CBD5E1] hover:border-[#3B82F6] hover:text-white transition-colors"
+                className="inline-flex items-center gap-1 rounded-md border border-[#232C3F] bg-[#0B0E14] px-2 py-0.5 text-xs text-[#CBD5E1] hover:border-[#3B82F6] hover:text-white transition-colors"
               >
                 {wideBoard ? (
                   <>
@@ -721,7 +721,7 @@ export function MissionCockpit({
                   type="button"
                   onClick={onNavigateBrands}
                   style={{ top: rootY - 24, left: ROOT_X, width: ROOT_W }}
-                  className="absolute flex h-12 items-center justify-center rounded-xl border border-[#3B82F6]/75 bg-[#121928] px-2.5 font-mono text-[11px] font-semibold text-[#93C5FD] shadow-[0_0_20px_rgba(59,130,246,0.2)] hover:border-[#60A5FA] hover:bg-[#182236] transition-all"
+                  className="absolute flex h-12 items-center justify-center rounded-xl border border-[#3B82F6]/75 bg-[#121928] px-2.5 font-mono text-xs font-semibold text-[#93C5FD] shadow-[0_0_20px_rgba(59,130,246,0.2)] hover:border-[#60A5FA] hover:bg-[#182236] transition-all"
                 >
                   {t.cockpit.nodeRoot}
                 </button>
@@ -835,12 +835,12 @@ export function MissionCockpit({
                                 style={{ backgroundColor: item.brand.accentColor }}
                               />
                             )}
-                            <span className="truncate text-[11.5px] font-semibold text-[#F8FAFC]">
+                            <span className="truncate text-[13px] font-semibold text-[#F8FAFC]">
                               {item.brand.name}
                             </span>
                           </span>
                         </div>
-                        <div className="mt-0.5 flex items-center justify-between gap-1 font-mono text-[9.5px] text-[#94A3B8]">
+                        <div className="mt-0.5 flex items-center justify-between gap-1 font-mono text-xs text-[#94A3B8]">
                           <span className="truncate">
                             {item.brand.storyPersona?.enabled && item.brand.cast?.[0]?.name
                               ? item.brand.cast[0].name
@@ -875,11 +875,11 @@ export function MissionCockpit({
                           >
                             <div className="flex items-center gap-1">
                               <StageIcon className="h-3 w-3 shrink-0 opacity-90" />
-                              <span className="truncate font-mono text-[9.5px] font-semibold tracking-tight">
+                              <span className="truncate font-mono text-xs font-semibold tracking-tight">
                                 {stage.label}
                               </span>
                             </div>
-                            <span className="mt-0.5 truncate font-mono text-[9px] opacity-80">
+                            <span className="mt-0.5 truncate font-mono text-xs opacity-80">
                               {stage.sub}
                             </span>
                           </button>
@@ -892,7 +892,7 @@ export function MissionCockpit({
             </div>
 
             {/* Bottom-Right Zoom Pill */}
-            <div className="absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-lg border border-[#232C3F] bg-[#121722]/95 px-2 py-1 font-mono text-[11px] text-[#CBD5E1] shadow-lg backdrop-blur-sm">
+            <div className="absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-lg border border-[#232C3F] bg-[#121722]/95 px-2 py-1 font-mono text-xs text-[#CBD5E1] shadow-lg backdrop-blur-sm">
               <button
                 type="button"
                 aria-label={t.cockpit.zoomOut}
@@ -931,12 +931,12 @@ export function MissionCockpit({
             {/* Spotlight Card */}
             <div className="rounded-xl border border-[#3B82F6]/45 bg-gradient-to-b from-[#17233B] to-[#121722] p-3.5 space-y-2.5 shadow-[0_8px_24px_rgba(37,99,235,0.12)]">
               <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-semibold tracking-wider text-[#93C5FD]">
+                <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold tracking-wider text-[#93C5FD]">
                   <Cpu className="h-3.5 w-3.5 text-[#60A5FA]" />
                   {t.cockpit.spotlightTag}
                 </span>
                 {spotlightCost && (
-                  <span className="rounded bg-[#0B0E14]/70 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[#4ADE80]">
+                  <span className="rounded bg-[#0B0E14]/70 px-1.5 py-0.5 font-mono text-xs tabular-nums text-[#4ADE80]">
                     ${spotlightCost.totalUsd.toFixed(3)}
                   </span>
                 )}
@@ -945,7 +945,7 @@ export function MissionCockpit({
               {spotlightPack && spotlightBrand ? (
                 <>
                   <div className="space-y-1">
-                    <div className="flex items-center gap-1.5 text-[10.5px] font-mono text-[#94A3B8]">
+                    <div className="flex items-center gap-1.5 text-xs font-mono text-[#94A3B8]">
                       <span
                         className="h-2 w-2 rounded-full"
                         style={{ backgroundColor: spotlightBrand.accentColor }}
@@ -958,7 +958,7 @@ export function MissionCockpit({
                       {spotlightPack.title}
                     </h3>
                     {spotlightPack.xPost?.mainPost && (
-                      <p className="text-[11.5px] leading-relaxed text-[#94A3B8] line-clamp-2">
+                      <p className="text-[13px] leading-relaxed text-[#94A3B8] line-clamp-2">
                         {spotlightPack.xPost.mainPost}
                       </p>
                     )}
@@ -1005,7 +1005,7 @@ export function MissionCockpit({
 
             {/* Recent Activity Feed */}
             <div className="flex-1 rounded-xl border border-[#232C3F] bg-[#121722] p-3.5 space-y-2.5">
-              <h2 className="font-mono text-[10.5px] font-semibold tracking-wider text-[#94A3B8]">
+              <h2 className="font-mono text-xs font-semibold tracking-wider text-[#94A3B8]">
                 {t.cockpit.recentHeading}
               </h2>
               <div className="space-y-1.5">
@@ -1031,7 +1031,7 @@ export function MissionCockpit({
                     >
                       <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${statusColor}`} />
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-[#7C8EA6]">
+                        <div className="flex items-center justify-between gap-2 font-mono text-xs text-[#7C8EA6]">
                           <span className="truncate text-[#CBD5E1]">
                             {brand?.name ?? pack.brandId}
                           </span>
@@ -1054,7 +1054,7 @@ export function MissionCockpit({
       <section className="rounded-xl border border-[#232C3F] bg-[#121722] p-3.5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5">
-            <h2 className="font-mono text-[11px] font-semibold tracking-wider text-[#F1F5F9]">
+            <h2 className="font-mono text-xs font-semibold tracking-wider text-[#F1F5F9]">
               {t.cockpit.wallHeading}
             </h2>
             <span className="text-xs text-[#7C8EA6]">{t.cockpit.wallSubtitle}</span>
@@ -1074,7 +1074,7 @@ export function MissionCockpit({
                   key={tab.id}
                   type="button"
                   onClick={() => setWallFilter(tab.id)}
-                  className={`rounded-md px-2.5 py-1 font-mono text-[10.5px] font-medium transition-colors ${
+                  className={`rounded-md px-2.5 py-1 font-mono text-xs font-medium transition-colors ${
                     wallFilter === tab.id
                       ? 'bg-[#2563EB] text-white'
                       : 'text-[#94A3B8] hover:text-[#F1F5F9]'
@@ -1120,12 +1120,12 @@ export function MissionCockpit({
                       {brand?.name ?? pack.brandId}
                     </span>
                   </div>
-                  <span className="font-mono text-[9.5px] uppercase text-[#94A3B8]">
+                  <span className="font-mono text-xs uppercase text-[#94A3B8]">
                     {statusLabels[pack.status]}
                   </span>
                 </div>
 
-                <div className="mt-1 truncate text-[12.5px] font-medium text-[#E2E8F0]">
+                <div className="mt-1 truncate text-[13px] font-medium text-[#E2E8F0]">
                   {pack.title}
                 </div>
 

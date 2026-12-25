@@ -588,10 +588,10 @@ export function CreateStudio({
                       </span>
                       {selected && <Check className="h-3.5 w-3.5 shrink-0 text-[#111111]" />}
                     </span>
-                    <span className="mt-0.5 flex items-center gap-1.5 text-[11.5px] text-[#555555]">
+                    <span className="mt-0.5 flex items-center gap-1.5 text-[13px] text-[#555555]">
                       <span className="truncate">{brand.niche}</span>
                       <span aria-hidden="true">·</span>
-                      <span className="font-mono text-[11px]">{brand.outputLanguage}</span>
+                      <span className="font-mono text-xs">{brand.outputLanguage}</span>
                     </span>
                   </span>
                 </button>
@@ -613,7 +613,7 @@ export function CreateStudio({
                   <div className="text-xs font-medium text-[#111111]">
                     {t.create.logoQuestionTitle}
                   </div>
-                  <div className="text-[11px] text-[#666666]">{t.create.logoQuestionHint}</div>
+                  <div className="text-xs text-[#666666]">{t.create.logoQuestionHint}</div>
                 </div>
               </div>
 
@@ -787,7 +787,7 @@ export function CreateStudio({
                     <button
                       type="button"
                       onClick={() => setKeptEvidence([])}
-                      className="text-[11.5px] text-[#3B82F6] hover:underline"
+                      className="text-[13px] text-[#3B82F6] hover:underline"
                     >
                       {t.create.episodeEvidenceRemove}
                     </button>
@@ -802,7 +802,7 @@ export function CreateStudio({
                     data-testid="episode-suggestions-btn"
                     onClick={() => void handleEpisodeSuggestions(false)}
                     disabled={isLoadingSuggestions}
-                    className="inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2 py-0.5 text-[11.5px] font-medium text-[#111111] hover:border-[#111111] disabled:opacity-50 transition-colors"
+                    className="inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2 py-0.5 text-[13px] font-medium text-[#111111] hover:border-[#111111] disabled:opacity-50 transition-colors"
                   >
                     {isLoadingSuggestions && <Loader2 className="h-3 w-3 animate-spin" />}
                     <span>
@@ -815,13 +815,13 @@ export function CreateStudio({
                       onClick={() => void handleEpisodeSuggestions(true)}
                       disabled={isLoadingSuggestions}
                       title={t.create.episodeSuggestionsRefreshHint}
-                      className="text-[11.5px] text-[#3B82F6] hover:underline disabled:opacity-50"
+                      className="text-[13px] text-[#3B82F6] hover:underline disabled:opacity-50"
                     >
                       {t.create.episodeSuggestionsRefresh}
                     </button>
                   )}
                   {suggestions?.cached && (
-                    <span className="text-[11px] text-[#666666]">{t.create.episodeSuggestionsCached}</span>
+                    <span className="text-xs text-[#666666]">{t.create.episodeSuggestionsCached}</span>
                   )}
                 </div>
                 {suggestionsError && <p className="text-xs text-[#B45309]">{suggestionsError}</p>}
@@ -835,18 +835,18 @@ export function CreateStudio({
                       <button
                         type="button"
                         onClick={() => handleUseSuggestion(s)}
-                        className="shrink-0 rounded-md border border-[#EAEAEA] px-2 py-0.5 text-[11.5px] font-medium text-[#111111] hover:border-[#111111] transition-colors"
+                        className="shrink-0 rounded-md border border-[#EAEAEA] px-2 py-0.5 text-[13px] font-medium text-[#111111] hover:border-[#111111] transition-colors"
                       >
                         {t.create.episodeSuggestionUse}
                       </button>
                     </div>
                     <p className="text-xs leading-relaxed text-[#111111]">{s.story}</p>
-                    <p className="text-[11px] text-[#666666]">
+                    <p className="text-xs text-[#666666]">
                       {s.slots.join(', ')} · {fmt(t.create.episodeSuggestionDuration, { sec: s.durationSec })}
                     </p>
                     <ul className="space-y-0.5">
                       {s.evidence.map((ev, evIdx) => (
-                        <li key={`${ev.url}-${evIdx}`} className="text-[11px] text-[#666666]">
+                        <li key={`${ev.url}-${evIdx}`} className="text-xs text-[#666666]">
                           {isHttpUrl(ev.url) ? (
                             <a
                               href={ev.url}
@@ -897,7 +897,7 @@ export function CreateStudio({
                   />
                   <span>{t.create.episodeNeedsVoice}</span>
                 </label>
-                <p className="mt-1 pl-6 text-[11px] text-[#666666]">{t.create.episodeNeedsVoiceHint}</p>
+                <p className="mt-1 pl-6 text-xs text-[#666666]">{t.create.episodeNeedsVoiceHint}</p>
               </div>
 
               <div className="rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-4 py-3">
@@ -919,7 +919,7 @@ export function CreateStudio({
                           ) : (
                             <span
                               aria-hidden="true"
-                              className="flex h-7 w-7 items-center justify-center rounded-full border border-[#EAEAEA] bg-white text-[11px] font-medium text-[#666666]"
+                              className="flex h-7 w-7 items-center justify-center rounded-full border border-[#EAEAEA] bg-white text-xs font-medium text-[#666666]"
                             >
                               {(member.name[0] ?? '?').toUpperCase()}
                             </span>
@@ -943,7 +943,7 @@ export function CreateStudio({
                   type="button"
                   aria-pressed={postAngle === angle}
                   onClick={() => chooseAngle(angle)}
-                  className={`rounded-md border px-2 py-0.5 text-[11.5px] font-medium transition-colors ${
+                  className={`rounded-md border px-2 py-0.5 text-[13px] font-medium transition-colors ${
                     postAngle === angle
                       ? 'border-[#111111] bg-[#111111] text-white'
                       : 'border-[#EAEAEA] bg-white text-[#666666] hover:text-[#111111]'
@@ -957,7 +957,7 @@ export function CreateStudio({
                 data-testid="suggest-ideas-btn"
                 onClick={() => void handleSuggestIdeas()}
                 disabled={isLoadingIdeas}
-                className="ml-auto inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2 py-0.5 text-[11.5px] font-medium text-[#111111] hover:border-[#111111] disabled:opacity-50 transition-colors"
+                className="ml-auto inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2 py-0.5 text-[13px] font-medium text-[#111111] hover:border-[#111111] disabled:opacity-50 transition-colors"
               >
                 {isLoadingIdeas && <Loader2 className="h-3 w-3 animate-spin" />}
                 <span>{isLoadingIdeas ? t.create.postIdeasLoading : t.create.postIdeasButton}</span>
@@ -968,7 +968,7 @@ export function CreateStudio({
                   data-testid="trend-ideas-btn"
                   onClick={() => void handleTrendIdeas()}
                   disabled={isLoadingTrends}
-                  className="inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2 py-0.5 text-[11.5px] font-medium text-[#111111] hover:border-[#111111] disabled:opacity-50 transition-colors"
+                  className="inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-white px-2 py-0.5 text-[13px] font-medium text-[#111111] hover:border-[#111111] disabled:opacity-50 transition-colors"
                 >
                   {isLoadingTrends && <Loader2 className="h-3 w-3 animate-spin" />}
                   <span>{isLoadingTrends ? t.create.trendIdeasLoading : t.create.trendIdeasButton}</span>
@@ -979,7 +979,7 @@ export function CreateStudio({
             {ideasNotice && <p className="text-xs text-[#666666]">{ideasNotice}</p>}
             {ideas.length > 0 && (
               <div className="space-y-1">
-                <p className="text-[11px] text-[#666666]">{t.create.postIdeasHint}</p>
+                <p className="text-xs text-[#666666]">{t.create.postIdeasHint}</p>
                 {ideas.map((idea, idx) => (
                 <div key={`${idea.angle}-${idx}`} className="space-y-0.5">
                   <button
@@ -987,7 +987,7 @@ export function CreateStudio({
                     onClick={() => handlePickIdea(idea)}
                     className="flex w-full items-start gap-2 rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1.5 text-left text-xs text-[#111111] hover:border-[#111111] transition-colors"
                   >
-                    <span className="shrink-0 font-mono text-[10.5px] text-[#666666]">
+                    <span className="shrink-0 font-mono text-xs text-[#666666]">
                       {postAngleLabel(t, idea.angle)}
                     </span>
                     <span>{idea.core}</span>
@@ -997,7 +997,7 @@ export function CreateStudio({
                       href={idea.source.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="block truncate pl-2.5 text-[11px] text-[#3B82F6] hover:underline"
+                      className="block truncate pl-2.5 text-xs text-[#3B82F6] hover:underline"
                     >
                       {t.create.trendSourceLabel}: {idea.source.title}
                     </a>
@@ -1134,7 +1134,7 @@ export function CreateStudio({
                         <div className="truncate text-xs font-medium text-[#111111]">
                           {audioPayload.fileName}
                         </div>
-                        <div className="font-mono text-[11px] text-[#666666]">
+                        <div className="font-mono text-xs text-[#666666]">
                           {fmt(t.create.readyAudioSub, { mimeType: audioPayload.mimeType })}
                         </div>
                       </div>
@@ -1244,7 +1244,7 @@ export function CreateStudio({
                     <span className="block text-[13px] font-medium text-[#111111]">
                       {item.title}
                     </span>
-                    <span className="mt-0.5 block text-[11.5px] text-[#666666]">
+                    <span className="mt-0.5 block text-[13px] text-[#666666]">
                       {item.meta}
                     </span>
                   </span>
@@ -1254,7 +1254,7 @@ export function CreateStudio({
           </div>
 
           {formatSuggestion && postAngle !== 'auto' && (
-            <p data-testid="format-suggestion" className="text-[11.5px] text-[#666666]">
+            <p data-testid="format-suggestion" className="text-[13px] text-[#666666]">
               {formatMessage(t.create.formatSuggestion, {
                 angle: postAngleLabel(t, postAngle),
                 formats: FORMAT_KEYS.filter((k) => formatSuggestion.formats[k])
@@ -1282,7 +1282,7 @@ export function CreateStudio({
                   <div className="text-xs font-medium text-[#111111]">
                     {t.create.logoQuestionTitle}
                   </div>
-                  <div className="text-[11px] text-[#666666]">{t.create.logoQuestionHint}</div>
+                  <div className="text-xs text-[#666666]">{t.create.logoQuestionHint}</div>
                 </div>
               </div>
 
@@ -1380,7 +1380,7 @@ export function CreateStudio({
                     {activeBrand.outputLanguage}
                   </strong>{' '}
                   · {t.create.usingModel}{' '}
-                  <span className="font-mono text-[11px]">gemini-3.5-flash</span>
+                  <span className="font-mono text-xs">gemini-3.5-flash</span>
                 </span>
               </div>
             )}
@@ -1400,7 +1400,7 @@ export function CreateStudio({
             ) : (
               <>
                 <span>{episode ? t.create.episodeGenerate : t.create.generateButton}</span>
-                <kbd className="hidden sm:inline-block rounded bg-white/15 px-1.5 py-0.5 font-mono text-[10.5px] text-white/85">
+                <kbd className="hidden sm:inline-block rounded bg-white/15 px-1.5 py-0.5 font-mono text-xs text-white/85">
                   ⌘↵
                 </kbd>
               </>
