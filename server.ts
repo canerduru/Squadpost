@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, Type } from '@google/genai';
 import type { NextFunction, Request, Response } from 'express';
 import { createBrandDb, VALID_QUEUE_STATUSES, type BrandDb } from './server/db.ts';
-import { backupBeforeReset, dailyBackup, DEFAULT_BACKUP_DIR } from './server/backup.ts';
+import { backupBeforeReset, DEFAULT_BACKUP_DIR, startDailyBackups } from './server/backup.ts';
 import { localRequestGuard } from './server/localGuard.ts';
 import { GEMINI_TIMEOUT_MS, installModelFallback, isGeminiTimeout } from './server/modelFallback.ts';
 import {
@@ -2317,12 +2317,7 @@ ${buildPromoRestriction(pack.angle)}`;
 
 async function startServer() {
   const db = createBrandDb();
-  try {
-    const backupFile = dailyBackup(db, DEFAULT_BACKUP_DIR);
-    if (backupFile) console.log(`Database backup written to ${path.relative(process.cwd(), backupFile)}`);
-  } catch (err) {
-    console.warn('Daily database backup failed.', err);
-  }
+  const stopBackups = startDailyBackups(db, DEFAULT_BACKUP_DIR);
   const telegramBridge = createTelegramBridge({
     db,
     generatePack: createPackGenerator(db),
@@ -2330,6 +2325,7 @@ async function startServer() {
   telegramBridge.start();
 
   const handleShutdown = () => {
+    stopBackups();
     telegramBridge.stop();
     db.close();
     void closeSharedBrowser().finally(() => {

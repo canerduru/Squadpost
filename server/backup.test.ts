@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
-import { backupBeforeReset, dailyBackup } from './backup.ts';
+import { backupBeforeReset, dailyBackup, startDailyBackups } from './backup.ts';
 import { createBrandDb } from './db.ts';
 
 function tempDir(): string {
@@ -42,6 +42,25 @@ test('dailyBackup writes one readable copy per day and keeps the newest 14', () 
     assert.equal(dailies.at(-1), 'queue-2026-12-22.db');
     assert.ok(fs.existsSync(path.join(dir, 'emlaksunum-before-face-flag.json')));
   } finally {
+    db.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('startDailyBackups takes a new daily copy while the server keeps running', (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const root = tempDir();
+  const db = createBrandDb(path.join(root, 'queue.db'));
+  const dir = path.join(root, 'backups');
+  let now = new Date(2026, 11, 24, 23, 0);
+  const stop = startDailyBackups(db, dir, () => now);
+  try {
+    assert.ok(fs.existsSync(path.join(dir, 'queue-2026-12-24.db')));
+    now = new Date(2026, 11, 25, 0, 30);
+    t.mock.timers.tick(60 * 60 * 1000);
+    assert.ok(fs.existsSync(path.join(dir, 'queue-2026-12-25.db')));
+  } finally {
+    stop();
     db.close();
     fs.rmSync(root, { recursive: true, force: true });
   }

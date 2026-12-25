@@ -20,6 +20,22 @@ export function dailyBackup(db: BrandDb, dir: string, now = new Date()): string 
   return file;
 }
 
+// Checks hourly so a server left running for days still writes one copy per day. Returns a stop function.
+export function startDailyBackups(db: BrandDb, dir: string, now: () => Date = () => new Date()): () => void {
+  const run = () => {
+    try {
+      const file = dailyBackup(db, dir, now());
+      if (file) console.log(`Database backup written to ${path.relative(process.cwd(), file)}`);
+    } catch (err) {
+      console.warn('Daily database backup failed.', err);
+    }
+  };
+  run();
+  const timer = setInterval(run, 60 * 60 * 1000);
+  timer.unref?.();
+  return () => clearInterval(timer);
+}
+
 export function backupBeforeReset(db: BrandDb, dir: string, now = new Date()): string {
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `queue-pre-reset-${now.toISOString().replace(/[:.]/g, '-')}.db`);
