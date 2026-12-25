@@ -170,6 +170,30 @@ test('PATCH status refuses posted for a draft and scheduling outside the publish
   }
 });
 
+test('PATCH status moves a posted pack only back to approved', async () => {
+  const h = await startApp();
+  try {
+    const pack = xPack({ id: 'pack-posted-patch', status: 'approved' });
+    await fetch(`${h.base}/api/packs`, json('POST', pack));
+    assert.equal((await fetch(`${h.base}/api/packs/${pack.id}/status`, json('PATCH', { status: 'posted' }))).status, 200);
+
+    for (const status of ['draft', 'rejected', 'posted', 'scheduled']) {
+      const res = await fetch(`${h.base}/api/packs/${pack.id}/status`, json('PATCH', { status }));
+      assert.equal(res.status, 409, status);
+      assert.equal((await res.json()).code, 'invalid_status_change', status);
+    }
+    assert.equal(h.db.getPack(pack.id)?.status, 'posted');
+
+    const undone = await fetch(`${h.base}/api/packs/${pack.id}/status`, json('PATCH', { status: 'approved' }));
+    assert.equal(undone.status, 200);
+    const body = await undone.json();
+    assert.equal(body.status, 'approved');
+    assert.equal(body.postedAt, undefined);
+  } finally {
+    await h.close();
+  }
+});
+
 test('a content save for a pack that no longer exists is refused instead of recreating it', async () => {
   const h = await startApp();
   try {

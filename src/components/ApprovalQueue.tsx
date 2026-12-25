@@ -17,6 +17,7 @@ import {
   Loader2,
   Plus,
   RefreshCw,
+  RotateCcw,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -62,11 +63,13 @@ import {
   resolveXCardShowLogo,
 } from '../utils/studioHelpers';
 import { applyXCardResult, countGuardrailWarnings, mergeRenderedXPost, qualityAverage } from '../utils/packOverview';
+import { packActions, type PackAction } from '../utils/packActions';
 import { postAngleLabel } from '../utils/postAngles';
 import { isHttpUrl } from '../utils/posting';
 import { planProblemText, publishErrorText, publishTargetLabel, publishWarningText } from '../utils/publishErrors';
 import { availableTargets, type PublishTarget } from '../utils/publishPlan';
 import { CarouselRenderer } from './CarouselRenderer';
+import { ConfirmBox } from './ConfirmBox';
 import { PackOverview } from './PackOverview';
 import { ProductionPanel } from './ProductionPanel';
 import { PublishReview } from './PublishReview';
@@ -137,6 +140,7 @@ export function ApprovalQueue({
   const [copiedXPost, setCopiedXPost] = useState(false);
   const [schedulePopoverOpen, setSchedulePopoverOpen] = useState(false);
   const [pendingRisks, setPendingRisks] = useState<PublishRisk[] | null>(null);
+  const [confirmUnmarkPosted, setConfirmUnmarkPosted] = useState(false);
   const [scheduleInput, setScheduleInput] = useState<string>(() => getDefaultScheduleInputValue());
   const [scheduleTargets, setScheduleTargets] = useState<PublishTarget[]>([]);
   const [publishPreview, setPublishPreview] = useState<PublishPreview | null>(null);
@@ -241,6 +245,7 @@ export function ApprovalQueue({
     setCostHovered(false);
     setCostPinned(false);
     setCopiedXPost(false);
+    setConfirmUnmarkPosted(false);
   }, [selectedPack?.id]);
 
   useEffect(() => {
@@ -302,6 +307,10 @@ export function ApprovalQueue({
     if (!selectedPack || !guardrails) return null;
     return estimatePackCost(selectedPack, guardrails);
   }, [selectedPack, guardrails]);
+
+  const actionStates = selectedPack ? packActions(selectedPack.status) : [];
+  const hasAction = (action: PackAction) => actionStates.some((a) => a.action === action);
+  const scheduleAction = actionStates.find((a) => a.action === 'schedule');
 
   const showNotice = (msg: string) => {
     setActionNotice(msg);
@@ -2439,27 +2448,26 @@ export function ApprovalQueue({
               {/* Bottom Sticky Review Action Bar */}
               <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-b-xl border-t border-[#EAEAEA] bg-white/95 px-6 py-3.5 backdrop-blur-sm">
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void changeStatus('approved', t.queue.noticeApproved)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#111111] px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-[#262626] whitespace-nowrap"
-                  >
-                    <Check className="h-3.5 w-3.5" />
-                    <span>{t.queue.approveButton}</span>
-                  </button>
+                  {hasAction('approve') && (
+                    <button
+                      type="button"
+                      onClick={() => void changeStatus('approved', t.queue.noticeApproved)}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#111111] px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-[#262626] whitespace-nowrap"
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                      <span>{t.queue.approveButton}</span>
+                    </button>
+                  )}
 
+                  {scheduleAction && (
                   <div className="relative" ref={schedulePopoverRef}>
                     <button
                       type="button"
                       aria-expanded={schedulePopoverOpen}
                       aria-haspopup="dialog"
                       onClick={handleOpenSchedulePopover}
-                      disabled={selectedPack.status !== 'approved' && selectedPack.status !== 'scheduled'}
-                      title={
-                        selectedPack.status !== 'approved' && selectedPack.status !== 'scheduled'
-                          ? t.publish.scheduleNeedsApproval
-                          : undefined
-                      }
+                      disabled={scheduleAction.disabled}
+                      title={scheduleAction.disabled ? t.publish.scheduleNeedsApproval : undefined}
                       className="inline-flex items-center gap-1.5 rounded-lg border border-[#EAEAEA] bg-white px-3.5 py-2 text-xs font-medium text-[#111111] transition-colors hover:bg-[#FAFAFA] whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <CalendarClock className="h-3.5 w-3.5" />
@@ -2554,8 +2562,9 @@ export function ApprovalQueue({
                       </form>
                     )}
                   </div>
+                  )}
 
-                  {(selectedPack.status === 'approved' || selectedPack.status === 'scheduled') && (
+                  {hasAction('markPosted') && (
                     <button
                       type="button"
                       onClick={() => void changeStatus('posted', t.queue.noticePosted)}
@@ -2566,14 +2575,38 @@ export function ApprovalQueue({
                     </button>
                   )}
 
-                  <button
-                    type="button"
-                    onClick={() => void changeStatus('rejected', t.queue.noticeRejected)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#EAEAEA] bg-white px-3.5 py-2 text-xs font-medium text-[#666666] transition-colors hover:border-[#FECACA] hover:bg-[#FEF2F2] hover:text-[#B91C1C] whitespace-nowrap"
-                  >
-                    <XCircle className="h-3.5 w-3.5" />
-                    <span>{t.queue.rejectButton}</span>
-                  </button>
+                  {hasAction('unmarkPosted') &&
+                    (confirmUnmarkPosted ? (
+                      <ConfirmBox
+                        message={t.queue.unmarkPostedConfirm}
+                        confirmLabel={t.queue.unmarkPostedConfirmButton}
+                        onCancel={() => setConfirmUnmarkPosted(false)}
+                        onConfirm={() => {
+                          setConfirmUnmarkPosted(false);
+                          void changeStatus('approved', t.queue.noticeUnmarkedPosted);
+                        }}
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmUnmarkPosted(true)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#EAEAEA] bg-white px-3.5 py-2 text-xs font-medium text-[#666666] transition-colors hover:text-[#111111] whitespace-nowrap"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        <span>{t.queue.unmarkPostedButton}</span>
+                      </button>
+                    ))}
+
+                  {hasAction('reject') && (
+                    <button
+                      type="button"
+                      onClick={() => void changeStatus('rejected', t.queue.noticeRejected)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#EAEAEA] bg-white px-3.5 py-2 text-xs font-medium text-[#666666] transition-colors hover:border-[#FECACA] hover:bg-[#FEF2F2] hover:text-[#B91C1C] whitespace-nowrap"
+                    >
+                      <XCircle className="h-3.5 w-3.5" />
+                      <span>{t.queue.rejectButton}</span>
+                    </button>
+                  )}
                 </div>
 
                 <button

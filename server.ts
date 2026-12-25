@@ -1522,10 +1522,12 @@ export function createApp({
       res.status(404).json({ error: 'Content pack not found.' });
       return;
     }
-    // Scheduling goes through /api/publish/schedule (risk gate, guardrails); posted needs an approved pack.
+    // Scheduling goes through /api/publish/schedule (risk gate, guardrails); posted needs an approved pack;
+    // a posted pack only goes back to approved (the founder undoes the posted mark).
     const refused =
+      (current === 'posted' && status !== 'approved') ||
       (status === 'scheduled' && current !== 'scheduled') ||
-      (status === 'posted' && !['approved', 'scheduled', 'posted'].includes(current));
+      (status === 'posted' && !['approved', 'scheduled'].includes(current));
     if (refused) {
       res.status(409).json({ error: `A ${current} pack cannot be marked ${status}.`, code: 'invalid_status_change' });
       return;
