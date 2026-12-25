@@ -42,9 +42,11 @@ import {
   reorderSlides,
   resolveCarouselShowLogo,
   resolveSlideRole,
+  estimateImageBatchUsd,
 } from '../utils/studioHelpers';
 import { isSlideImageStale, sceneFraming, slideSourceText, worldUsesImages } from '../utils/visualWorld';
 import { buildCarouselSlideHtml } from '../utils/worldSlides';
+import { ConfirmBox } from './ConfirmBox';
 
 interface CarouselRendererProps {
   pack?: ContentPack;
@@ -60,6 +62,7 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
   carouselRef.current = carousel;
   const [copiedCaption, setCopiedCaption] = useState(false);
   const [isRendering, setIsRendering] = useState(false);
+  const [confirmGenAll, setConfirmGenAll] = useState(false);
   const [isGeneratingVisual, setIsGeneratingVisual] = useState(false);
   const [isUploadingVisual, setIsUploadingVisual] = useState(false);
   const [renderResult, setRenderResult] = useState<CarouselRenderResult | null>(null);
@@ -360,21 +363,36 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
             </button>
           )}
 
-          {pack && usesWorld && pendingScenes.length > 0 && (
-            <button
-              type="button"
-              onClick={() => void handleGenerateAllVisuals()}
-              disabled={isBatchGenerating}
-              className="inline-flex items-center gap-1.5 rounded-md bg-[#3B82F6] px-2.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#2563EB] disabled:opacity-50 whitespace-nowrap"
-            >
-              {isBatchGenerating ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Sparkles className="h-3.5 w-3.5" />
-              )}
-              <span>{t.carousel.genAllVisuals}</span>
-            </button>
-          )}
+          {pack && usesWorld && pendingScenes.length > 0 &&
+            (confirmGenAll ? (
+              <ConfirmBox
+                message={fmt(t.carousel.genAllConfirm, {
+                  count: pendingScenes.length,
+                  usd: estimateImageBatchUsd(pendingScenes.length).toFixed(2),
+                })}
+                confirmLabel={t.carousel.genAllConfirmButton}
+                onCancel={() => setConfirmGenAll(false)}
+                onConfirm={() => {
+                  setConfirmGenAll(false);
+                  void handleGenerateAllVisuals();
+                }}
+              />
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmGenAll(true)}
+                disabled={isBatchGenerating}
+                className="inline-flex items-center gap-1.5 rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-1.5 text-xs font-medium text-[#B45309] transition-colors hover:border-[#B45309] disabled:opacity-50 whitespace-nowrap"
+              >
+                {isBatchGenerating ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5" />
+                )}
+                <span>{t.carousel.genAllVisuals}</span>
+                <span className="rounded border border-[#FDE68A] px-1 text-[11px]">{t.carousel.paidTag}</span>
+              </button>
+            ))}
 
           {pack && (
             <button

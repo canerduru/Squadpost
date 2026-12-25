@@ -428,6 +428,9 @@ export const translations = {
     carousel: {
       genAllVisuals: 'Generate visuals',
       genAllWorking: 'Generating {count} visuals…',
+      paidTag: 'paid',
+      genAllConfirm: 'Generate {count} images with Gemini? Estimated ${usd}.',
+      genAllConfirmButton: 'Yes, generate',
       genAllDone: '{count} visuals ready',
       genAllFailed: '{count} visuals failed; those slides keep their library image.',
       sceneStale: 'This visual was made for the old text. Regenerate it if the slide topic changed.',
@@ -1329,6 +1332,9 @@ export const translations = {
     carousel: {
       genAllVisuals: 'Görselleri üret',
       genAllWorking: '{count} görsel üretiliyor…',
+      paidTag: 'ücretli',
+      genAllConfirm: 'Gemini ile {count} görsel üretilsin mi? Tahmini ${usd}.',
+      genAllConfirmButton: 'Evet, üret',
       genAllDone: '{count} görsel hazır',
       genAllFailed: '{count} görsel üretilemedi; o slaytlar kütüphane görselinde kaldı.',
       sceneStale: 'Bu görsel eski metne göre üretildi. Slaytın konusu değiştiyse yeniden üret.',

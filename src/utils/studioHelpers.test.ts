@@ -5,6 +5,7 @@ import {
   buildSlidePlaywrightHtml,
   buildXCardPlaywrightHtml,
   duplicateBrandProfile,
+  estimateImageBatchUsd,
   estimatePackCost,
   formatXPostForClipboard,
   getDefaultScheduleInputValue,
@@ -732,4 +733,10 @@ test('bold-type X card keeps the eyebrow and accent word readable on dark and li
     assert.notEqual(eyebrow.toLowerCase(), stage, `eyebrow vanishes on ${accentColor}`);
     assert.doesNotMatch(contrast, /#0B0E14/i);
   }
+});
+
+test('estimateImageBatchUsd prices each Gemini image at the estimate shown for visual world images', () => {
+  assert.equal(estimateImageBatchUsd(1), 0.07);
+  assert.equal(estimateImageBatchUsd(5).toFixed(2), '0.35');
+  assert.equal(estimateImageBatchUsd(0), 0);
 });

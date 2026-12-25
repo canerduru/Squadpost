@@ -1740,6 +1740,14 @@ export function buildXCardPlaywrightHtml(params: {
 </html>`;
 }
 
+// Per-image estimate for GEMINI_IMAGE_MODEL, the same figure Brand Manager shows for visual world images
+// (translations brands.worldCostHint). Keep the two in step.
+export const GEMINI_IMAGE_USD_ESTIMATE = 0.07;
+
+export function estimateImageBatchUsd(count: number): number {
+  return count * GEMINI_IMAGE_USD_ESTIMATE;
+}
+
 export function estimatePackCost(
   pack: Pick<ContentPack, 'xPost' | 'carousel' | 'reels'>,
   guardrails: Pick<GuardrailReport, 'hasLinkInMainXPost'>,
