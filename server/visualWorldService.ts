@@ -14,7 +14,8 @@ import {
 export type GenAiLike = Pick<GoogleGenAI, 'models'>;
 
 export const PLATE_COUNT = 8;
-const DEFAULT_CHECK_MODEL = process.env.GEMINI_LITE_MODEL?.trim() || 'gemini-3.5-flash-lite';
+// Read at call time: server.ts loads .env.local only after its imports (this module) have run.
+const defaultCheckModel = () => process.env.GEMINI_LITE_MODEL?.trim() || 'gemini-3.5-flash-lite';
 
 export async function draftVisualWorld(ai: GenAiLike, model: string, brand: BrandProfile): Promise<VisualWorld> {
   const response = await ai.models.generateContent({
@@ -200,7 +201,7 @@ async function renderAssets(
       });
       const { image, qaIssues } = await produceCheckedImage({
         generate: () => generateWorldImage(ai, imageModel, { prompt, referencePaths: references, rootDir, aspectRatio: '3:4' }),
-        check: (candidate) => checkWorldImage(ai, options.checkModel ?? DEFAULT_CHECK_MODEL, candidate, world),
+        check: (candidate) => checkWorldImage(ai, options.checkModel ?? defaultCheckModel(), candidate, world),
       });
       return saveWorldAsset({ rootDir, brandId: brand.id, kind, image, description: scene, qaIssues });
     }),

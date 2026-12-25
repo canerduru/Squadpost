@@ -18,6 +18,7 @@ import {
   renderCarouselToJpegs,
   renderReelsToMp4,
   renderXCardToJpeg,
+  resolveChromeExecutable,
   resolveFfmpegBinary,
   removableXCardDir,
   resolveInsideRenders,
@@ -528,4 +529,20 @@ test('waitForPageFonts stops waiting at its cap and warns instead of failing sil
 
   await waitForPageFonts({ evaluate: async () => { throw new Error('page closed'); } }, 50);
   assert.equal(warn.mock.callCount(), 2);
+});
+
+test('resolveChromeExecutable uses CHROME_EXECUTABLE_PATH as set when called, not when the module loaded', () => {
+  // server.ts loads .env.local after its imports have run, so a value read at module load misses it.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'chrome-path-'));
+  const fakeChrome = path.join(dir, 'chrome');
+  fs.writeFileSync(fakeChrome, '');
+  const previous = process.env.CHROME_EXECUTABLE_PATH;
+  process.env.CHROME_EXECUTABLE_PATH = fakeChrome;
+  try {
+    assert.equal(resolveChromeExecutable(), fakeChrome);
+  } finally {
+    if (previous === undefined) delete process.env.CHROME_EXECUTABLE_PATH;
+    else process.env.CHROME_EXECUTABLE_PATH = previous;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

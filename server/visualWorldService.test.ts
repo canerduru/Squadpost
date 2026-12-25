@@ -272,3 +272,21 @@ test('plaka üretimi her görseli kontrol eder ve sorunluları işaretler', asyn
     fs.rmSync(rootDir, { recursive: true, force: true });
   }
 });
+
+test('the image check uses GEMINI_LITE_MODEL as set when the call runs, not when the module loaded', async () => {
+  // server.ts loads .env.local after its imports have run, so a value read at module load misses it.
+  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vw-'));
+  const previous = process.env.GEMINI_LITE_MODEL;
+  process.env.GEMINI_LITE_MODEL = 'lite-from-env-local';
+  try {
+    const calls: Array<{ model?: string; contents?: unknown }> = [];
+    await generateWorldSamples(fakeAi({ ok: true, problems: [] }, calls), 'img', SEED_BRANDS[0], approvedWorld(rootDir), rootDir);
+    const checks = calls.filter((call) => JSON.stringify(call.contents).includes('quality inspector'));
+    assert.ok(checks.length > 0);
+    assert.ok(checks.every((call) => call.model === 'lite-from-env-local'));
+  } finally {
+    if (previous === undefined) delete process.env.GEMINI_LITE_MODEL;
+    else process.env.GEMINI_LITE_MODEL = previous;
+    fs.rmSync(rootDir, { recursive: true, force: true });
+  }
+});

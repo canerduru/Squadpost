@@ -38,7 +38,6 @@ const execFileAsync = promisify(execFile);
 const require = createRequire(import.meta.url);
 
 const CHROME_CANDIDATES = [
-  process.env.CHROME_EXECUTABLE_PATH,
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   '/Applications/Chromium.app/Contents/MacOS/Chromium',
   '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
@@ -46,10 +45,12 @@ const CHROME_CANDIDATES = [
   '/usr/bin/google-chrome',
   '/usr/bin/chromium',
   '/usr/bin/chromium-browser',
-].filter((candidate): candidate is string => Boolean(candidate));
+];
 
+// CHROME_EXECUTABLE_PATH is read at call time: server.ts loads .env.local only after its imports have run.
 export function resolveChromeExecutable(): string | null {
-  for (const candidate of CHROME_CANDIDATES) {
+  for (const candidate of [process.env.CHROME_EXECUTABLE_PATH, ...CHROME_CANDIDATES]) {
+    if (!candidate) continue;
     if (fs.existsSync(candidate)) {
       return candidate;
     }
