@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { SEED_BRANDS, SEED_PACKS } from '../data/seedData';
 import { buildWorkerRenderPayload } from './renderAdapter';
 import { publishAdapter, PublishRequestError, PublishRiskError } from './publishAdapter';
+import { storageService } from './storageService';
 
 test('buildWorkerRenderPayload builds Playwright carousel and Remotion + fal.ai Reels jobs', () => {
   const brand = SEED_BRANDS[0];
@@ -104,6 +105,20 @@ test('publish errors keep the server error code so the UI can translate them', a
       publishAdapter.scheduleViaServer(SEED_PACKS[0]),
       (err: unknown) => err instanceof PublishRequestError && err.code === 'pack_not_approved',
     );
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test('savePack errors keep the HTTP status so a deleted pack is not retried', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response(JSON.stringify({ error: 'Content pack not found.' }), {
+      status: 404,
+      headers: { 'Content-Type': 'application/json' },
+    })) as typeof fetch;
+  try {
+    await assert.rejects(storageService.savePack(SEED_PACKS[0]), (err: unknown) => (err as { status?: number }).status === 404);
   } finally {
     globalThis.fetch = original;
   }

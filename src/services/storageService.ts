@@ -42,7 +42,7 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
       // ignore non-JSON error body
     }
     // The code (e.g. remote_cancel_failed) lets the UI show a translated message.
-    throw Object.assign(new Error(errorMessage), { code });
+    throw Object.assign(new Error(errorMessage), { code, status: response.status });
   }
 
   if (response.status === 204) {

@@ -54,6 +54,16 @@ test('a failed save never replaces a newer edit', () => {
   assert.equal(saves.take('a')?.title, 'v2');
 });
 
+test('a save the server answers 404 for is dropped instead of retried', () => {
+  const saves = createPendingSaves();
+  saves.edit(pack('a', 'v1'));
+  const v1 = saves.take('a')!;
+  saves.edit(pack('a', 'v2'));
+  assert.equal(saves.settle(v1, 'gone'), 'idle', 'a newer edit of a deleted pack would only 404 again');
+  assert.equal(saves.take('a'), undefined);
+  assert.deepEqual(saves.drain(), []);
+});
+
 test('forget drops a pack so a late result cannot bring a deleted pack back', () => {
   const saves = createPendingSaves();
   saves.edit(pack('a', 'v1'));

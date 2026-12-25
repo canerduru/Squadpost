@@ -55,11 +55,12 @@ export default function App() {
     const done = storageService
       .savePack(pack, { keepalive })
       .then(
-        () => true,
-        () => false,
+        () => true as const,
+        (err: unknown) => ((err as { status?: number }).status === 404 ? ('gone' as const) : false),
       )
-      .then((ok) => {
-        const next = pendingSavesRef.current.settle(pack, ok);
+      .then((result) => {
+        const ok = result === true;
+        const next = pendingSavesRef.current.settle(pack, result);
         if (inFlightSavesRef.current.get(pack.id) === done) inFlightSavesRef.current.delete(pack.id);
         if (ok) setSaveFailed(false);
         if (next === 'retry') {

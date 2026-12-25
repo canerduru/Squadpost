@@ -25,7 +25,14 @@ export function createPendingSaves() {
       return pack;
     },
     // 'retry': this failed save is queued again; 'next': a newer edit can be sent now; 'idle': nothing to do.
-    settle(pack: ContentPack, ok: boolean): SettleResult {
+    // 'gone': the server no longer has the pack (404), so every edit of it is dropped.
+    settle(pack: ContentPack, ok: boolean | 'gone'): SettleResult {
+      if (ok === 'gone') {
+        pending.delete(pack.id);
+        latest.delete(pack.id);
+        inFlight.delete(pack.id);
+        return 'idle';
+      }
       if (inFlight.get(pack.id) === pack) inFlight.delete(pack.id);
       if (!ok && latest.get(pack.id) === pack) pending.set(pack.id, pack);
       if (inFlight.has(pack.id) || !pending.has(pack.id)) return 'idle';
