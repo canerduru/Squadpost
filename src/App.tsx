@@ -349,6 +349,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setSaveFailed(false)}
+              aria-label={t.common.close}
               className="font-mono text-[11px] underline"
             >
               ×

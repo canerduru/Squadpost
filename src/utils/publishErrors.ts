@@ -24,6 +24,18 @@ export function publishErrorText(t: TranslationDictionary, err: unknown, fallbac
       return formatMessage(t.publish.errorPublishFailed, { error: message });
     case 'no_targets':
       return t.publish.errorNoTargets;
+    case 'guardrail_blocked':
+      return t.publish.errorGuardrailBlocked;
+    case 'invalid_schedule_time':
+      return t.publish.errorInvalidScheduleTime;
+    case 'pack_not_found':
+      return t.publish.errorPackNotFound;
+    case 'brand_not_found':
+      return t.publish.errorBrandNotFound;
+    case 'sync_failed':
+      return t.publish.errorSyncFailed;
+    case 'invalid_status_change':
+      return t.publish.errorInvalidStatusChange;
     default:
       return message;
   }

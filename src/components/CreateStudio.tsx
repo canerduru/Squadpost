@@ -316,8 +316,8 @@ export function CreateStudio({
           const encoded = await fileToAudioPayload(blob, fileName);
           setAudioPayload(encoded);
           setAudioPreviewUrl(URL.createObjectURL(blob));
-        } catch (err) {
-          setAudioError(err instanceof Error ? err.message : t.create.audioProcessError);
+        } catch {
+          setAudioError(t.create.audioProcessError);
         }
       };
 
@@ -356,8 +356,8 @@ export function CreateStudio({
       const encoded = await fileToAudioPayload(file, file.name);
       setAudioPayload(encoded);
       setAudioPreviewUrl(URL.createObjectURL(file));
-    } catch (err) {
-      setAudioError(err instanceof Error ? err.message : t.create.audioLoadError);
+    } catch {
+      setAudioError(t.create.audioLoadError);
     }
   };
 

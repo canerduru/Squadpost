@@ -123,3 +123,34 @@ test('savePack errors keep the HTTP status so a deleted pack is not retried', as
     globalThis.fetch = original;
   }
 });
+
+test('updatePackStatus errors keep the server code so the UI can translate them', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response(JSON.stringify({ code: 'remote_cancel_failed', error: 'Could not cancel the Zernio post.' }), {
+      status: 502,
+      headers: { 'Content-Type': 'application/json' },
+    })) as typeof fetch;
+  try {
+    await assert.rejects(
+      storageService.updatePackStatus('pack-1', 'approved'),
+      (err: unknown) => (err as { code?: string }).code === 'remote_cancel_failed',
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test('updatePackStatus still answers null for an unknown pack', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response(JSON.stringify({ error: 'Content pack not found.' }), {
+      status: 404,
+      headers: { 'Content-Type': 'application/json' },
+    })) as typeof fetch;
+  try {
+    assert.equal(await storageService.updatePackStatus('pack-1', 'approved'), null);
+  } finally {
+    globalThis.fetch = original;
+  }
+});

@@ -108,28 +108,15 @@ export const storageService: StorageAdapter = {
     status: QueueStatus,
     scheduledFor?: string,
   ): Promise<ContentPack | null> {
-    const response = await fetch(`/api/packs/${encodeURIComponent(packId)}/status`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status, scheduledFor }),
-    });
-
-    if (response.status === 404) {
-      return null;
+    try {
+      return await requestJson<ContentPack>(`/api/packs/${encodeURIComponent(packId)}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status, scheduledFor }),
+      });
+    } catch (err) {
+      if ((err as { status?: number }).status === 404) return null;
+      throw err;
     }
-
-    if (!response.ok) {
-      let errorMessage = `Storage API error (${response.status})`;
-      try {
-        const payload = (await response.json()) as { error?: string };
-        if (payload?.error) errorMessage = payload.error;
-      } catch {
-        // ignore non-JSON error body
-      }
-      throw new Error(errorMessage);
-    }
-
-    return (await response.json()) as ContentPack;
   },
 
   async deletePack(packId: string): Promise<void> {

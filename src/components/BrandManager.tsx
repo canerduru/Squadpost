@@ -132,7 +132,7 @@ export function BrandManager({
         },
       });
     } catch (err) {
-      setLogoUploadError(err instanceof Error ? err.message : 'Logo upload failed.');
+      setLogoUploadError(err instanceof Error ? err.message : t.brands.logoUploadError);
     } finally {
       setUploadingLogo(false);
     }

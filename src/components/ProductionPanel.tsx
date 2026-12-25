@@ -204,13 +204,13 @@ export function ProductionPanel({ pack, brand, onUpdatePack, onPatchPack, onFlus
         latest.production ? { ...latest, production: { ...latest.production, exportedAt } } : latest,
       );
     } catch (err) {
-      setMessage(
-        err instanceof Error && err.message === 'save_failed'
-          ? t.production.saveFailed
-          : err instanceof Error
-            ? err.message
-            : t.production.exportError,
-      );
+      if (err instanceof Error && err.message === 'save_failed') {
+        setMessage(t.production.saveFailed);
+        return;
+      }
+      const code = (err as { code?: string }).code;
+      const errors = t.production.requestError as Record<string, string>;
+      setMessage((code && errors[code]) || t.production.exportError);
     } finally {
       setExporting(false);
     }
@@ -228,7 +228,7 @@ export function ProductionPanel({ pack, brand, onUpdatePack, onPatchPack, onFlus
         return;
       }
       const code = (err as { code?: string }).code;
-      const errors = t.production.uploadError as Record<string, string>;
+      const errors = t.production.requestError as Record<string, string>;
       setMessage((code && errors[code]) || t.production.uploadErrorFallback);
     } finally {
       setUploading(false);

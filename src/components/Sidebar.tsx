@@ -78,8 +78,8 @@ export function Sidebar({
             <button
               type="button"
               onClick={onToggleCollapse}
-              title="Compact Sidebar"
-              aria-label="Compact Sidebar"
+              title={t.nav.compactSidebar}
+              aria-label={t.nav.compactSidebar}
               className="hidden lg:flex h-7 w-7 items-center justify-center rounded-md text-[#7C8EA6] hover:bg-[#181F2E] hover:text-[#F1F5F9] transition-colors"
             >
               <PanelLeftClose className="h-4 w-4" />

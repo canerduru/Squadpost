@@ -721,7 +721,7 @@ export function ApprovalQueue({
         applyXCardResult({ ...selectedPack.xPost, rawMediaPath: aiImage.mediaPath }, card),
       );
     } catch (err) {
-      setXVisualError(err instanceof Error ? err.message : 'Failed to generate X visual.');
+      setXVisualError(err instanceof Error ? err.message : t.carousel.xGenerateError);
     } finally {
       setIsGeneratingXVisual(false);
     }
@@ -744,7 +744,7 @@ export function ApprovalQueue({
         applyXCardResult({ ...selectedPack.xPost, mediaStyle: style }, result),
       );
     } catch (err) {
-      setXVisualError(err instanceof Error ? err.message : 'Failed to render X card.');
+      setXVisualError(err instanceof Error ? err.message : t.carousel.xRenderCardError);
     } finally {
       setIsRenderingXCard(false);
     }
@@ -770,7 +770,7 @@ export function ApprovalQueue({
           : latest,
       );
     } catch (err) {
-      setXVisualError(err instanceof Error ? err.message : 'Failed to upload X visual.');
+      setXVisualError(err instanceof Error ? err.message : t.carousel.xUploadError);
     } finally {
       setIsUploadingXVisual(false);
     }
