@@ -264,7 +264,7 @@ export function PackOverview({ pack, brand, onEdit, onPatchPack }: PackOverviewP
         {model.carousel &&
           card(
             'carousel',
-            `Carousel · ${fmt(t.queue.overviewSlides, { count: model.carousel.slideCount })}`,
+            `${t.queue.tabCarouselEmpty} · ${fmt(t.queue.overviewSlides, { count: model.carousel.slideCount })}`,
             model.carousel.stale,
             model.carousel.audit,
             <>
