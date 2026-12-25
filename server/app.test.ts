@@ -209,6 +209,23 @@ test('schedule returns 409 with risks on a red risk and goes through with accept
   }
 });
 
+test('schedule weighs only the chosen targets in the risk gate', async () => {
+  const h = await startApp();
+  try {
+    const pack = xPack({
+      status: 'approved',
+      xPost: { mainPost: 'We shipped the local render worker today #buildinpublic', thread: [], bioOrReplyNote: '' },
+      carousel: SEED_PACKS[0].carousel,
+    });
+    await fetch(`${h.base}/api/packs`, json('POST', pack));
+    const res = await fetch(`${h.base}/api/publish/schedule`, json('POST', { packId: pack.id, targets: ['carousel'] }));
+    assert.equal(res.status, 200, 'the X hashtag does not block a carousel-only schedule');
+    assert.equal(h.db.getPack(pack.id)!.status, 'scheduled');
+  } finally {
+    await h.close();
+  }
+});
+
 test('local guard refuses a foreign Host and a cross-origin write, and lets Origin-less clients through', async () => {
   const h = await startApp();
   try {

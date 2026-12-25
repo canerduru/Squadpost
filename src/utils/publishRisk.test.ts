@@ -134,3 +134,18 @@ test('evaluateScheduleGate blocks red risks until accepted, never blocks on yell
   const bait = pack('q', { xPost: x('Comment YES below to get it') });
   assert.equal(evaluateScheduleGate(bait, [], WHEN, false).blocked, false);
 });
+
+test('evaluateScheduleGate only weighs the posts being scheduled', () => {
+  const mixed = pack('p', { xPost: x('Shipped it today #buildinpublic'), carousel: carousel('c') });
+  assert.equal(evaluateScheduleGate(mixed, [], WHEN, false).blocked, true, 'all targets by default');
+  assert.deepEqual(evaluateScheduleGate(mixed, [], WHEN, false, ['carousel']), { risks: [], blocked: false });
+
+  const busyX = [
+    scheduledX('a', '2026-12-20T08:00:00.000Z'),
+    scheduledX('b', '2026-12-20T12:00:00.000Z'),
+    scheduledX('c', '2026-12-21T06:00:00.000Z'),
+  ];
+  const both = pack('q', { xPost: x('new'), carousel: carousel('q') });
+  assert.equal(evaluateScheduleGate(both, busyX, WHEN, false).blocked, true);
+  assert.equal(evaluateScheduleGate(both, busyX, WHEN, false, ['carousel']).blocked, false, 'no X post is being scheduled');
+});

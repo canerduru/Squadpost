@@ -193,12 +193,20 @@ export function assessCadenceRisks(pack: ContentPack, others: ContentPack[], sch
   return risks;
 }
 
+// Only the posts being scheduled are weighed: a carousel-only schedule ignores the pack's X post.
 export function evaluateScheduleGate(
   pack: ContentPack,
   others: ContentPack[],
   scheduledForIso: string,
   acceptRisks: boolean,
+  targets: PlatformTab[] = ['x', 'carousel', 'reels'],
 ): { blocked: boolean; risks: PublishRisk[] } {
-  const risks = [...assessContentRisks(pack, others), ...assessCadenceRisks(pack, others, scheduledForIso)];
+  const scoped: ContentPack = {
+    ...pack,
+    xPost: targets.includes('x') ? pack.xPost : undefined,
+    carousel: targets.includes('carousel') ? pack.carousel : undefined,
+    reels: targets.includes('reels') ? pack.reels : undefined,
+  };
+  const risks = [...assessContentRisks(scoped, others), ...assessCadenceRisks(scoped, others, scheduledForIso)];
   return { risks, blocked: !acceptRisks && risks.some((risk) => risk.severity === 'red') };
 }
