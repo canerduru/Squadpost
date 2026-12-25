@@ -53,7 +53,7 @@ export function BrandManager({
   const [selectedId, setSelectedId] = useState<string>(activeBrandId || brands[0]?.id || '');
   const [draft, setDraftState] = useState<BrandProfile | null>(null);
   const draftRef = useRef<BrandProfile | null>(null);
-  const committedRef = useRef<BrandProfile | null>(null);
+  const [committed, setCommitted] = useState<BrandProfile | null>(null);
   const setDraft = (next: SetStateAction<BrandProfile | null>) => {
     const value = typeof next === 'function' ? next(draftRef.current) : next;
     draftRef.current = value;
@@ -174,13 +174,13 @@ export function BrandManager({
 
   useEffect(() => {
     if (selectedBrand) {
-      committedRef.current = selectedBrand;
+      setCommitted(selectedBrand);
       setDraft(selectedBrand);
     }
   }, [selectedBrand]);
 
   // Fields save on blur, so unsaved typing exists only while a field still has focus (or the tab is closing).
-  const dirty = isBrandDraftDirty(draft, committedRef.current);
+  const dirty = isBrandDraftDirty(draft, committed);
   useLayoutEffect(() => {
     onDirtyChange(dirty);
   }, [dirty, onDirtyChange]);
@@ -226,7 +226,7 @@ export function BrandManager({
   };
 
   const commitDraft = (next: BrandProfile, notice?: string) => {
-    committedRef.current = next;
+    setCommitted(next);
     setDraft(next);
     const saved = onSaveBrand(next);
     if (notice) triggerNotice(notice);
@@ -1219,7 +1219,7 @@ export function BrandManager({
               brand={draft}
               onCommit={(next) => {
                 onSaveBrand(next);
-                if (draftRef.current?.id === next.id) committedRef.current = next;
+                if (draftRef.current?.id === next.id) setCommitted(next);
                 setDraft((current) => (current?.id === next.id ? next : current));
               }}
             />
