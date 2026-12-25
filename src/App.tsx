@@ -8,6 +8,7 @@ import { PageHeader } from './components/PageHeader';
 import { ScheduleCalendar } from './components/ScheduleCalendar';
 import { Sidebar } from './components/Sidebar';
 import { SystemHandoff } from './components/SystemHandoff';
+import { TodayView, type HealthFlags } from './components/TodayView';
 import { useLanguage } from './i18n/LanguageContext';
 import { storageService } from './services/storageService';
 import { draftCountsByBrand, scopeAfterBrandChange, scopeForOpenedPack, type BrandScope } from './utils/brandScope';
@@ -35,6 +36,7 @@ export default function App() {
   const [isHydrated, setIsHydrated] = useState(false);
   const [hydrateError, setHydrateError] = useState<string | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
+  const [health, setHealth] = useState<HealthFlags>({});
   const saveTimersRef = useRef<Map<string, number>>(new Map());
   const pendingSavesRef = useRef(createPendingSaves());
   const inFlightSavesRef = useRef<Map<string, Promise<boolean>>>(new Map());
@@ -136,6 +138,19 @@ export default function App() {
   useEffect(() => {
     void hydrate();
   }, [hydrate]);
+
+  // Read once: Today uses it to tell a missing Gemini key or a manual posting setup apart.
+  useEffect(() => {
+    fetch('/api/health')
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(String(res.status)))))
+      .then((body: { geminiConfigured?: unknown; publish?: { zernioConfigured?: unknown } }) =>
+        setHealth({
+          geminiConfigured: typeof body.geminiConfigured === 'boolean' ? body.geminiConfigured : undefined,
+          zernioConfigured: typeof body.publish?.zernioConfigured === 'boolean' ? body.publish.zernioConfigured : undefined,
+        }),
+      )
+      .catch(() => setHealth({}));
+  }, []);
 
   useEffect(() => {
     // Closing or reloading the tab does not wait for the debounce or a React unmount.
@@ -435,7 +450,21 @@ export default function App() {
             />
           )}
 
-          {(activeSection === 'today' || activeSection === 'cockpit') && (
+          {activeSection === 'today' && (
+            <TodayView
+              brands={brands}
+              packs={packs}
+              brandScope={brandScope}
+              health={health}
+              onOpenPack={openPackInQueue}
+              onQuickApprove={(packId) => {
+                void handleUpdatePackStatus(packId, 'approved');
+              }}
+              onNavigate={navigate}
+            />
+          )}
+
+          {activeSection === 'cockpit' && (
             <MissionCockpit
               brands={brands}
               packs={packs}
