@@ -199,6 +199,7 @@ export default function App() {
   }, []);
   const navigate = (section: ActiveSection) => {
     if (section !== activeSection && brandDirtyRef.current && !window.confirm(t.brands.unsavedLeaveConfirm)) return;
+    if (section !== activeSection) window.scrollTo({ top: 0 });
     setActiveSection(section);
   };
 
@@ -276,7 +277,7 @@ export default function App() {
     const saved = await storageService.createPack(pack);
     setPacks((prev) => [saved, ...prev]);
     setSelectedPackId(saved.id);
-    setActiveSection('queue');
+    navigate('queue');
   };
 
   const handleUpdatePack = (pack: ContentPack) => {

@@ -138,7 +138,7 @@ export function SystemHandoff({ brandCount, packCount, packs, onResetDemoData }:
           <h1 className="font-display text-2xl font-bold leading-tight tracking-tight text-[#F1F5F9]">{t.system.heading}</h1>
           <p className="mt-1 text-sm text-[#94A3B8]">{t.system.subtitle}</p>
         </div>
-        <span className="font-mono text-[13px] text-[#94A3B8]">
+        <span className="text-[13px] text-[#94A3B8]">
           {fmt(t.system.localCounts, { brands: brandCount, packs: packCount })}
         </span>
       </div>

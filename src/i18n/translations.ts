@@ -1374,7 +1374,7 @@ export const translations = {
       unmarkPostedConfirmButton: 'Evet, kaldır',
       postedLinksTitle: 'Paylaşım linkleri',
       postedLinkX: 'X gönderi linki',
-      postedLinkCarousel: 'Instagram carousel linki',
+      postedLinkCarousel: 'Instagram karusel linki',
       postedLinkReels: 'Instagram Reels linki',
       postedLinkOpen: 'Aç',
       postedLinkInvalid: 'Linkin tamamını yapıştırın (https:// ile başlamalı)',
@@ -1823,10 +1823,10 @@ export const translations = {
     },
     publish: {
       targetX: 'X gönderisi',
-      targetCarousel: 'Instagram carousel',
+      targetCarousel: 'Instagram karusel',
       targetReels: 'Instagram Reels',
       errorPackNotApproved: 'Planlamadan önce paketi onaylayın.',
-      errorRenderMissing: 'Zernio’da planlamadan önce carousel ve Reels render edilmeli.',
+      errorRenderMissing: 'Zernio’da planlamadan önce karusel ve Reels render edilmeli.',
       errorRenderStale: 'Son render’dan sonra metin değişti. Planlamadan önce yeniden render edin.',
       errorRemoteCancelFailed:
         'Zernio’da planlanmış gönderiler iptal edilemedi, hiçbir şey değiştirilmedi. Tekrar deneyin.',
