@@ -1,5 +1,5 @@
 import { AlertCircle, Check, Copy, Download, Loader2, Plus, Sparkles, Trash2, Upload, X } from 'lucide-react';
-import { useEffect, useRef, useState, type SetStateAction } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type SetStateAction } from 'react';
 import { DEFAULT_FORBIDDEN_WORDS } from '../data/seedData';
 import { useLanguage } from '../i18n/LanguageContext';
 import { publishAdapter, type ZernioAccountView } from '../services/publishAdapter';
@@ -7,6 +7,7 @@ import { renderAdapter } from '../services/renderAdapter';
 import { CastEditor } from './CastEditor';
 import VisualWorldPanel from './VisualWorldPanel';
 import { ConfirmBox } from './ConfirmBox';
+import { isBrandDraftDirty } from '../utils/brandDraft';
 import type {
   BrandLogoPlacement,
   BrandProfile,
@@ -34,6 +35,7 @@ interface BrandManagerProps {
   onSaveBrand: (brand: BrandProfile) => void | Promise<void>;
   onDeleteBrand: (brandId: string) => Promise<void>;
   packCounts: Record<string, number>;
+  onDirtyChange: (dirty: boolean) => void;
 }
 
 const ACCENT_PRESETS = ['#2563EB', '#D97706', '#059669', '#7C3AED', '#DC2626', '#0F172A'];
@@ -45,11 +47,13 @@ export function BrandManager({
   onSaveBrand,
   onDeleteBrand,
   packCounts,
+  onDirtyChange,
 }: BrandManagerProps) {
   const { t, fmt } = useLanguage();
   const [selectedId, setSelectedId] = useState<string>(activeBrandId || brands[0]?.id || '');
   const [draft, setDraftState] = useState<BrandProfile | null>(null);
   const draftRef = useRef<BrandProfile | null>(null);
+  const committedRef = useRef<BrandProfile | null>(null);
   const setDraft = (next: SetStateAction<BrandProfile | null>) => {
     const value = typeof next === 'function' ? next(draftRef.current) : next;
     draftRef.current = value;
@@ -170,9 +174,26 @@ export function BrandManager({
 
   useEffect(() => {
     if (selectedBrand) {
+      committedRef.current = selectedBrand;
       setDraft(selectedBrand);
     }
   }, [selectedBrand]);
+
+  // Fields save on blur, so unsaved typing exists only while a field still has focus (or the tab is closing).
+  const dirty = isBrandDraftDirty(draft, committedRef.current);
+  useLayoutEffect(() => {
+    onDirtyChange(dirty);
+  }, [dirty, onDirtyChange]);
+  useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
 
   useEffect(() => {
     setConfirmDelete(false);
@@ -205,6 +226,7 @@ export function BrandManager({
   };
 
   const commitDraft = (next: BrandProfile, notice?: string) => {
+    committedRef.current = next;
     setDraft(next);
     const saved = onSaveBrand(next);
     if (notice) triggerNotice(notice);
@@ -1197,6 +1219,7 @@ export function BrandManager({
               brand={draft}
               onCommit={(next) => {
                 onSaveBrand(next);
+                if (draftRef.current?.id === next.id) committedRef.current = next;
                 setDraft((current) => (current?.id === next.id ? next : current));
               }}
             />

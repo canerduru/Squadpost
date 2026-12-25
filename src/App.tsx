@@ -156,6 +156,16 @@ export default function App() {
     [brands, activeBrandId],
   );
 
+  // Brand Manager reports unsaved typing; leaving the screen then asks first.
+  const brandDirtyRef = useRef(false);
+  const handleBrandDirtyChange = useCallback((dirty: boolean) => {
+    brandDirtyRef.current = dirty;
+  }, []);
+  const navigate = (section: ActiveSection) => {
+    if (section !== activeSection && brandDirtyRef.current && !window.confirm(t.brands.unsavedLeaveConfirm)) return;
+    setActiveSection(section);
+  };
+
   const packCounts = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const p of packs) counts[p.brandId] = (counts[p.brandId] ?? 0) + 1;
@@ -322,7 +332,7 @@ export default function App() {
     <div className="squadpost-dark min-h-screen bg-[#0B0E14] text-[#F1F5F9]">
       <Sidebar
         activeSection={activeSection}
-        onSelectSection={setActiveSection}
+        onSelectSection={navigate}
         activeBrand={activeBrand}
         draftCount={draftCount}
         brandCount={brands.length}
@@ -342,7 +352,7 @@ export default function App() {
           brands={brands}
           activeBrandId={activeBrandId}
           onSelectBrand={handleSelectBrand}
-          onNavigateCreate={() => setActiveSection('create')}
+          onNavigateCreate={() => navigate('create')}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
         />
 
@@ -425,6 +435,7 @@ export default function App() {
               onSaveBrand={handleSaveBrand}
               onDeleteBrand={handleDeleteBrand}
               packCounts={packCounts}
+              onDirtyChange={handleBrandDirtyChange}
             />
           )}
 
