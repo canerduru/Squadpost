@@ -26,23 +26,55 @@ test('slideAltText keeps existing end punctuation and never uses the footer', ()
   );
 });
 
-test('slideAltText reads proof data: steps, metric, before/after and chat', () => {
-  const slide: CarouselSlide = {
-    ...base,
-    headline: 'Three steps',
-    proofData: {
-      steps: [{ title: 'Upload', detail: 'drop the photos' }, { title: 'Publish' }],
-      metricValue: '4x',
-      metricLabel: 'more replies',
-      beforeLabel: 'Before',
-      beforeText: '2 hours',
-      afterText: '10 minutes',
-      chatItems: [{ who: 'Client', text: 'Looks great' }],
-    },
-  };
+test('slideAltText reads the proof data of the slide template', () => {
+  const steps = [{ title: 'Upload', detail: 'drop the photos' }, { title: 'Review' }, { title: 'Publish' }];
   assert.equal(
-    slideAltText(slide),
-    'Three steps. 1. Upload: drop the photos. 2. Publish. 4x more replies. Before: 2 hours. 10 minutes. Looks great.',
+    slideAltText({ ...base, headline: 'Three steps', archetype: 'steps', proofData: { steps } }),
+    'Three steps. 1. Upload: drop the photos. 2. Review. 3. Publish.',
+  );
+  assert.equal(
+    slideAltText({ ...base, archetype: 'metric-proof', proofData: { metricValue: '4x', metricLabel: 'more replies' } }),
+    '4x more replies.',
+  );
+  assert.equal(
+    slideAltText({
+      ...base,
+      archetype: 'before-after',
+      proofData: { beforeLabel: 'Before', beforeText: '2 hours', afterText: '10 minutes' },
+    }),
+    'Before: 2 hours. 10 minutes.',
+  );
+  assert.equal(
+    slideAltText({
+      ...base,
+      archetype: 'chat',
+      proofData: { chatItems: [{ who: 'Client', text: 'Looks great' }, { who: 'Me', text: 'Thanks' }] },
+    }),
+    'Looks great. Thanks.',
+  );
+});
+
+test('slideAltText describes what the render shows, not leftover or clipped-away proof data', () => {
+  const steps = Array.from({ length: 6 }, (_, idx) => ({ title: `Step ${idx + 1}` }));
+  assert.equal(
+    slideAltText({ ...base, headline: 'Six steps', archetype: 'steps', proofData: { steps } }),
+    'Six steps. 1. Step 1. 2. Step 2. 3. Step 3. 4. Step 4. 5. Step 5.',
+    'the render shows at most 5 steps',
+  );
+  assert.equal(
+    slideAltText({ ...base, headline: 'Switched to a quote', archetype: 'quote', proofData: { steps } }),
+    'Switched to a quote.',
+    'proof data left from an earlier template is not rendered',
+  );
+  assert.equal(
+    slideAltText({
+      ...base,
+      headline: 'Too few steps',
+      archetype: 'steps',
+      proofData: { steps: [{ title: 'Only one' }] },
+    }),
+    'Too few steps.',
+    'below the threshold the render drops the visual',
   );
 });
 
