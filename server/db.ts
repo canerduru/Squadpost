@@ -720,7 +720,9 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
       if (!existing) return null;
 
       const updatedAt = new Date().toISOString();
-      const nextScheduledFor = scheduledFor ?? existing.scheduledFor;
+      // Only scheduled and posted packs have a publish day; a stale date would put a later post on the old day.
+      const nextScheduledFor =
+        status === 'scheduled' || status === 'posted' ? (scheduledFor ?? existing.scheduledFor) : undefined;
       const postedAt = status === 'posted' ? (existing.postedAt ?? updatedAt) : undefined;
 
       db.prepare(

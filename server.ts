@@ -1510,18 +1510,28 @@ export function createApp({
   });
 
   app.patch('/api/packs/:id/status', async (req: Request, res: Response) => {
-    const { status, scheduledFor } = (req.body ?? {}) as {
-      status?: QueueStatus;
-      scheduledFor?: string;
-    };
+    const { status } = (req.body ?? {}) as { status?: QueueStatus };
     if (!status || !VALID_QUEUE_STATUSES.has(status)) {
       res.status(400).json({
         error: 'Valid status (draft | approved | scheduled | posted | rejected) is required.',
       });
       return;
     }
+    const current = db.getPack(req.params.id)?.status;
+    if (!current) {
+      res.status(404).json({ error: 'Content pack not found.' });
+      return;
+    }
+    // Scheduling goes through /api/publish/schedule (risk gate, guardrails); posted needs an approved pack.
+    const refused =
+      (status === 'scheduled' && current !== 'scheduled') ||
+      (status === 'posted' && !['approved', 'scheduled', 'posted'].includes(current));
+    if (refused) {
+      res.status(409).json({ error: `A ${current} pack cannot be marked ${status}.`, code: 'invalid_status_change' });
+      return;
+    }
     if (status !== 'scheduled' && !(await cancelPendingRemotePosts(res, [req.params.id]))) return;
-    const updated = db.updatePackStatus(req.params.id, status, scheduledFor);
+    const updated = db.updatePackStatus(req.params.id, status);
     if (!updated) {
       res.status(404).json({ error: 'Content pack not found.' });
       return;

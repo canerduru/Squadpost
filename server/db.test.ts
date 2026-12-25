@@ -326,6 +326,25 @@ test('posting a pack stamps postedAt once, and leaving posted clears it', () => 
   }
 });
 
+test('leaving scheduled clears scheduledFor; posting from scheduled keeps it', () => {
+  const db = createBrandDb(':memory:');
+  try {
+    const pack = { ...SEED_PACKS[0], id: 'pack-unschedule', brandId: SEED_BRANDS[0].id, status: 'approved' as const, scheduledFor: undefined };
+    db.savePack(pack);
+    const at = '2026-12-30T09:00:00.000Z';
+
+    db.updatePackStatus('pack-unschedule', 'scheduled', at);
+    assert.equal(db.updatePackStatus('pack-unschedule', 'approved')?.scheduledFor, undefined);
+    assert.equal(db.getPack('pack-unschedule')?.scheduledFor, undefined, 'a stale date would put a later post on the old day');
+
+    db.updatePackStatus('pack-unschedule', 'scheduled', at);
+    assert.equal(db.updatePackStatus('pack-unschedule', 'posted')?.scheduledFor, at);
+    assert.equal(db.getPack('pack-unschedule')?.scheduledFor, at);
+  } finally {
+    db.close();
+  }
+});
+
 test('packs keep a sanitized trend source across saves', () => {
   const db = createBrandDb(':memory:');
   try {

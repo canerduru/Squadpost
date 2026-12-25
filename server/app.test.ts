@@ -146,6 +146,30 @@ test('PATCH status accepts posted and returns postedAt', async () => {
   }
 });
 
+test('PATCH status refuses posted for a draft and scheduling outside the publish route', async () => {
+  const h = await startApp();
+  try {
+    const draft = xPack({ id: 'pack-draft-patch', status: 'draft' });
+    await fetch(`${h.base}/api/packs`, json('POST', draft));
+    const posted = await fetch(`${h.base}/api/packs/${draft.id}/status`, json('PATCH', { status: 'posted' }));
+    assert.equal(posted.status, 409);
+    assert.equal((await posted.json()).code, 'invalid_status_change');
+    assert.equal(h.db.getPack(draft.id)?.status, 'draft');
+
+    const approved = xPack({ id: 'pack-approved-patch', status: 'approved' });
+    await fetch(`${h.base}/api/packs`, json('POST', approved));
+    const scheduled = await fetch(
+      `${h.base}/api/packs/${approved.id}/status`,
+      json('PATCH', { status: 'scheduled', scheduledFor: '2026-12-30T09:00:00.000Z' }),
+    );
+    assert.equal(scheduled.status, 409, 'scheduling must pass the risk gate and guardrails of /api/publish/schedule');
+    assert.equal(h.db.getPack(approved.id)?.status, 'approved');
+    assert.equal((await fetch(`${h.base}/api/packs/pack-missing/status`, json('PATCH', { status: 'scheduled' }))).status, 404);
+  } finally {
+    await h.close();
+  }
+});
+
 test('a content save for a pack that no longer exists is refused instead of recreating it', async () => {
   const h = await startApp();
   try {
