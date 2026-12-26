@@ -436,3 +436,23 @@ export interface PackCostEstimate {
   brollSeconds: number;
   brollScenesCount: number;
 }
+
+export type PlanPlatform = PlatformTab | 'other';
+export type PlanEntryStatus = 'planned' | 'posted' | 'skipped';
+export type PlanEntrySource = 'plan' | 'log' | 'suggestion';
+
+// A post planned or logged without a content pack (made outside Squadpost or not written yet).
+export interface PlanEntry {
+  id: string;
+  brandId: string;
+  platform: PlanPlatform;
+  status: PlanEntryStatus;
+  plannedFor?: string;
+  postedAt?: string;
+  title: string;
+  note: string;
+  link?: string;
+  source: PlanEntrySource;
+  createdAt: string;
+  updatedAt: string;
+}
