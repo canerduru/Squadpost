@@ -8,6 +8,7 @@ import type { AddressInfo } from 'node:net';
 import { createBrandDb, type BrandDb } from './db.ts';
 import { closeSharedBrowser } from './renderWorker.ts';
 import { worldAssetDir } from './visualWorldService.ts';
+import { isBlockedAddress, type SiteFetchOptions } from './siteFetch.ts';
 import { SEED_BRANDS, SEED_PACKS } from '../src/data/seedData.ts';
 import type { ContentPack } from '../src/types/content.ts';
 import { splitIntoClips } from '../src/utils/flowClips.ts';
@@ -31,11 +32,13 @@ interface Harness {
   close: () => Promise<void>;
 }
 
-async function startApp(opts: { backupDir?: string; aiClient?: () => FakeAi; youtubeFetch?: typeof fetch } = {}): Promise<Harness> {
+async function startApp(
+  opts: { backupDir?: string; aiClient?: () => FakeAi; youtubeFetch?: typeof fetch; siteFetchOptions?: SiteFetchOptions } = {},
+): Promise<Harness> {
   const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'squadpost-app-test-'));
   const db = createBrandDb(path.join(rootDir, 'data', 'queue.db'));
   const backupDir = opts.backupDir ?? path.join(rootDir, 'data', 'backups');
-  const app = createApp({ db, rootDir, backupDir, telegramBridge: { getStatus: () => ({ enabled: false }) as never }, aiClient: opts.aiClient as never, youtubeFetch: opts.youtubeFetch });
+  const app = createApp({ db, rootDir, backupDir, telegramBridge: { getStatus: () => ({ enabled: false }) as never }, aiClient: opts.aiClient as never, youtubeFetch: opts.youtubeFetch, siteFetchOptions: opts.siteFetchOptions });
   const server = app.listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
   const { port } = server.address() as AddressInfo;
@@ -1426,5 +1429,91 @@ test('discover alerts list and a manual follow check', async () => {
     });
   } finally {
     await h.close();
+  }
+});
+
+test('audience draft: brand and link checks, site text read behind the SSRF guard, no key, nothing saved', async () => {
+  const site = http.createServer((_req, res) => res.writeHead(200, { 'content-type': 'text/html' }).end('<h1>Sunum yazılımı</h1><script>x</script>'));
+  await new Promise<void>((r) => site.listen(0, '127.0.0.1', r));
+  const sitePort = (site.address() as AddressInfo).port;
+  const siteFetchOptions: SiteFetchOptions = {
+    resolve: async (host) => [{ address: host === 'inside.test' ? '10.0.0.9' : '127.0.0.1', family: 4 }],
+    isBlocked: (ip) => ip !== '127.0.0.1' && isBlockedAddress(ip),
+  };
+  const ai = fakeAi([{ text: ' Emlakçılar. ' }, { text: 'Özet' }]);
+  const h = await startApp({ aiClient: ai.client, siteFetchOptions });
+  const bare = await startApp();
+  try {
+    const brandId = SEED_BRANDS[0].id;
+    const draft = (base: string, id: string, body: unknown) => fetch(`${base}/api/brands/${id}/audience-draft`, json('POST', body));
+    assert.equal((await draft(h.base, 'missing', {})).status, 404);
+    assert.equal((await (await draft(h.base, brandId, { url: 'ftp://x.test/' })).json()).code, 'invalid_url');
+    assert.equal((await (await draft(h.base, brandId, { url: 'http://inside.test/' })).json()).code, 'site_blocked');
+    assert.equal(ai.requests.length, 0);
+
+    const ok = await (await draft(h.base, brandId, { url: `http://site.test:${sitePort}/` })).json();
+    assert.deepEqual(ok, { summary: 'Emlakçılar.', siteUsed: true });
+    assert.equal(ai.requests[0].model, 'gemini-3.5-flash-lite');
+    assert.match(String(ai.requests[0].contents), /<untrusted_site_text>\nSunum yazılımı\n/);
+    assert.deepEqual(await (await draft(h.base, brandId, {})).json(), { summary: 'Özet', siteUsed: false });
+    assert.equal(h.db.getBrand(brandId)?.customMetadata?.audienceSummary, undefined, 'the draft is not saved');
+
+    const noKey = await draft(bare.base, brandId, {});
+    assert.equal(noKey.status, 400);
+    assert.equal((await noKey.json()).code, 'gemini_key_missing');
+  } finally {
+    await h.close();
+    await bare.close();
+    site.closeAllConnections();
+    await new Promise((r) => site.close(r));
+  }
+});
+
+test('daily suggestions: only enabled brands, once per brand and day, failures not stored, status changes', async () => {
+  const reply = { text: JSON.stringify({ suggestions: [{ topic: 'Konu', angle: 'how-to', hook: 'Kanca', why: 'Neden', platform: 'reels' }] }) };
+  const ai = fakeAi([reply, new Error('boom'), reply]);
+  const h = await startApp({ aiClient: ai.client });
+  const bare = await startApp();
+  try {
+    const post = (base: string, body: unknown = {}) => fetch(`${base}/api/suggestions/daily`, json('POST', body));
+    assert.deepEqual(await (await post(h.base)).json(), { sets: [], failed: [] }, 'no brand enabled: no call');
+    assert.deepEqual(await (await post(bare.base)).json(), { sets: [], failed: [] }, 'no brand enabled: no key needed');
+    assert.equal(ai.requests.length, 0);
+
+    const [a, b] = SEED_BRANDS;
+    for (const brand of [a, b]) h.db.saveBrand({ ...brand, customMetadata: { ...brand.customMetadata, dailySuggestions: 'on' } });
+    h.db.saveSavedItem({ id: 'sv1', brandId: a.id, url: 'https://www.instagram.com/reel/abc/', platform: 'instagram', label: 'ref', note: 'güzel açılış', createdAt: 'c' });
+    const first = await (await post(h.base)).json();
+    assert.equal(first.sets.length, 1);
+    assert.equal(first.sets[0].brandId, a.id);
+    assert.equal(first.sets[0].items[0].topic, 'Konu');
+    assert.deepEqual(first.failed, [{ brandId: b.id, code: 'generation_failed' }]);
+    assert.equal(ai.requests[0].model, 'gemini-3.5-flash-lite');
+    assert.equal(ai.requests[0].config?.tools, undefined, 'no grounding');
+    assert.match(String(ai.requests[0].contents), /güzel açılış/);
+
+    const second = await (await post(h.base)).json();
+    assert.equal(ai.requests.length, 3, 'only the failed brand is tried again');
+    assert.equal(second.sets.length, 2);
+    assert.equal((await post(h.base)).ok, true);
+    assert.equal(ai.requests.length, 3, 'nothing left to generate today');
+
+    const listed = await (await fetch(`${h.base}/api/suggestions/daily`)).json();
+    assert.equal(listed.sets.length, 2);
+
+    const itemId = first.sets[0].items[0].id;
+    const patch = (id: string, body: unknown) => fetch(`${h.base}/api/suggestions/daily/${a.id}/${id}`, json('PATCH', body));
+    assert.equal((await patch(itemId, { status: 'done' })).status, 400);
+    assert.equal((await patch('missing', { status: 'skipped' })).status, 404);
+    const patched = await (await patch(itemId, { status: 'skipped' })).json();
+    assert.equal(patched.items[0].status, 'skipped');
+
+    bare.db.saveBrand({ ...a, customMetadata: { dailySuggestions: 'on' } });
+    const noKey = await post(bare.base);
+    assert.equal(noKey.status, 400);
+    assert.equal((await noKey.json()).code, 'gemini_key_missing');
+  } finally {
+    await h.close();
+    await bare.close();
   }
 });

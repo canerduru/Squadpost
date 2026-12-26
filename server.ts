@@ -67,6 +67,9 @@ import { castBySlot, splitIntoClips } from './src/utils/flowClips.ts';
 import { packRenderSlug } from './src/utils/contentGuardrails.ts';
 import { evaluateScheduleGate } from './src/utils/publishRisk.ts';
 import { canChangeEntryStatus, sanitizePlanEntry } from './src/utils/planEntries.ts';
+import { brandTimeZone, dayInZone } from './src/utils/postingTimes.ts';
+import { fetchSiteText, SiteFetchError, type SiteFetchOptions } from './server/siteFetch.ts';
+import { draftAudience, generateDailySuggestions, type DailyInputs } from './server/suggestionService.ts';
 import { randomUUID } from 'node:crypto';
 import { availableTargets, buildPublishPlan, toZernioBody, type PlanArtifacts } from './src/utils/publishPlan.ts';
 import { markAssetsUsed } from './src/utils/reelsWorld.ts';
@@ -93,6 +96,7 @@ import type {
   PlatformTab,
   PostAngle,
   QueueStatus,
+  SavedItem,
   VisualWorld,
   XCardStyle,
 } from './src/types/content.ts';
@@ -563,6 +567,7 @@ export function createApp({
   zernioClient = zernioClientFromEnv,
   aiClient = getAiClient,
   youtubeFetch = fetch,
+  siteFetchOptions,
 }: {
   db: BrandDb;
   rootDir: string;
@@ -571,6 +576,7 @@ export function createApp({
   zernioClient?: () => ZernioClient | null;
   aiClient?: () => Pick<GoogleGenAI, 'models'>;
   youtubeFetch?: typeof fetch;
+  siteFetchOptions?: SiteFetchOptions;
 }): express.Express {
   const app = express();
   const generatePackWithPlates = createPackGenerator(db);
@@ -1988,24 +1994,30 @@ export function createApp({
     }
   });
 
-  app.get('/api/discover/saved', async (req: Request, res: Response) => {
-    const items = db.listSavedItems(typeof req.query.brandId === 'string' ? req.query.brandId : undefined);
+  // Titles and view counts are fetched when needed and cached for the day; only video ids are stored.
+  async function savedYoutubeFacts(items: SavedItem[]): Promise<{ byId: Record<string, unknown>; fetchedAt: string } | null> {
     const ids = [...new Set(items.flatMap((i) => (i.videoId ? [i.videoId] : [])))].sort();
-    if (!youtubeKey() || ids.length === 0) {
-      res.json({ items });
-      return;
-    }
-    // Titles and view counts are fetched when the box opens and cached for the day; only video ids are stored.
+    if (!youtubeKey() || ids.length === 0) return null;
     const cacheKey = `videos:${ids.join(',')}`;
     const day = localDay();
+    let facts = db.getYoutubeCache(cacheKey, day) as { byId: Record<string, unknown>; fetchedAt: string } | null;
+    if (!facts) {
+      const map = await fetchVideosByIds(youtubeKey(), ids, { fetchImpl: youtubeFetch });
+      facts = { byId: Object.fromEntries(map), fetchedAt: new Date().toISOString() };
+      db.setYoutubeCache(cacheKey, day, facts);
+    }
+    return facts;
+  }
+
+  app.get('/api/discover/saved', async (req: Request, res: Response) => {
+    const items = db.listSavedItems(typeof req.query.brandId === 'string' ? req.query.brandId : undefined);
     try {
-      let facts = db.getYoutubeCache(cacheKey, day) as { byId: Record<string, unknown>; fetchedAt: string } | null;
+      const facts = await savedYoutubeFacts(items);
       if (!facts) {
-        const map = await fetchVideosByIds(youtubeKey(), ids, { fetchImpl: youtubeFetch });
-        facts = { byId: Object.fromEntries(map), fetchedAt: new Date().toISOString() };
-        db.setYoutubeCache(cacheKey, day, facts);
+        res.json({ items });
+        return;
       }
-      res.json({ items: items.map((i) => (i.videoId && facts!.byId[i.videoId] ? { ...i, youtube: facts!.byId[i.videoId] } : i)), fetchedAt: facts.fetchedAt });
+      res.json({ items: items.map((i) => (i.videoId && facts.byId[i.videoId] ? { ...i, youtube: facts.byId[i.videoId] } : i)), fetchedAt: facts.fetchedAt });
     } catch (err) {
       const code = err instanceof YouTubeQuotaError ? 'youtube_quota' : err instanceof YouTubeKeyError ? 'youtube_key_invalid' : 'youtube_failed';
       res.json({ items, youtubeError: code });
@@ -2062,6 +2074,126 @@ export function createApp({
       return;
     }
     res.status(204).end();
+  });
+
+  // A missing GEMINI_API_KEY makes getAiClient throw; an injected client never does.
+  const aiOrRefuse = (res: Response): Pick<GoogleGenAI, 'models'> | null => {
+    try {
+      return aiClient();
+    } catch {
+      res.status(400).json({ error: 'Set GEMINI_API_KEY in .env.local first.', code: 'gemini_key_missing' });
+      return null;
+    }
+  };
+
+  app.post('/api/brands/:id/audience-draft', async (req: Request, res: Response) => {
+    const brand = db.getBrand(req.params.id);
+    if (!brand) {
+      res.status(404).json({ error: 'Brand not found.', code: 'brand_not_found' });
+      return;
+    }
+    const url = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+    if (url && (!isHttpUrl(url) || url.length > MAX_POSTED_LINK_LENGTH)) {
+      res.status(400).json({ error: 'The link must start with http:// or https://.', code: 'invalid_url' });
+      return;
+    }
+    let siteText: string | undefined;
+    if (url) {
+      try {
+        siteText = await fetchSiteText(url, siteFetchOptions);
+      } catch (err) {
+        const code = err instanceof SiteFetchError ? err.code : 'network';
+        if (code === 'blocked' || code === 'invalid_url') {
+          res.status(400).json({ error: 'That address points to a private or local network and is not read.', code: code === 'blocked' ? 'site_blocked' : 'invalid_url' });
+        } else {
+          res.status(502).json({ error: 'The website could not be read.', code: 'site_unreadable', reason: code });
+        }
+        return;
+      }
+    }
+    const ai = aiOrRefuse(res);
+    if (!ai) return;
+    try {
+      res.json({ summary: await draftAudience(ai, GEMINI_LITE_MODEL, brand, siteText || undefined), siteUsed: Boolean(siteText) });
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  const brandToday = (brand: BrandProfile, now = new Date()) => dayInZone(now, brandTimeZone(brand));
+  const todaysSets = () =>
+    db.listBrands().flatMap((b) => {
+      const set = db.getDailySuggestions(b.id, brandToday(b));
+      return set ? [set] : [];
+    });
+
+  function dailyInputs(brand: BrandProfile, facts: { byId: Record<string, unknown> } | null): DailyInputs {
+    const saved = db.listSavedItems(brand.id).slice(0, 10);
+    const titleOf = (videoId?: string) => (videoId ? (facts?.byId[videoId] as { title?: string } | undefined)?.title : undefined);
+    const packTitles = db.listPacks().filter((p) => p.brandId === brand.id).slice(0, 15).map((p) => p.title);
+    const entryTitles = db.listPlanEntries({ brandId: brand.id }).slice(0, 15).map((e) => e.title);
+    return {
+      saved: saved.map((i) => ({ url: i.url, label: i.label, note: i.note, title: titleOf(i.videoId), analysis: i.analysis })),
+      alerts: db
+        .listDiscoverAlerts()
+        .filter((a) => a.brandId === brand.id)
+        .slice(0, 5)
+        .map((a) => ({ title: a.title, url: `https://www.youtube.com/shorts/${a.videoId}` })),
+      recentTitles: [...new Set([...packTitles, ...entryTitles])].slice(0, 15),
+    };
+  }
+
+  app.get('/api/suggestions/daily', (_req: Request, res: Response) => {
+    res.json({ sets: todaysSets() });
+  });
+
+  // At most one generation per brand and day (in the brand's time zone); only brands switched on are generated.
+  app.post('/api/suggestions/daily', async (req: Request, res: Response) => {
+    const wanted = Array.isArray(req.body?.brandIds) ? new Set((req.body.brandIds as unknown[]).filter((x): x is string => typeof x === 'string')) : null;
+    const due = db
+      .listBrands()
+      .filter((b) => b.customMetadata?.dailySuggestions === 'on' && (!wanted || wanted.has(b.id)) && !db.getDailySuggestions(b.id, brandToday(b)));
+    if (due.length === 0) {
+      res.json({ sets: todaysSets(), failed: [] });
+      return;
+    }
+    const ai = aiOrRefuse(res);
+    if (!ai) return;
+    const failed: Array<{ brandId: string; code: string }> = [];
+    for (const brand of due) {
+      try {
+        let facts: { byId: Record<string, unknown> } | null = null;
+        try {
+          facts = await savedYoutubeFacts(db.listSavedItems(brand.id).slice(0, 10));
+        } catch {
+          facts = null;
+        }
+        const items = await generateDailySuggestions(ai, GEMINI_LITE_MODEL, brand, dailyInputs(brand, facts), randomUUID);
+        db.insertDailySuggestions({ brandId: brand.id, day: brandToday(brand), createdAt: new Date().toISOString(), items });
+      } catch (err) {
+        console.warn(`Daily suggestions failed for ${brand.id}.`, err instanceof Error ? err.message : err);
+        failed.push({ brandId: brand.id, code: 'generation_failed' });
+      }
+    }
+    res.json({ sets: todaysSets(), failed });
+  });
+
+  app.patch('/api/suggestions/daily/:brandId/:itemId', (req: Request, res: Response) => {
+    const status = req.body?.status;
+    if (status !== 'skipped' && status !== 'planned' && status !== 'opened') {
+      res.status(400).json({ error: 'Unknown status.', code: 'invalid_status' });
+      return;
+    }
+    const brand = db.getBrand(req.params.brandId);
+    const set = brand ? db.getDailySuggestions(brand.id, brandToday(brand)) : null;
+    if (!brand || !set || !set.items.some((i) => i.id === req.params.itemId)) {
+      res.status(404).json({ error: 'Suggestion not found.', code: 'suggestion_not_found' });
+      return;
+    }
+    const items = set.items.map((i) => (i.id === req.params.itemId ? { ...i, status } : i));
+    db.updateDailySuggestionItems(brand.id, set.day, items);
+    res.json({ ...set, items });
   });
 
   app.post('/api/discover/analyze', async (req: Request, res: Response) => {
@@ -2721,7 +2853,7 @@ async function startServer() {
   syncPublished();
   setInterval(syncPublished, 60 * 60 * 1000).unref();
 
-  // Hourly: drop YouTube data past its retention, and once a local day check followed channels.
+  // Hourly: drop YouTube data past its retention and daily suggestions older than 30 days; once a local day check followed channels.
   const discoverHousekeeping = () => {
     try {
       const result = runYoutubeRetention(db, DEFAULT_BACKUP_DIR);
@@ -2730,6 +2862,7 @@ async function startServer() {
     } catch (err) {
       console.warn('YouTube data clean-up failed.', err);
     }
+    db.purgeDailySuggestions(new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10));
     const key = process.env.YOUTUBE_API_KEY;
     if (key && followCheckDue(db, new Date())) {
       runFollowCheck(db, key).catch((err) => console.warn('Discover follow check failed.', err));
