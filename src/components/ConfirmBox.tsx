@@ -1,7 +1,8 @@
+import type { ReactNode } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
 
 interface ConfirmBoxProps {
-  message: string;
+  message: ReactNode;
   confirmLabel: string;
   onConfirm: () => void;
   onCancel: () => void;
@@ -12,7 +13,7 @@ export function ConfirmBox({ message, confirmLabel, onConfirm, onCancel }: Confi
   const { t } = useLanguage();
   return (
     <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-2">
-      <span className="text-xs font-medium text-[#B91C1C]">{message}</span>
+      <div className="text-xs font-medium text-[#B91C1C]">{message}</div>
       <div className="flex items-center gap-2">
         <button
           type="button"

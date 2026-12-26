@@ -5,6 +5,8 @@ import { renderAdapter, type PackRenderArtifacts } from '../services/renderAdapt
 import type { BrandProfile, ContentPack, PlatformTab } from '../types/content';
 import { MAX_X_CHARS } from '../utils/contentGuardrails';
 import { isHttpUrl } from '../utils/posting';
+import { aiLabelReminder } from '../utils/aiLabel';
+import { AiLabelNote } from './AiLabelNote';
 import {
   applyXCardResult,
   buildOverviewModel,
@@ -29,6 +31,7 @@ export function PackOverview({ pack, brand, onEdit, onPatchPack }: PackOverviewP
   const [carouselError, setCarouselError] = useState<string | null>(null);
   const [xCardError, setXCardError] = useState<string | null>(null);
   const model = useMemo(() => buildOverviewModel(pack, artifacts), [pack, artifacts]);
+  const aiReminder = aiLabelReminder(pack, brand);
 
   useEffect(() => {
     let mounted = true;
@@ -188,6 +191,12 @@ export function PackOverview({ pack, brand, onEdit, onPatchPack }: PackOverviewP
 
   return (
     <div className="space-y-4" data-testid="pack-overview">
+      {(aiReminder.post || aiReminder.profile) && (
+        <div className="rounded-lg border border-[#5C4510] bg-[#2A2008] px-3 py-2.5" data-testid="overview-ai-label">
+          <p className="mb-1.5 font-display text-[13px] font-semibold text-[#FCD34D]">{t.journal.aiLabelHeading}</p>
+          <AiLabelNote {...aiReminder} />
+        </div>
+      )}
       {pack.trendSource && (
         <div className="rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-3 py-2 text-xs text-[#111111]" data-testid="overview-trend-source">
           <span className="font-medium">{t.queue.trendSourceLabel}: </span>

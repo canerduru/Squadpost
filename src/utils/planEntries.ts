@@ -74,3 +74,18 @@ export function entryTime(e: Pick<PlanEntry, 'status' | 'plannedFor' | 'postedAt
   if (e.status === 'posted') return e.postedAt ?? e.plannedFor;
   return undefined;
 }
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+// <input type="datetime-local"> works in local wall-clock time without a zone.
+export function toLocalInputValue(iso: string | undefined): string {
+  if (!iso || Number.isNaN(Date.parse(iso))) return '';
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+export function fromLocalInputValue(value: string): string | undefined {
+  if (!value) return undefined;
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
+}

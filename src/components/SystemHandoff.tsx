@@ -4,6 +4,7 @@ import { useLanguage } from '../i18n/LanguageContext';
 import type { ContentPack } from '../types/content';
 import { localMonth, monthlyBudget, monthlyCreditEstimate } from '../utils/flowClips';
 import { Chip } from './StatusChip';
+import { BROWSER_NOTIFY_KEY } from '../utils/browserNotify';
 
 interface HealthPayload {
   model?: string;
@@ -66,6 +67,63 @@ function Row({ title, tag, state, stateLabel, body, children }: {
       </div>
       {children}
     </div>
+  );
+}
+
+function readNotifyPref(): boolean {
+  try {
+    return window.localStorage.getItem(BROWSER_NOTIFY_KEY) === 'on';
+  } catch {
+    return false;
+  }
+}
+
+// Optional system notifications; they run only while a Squadpost tab is open (no service worker, no push).
+function BrowserNotifyRow() {
+  const { t } = useLanguage();
+  const supported = typeof window !== 'undefined' && 'Notification' in window;
+  const [permission, setPermission] = useState(supported ? Notification.permission : 'denied');
+  const [on, setOn] = useState(readNotifyPref);
+  const enabled = on && permission === 'granted';
+
+  const save = (next: boolean) => {
+    try {
+      window.localStorage.setItem(BROWSER_NOTIFY_KEY, next ? 'on' : 'off');
+    } catch {
+      // Without storage the choice lasts until reload.
+    }
+    setOn(next);
+  };
+
+  const turnOn = async () => {
+    const result = permission === 'granted' ? 'granted' : await Notification.requestPermission();
+    setPermission(result);
+    save(result === 'granted');
+  };
+
+  const body = !supported
+    ? t.journal.browserNotifyUnsupported
+    : permission === 'denied'
+      ? t.journal.browserNotifyDenied
+      : t.journal.browserNotifyBody;
+
+  return (
+    <Row
+      title={t.journal.browserNotifyTitle}
+      state={enabled ? 'ready' : 'notSet'}
+      stateLabel={enabled ? t.journal.browserNotifyOn : t.journal.browserNotifyOff}
+      body={body}
+    >
+      {supported && permission !== 'denied' && (
+        <button
+          type="button"
+          onClick={() => (enabled ? save(false) : void turnOn())}
+          className="inline-flex h-9 items-center rounded-lg border border-[#374561] bg-[#181F2E] px-3.5 text-sm font-medium text-[#F1F5F9] transition-colors hover:border-[#4B5B7C]"
+        >
+          {enabled ? t.journal.browserNotifyDisable : t.journal.browserNotifyEnable}
+        </button>
+      )}
+    </Row>
   );
 }
 
@@ -213,6 +271,10 @@ export function SystemHandoff({ brandCount, packCount, packs, onResetDemoData }:
                 </>
               }
             />
+          </Section>
+
+          <Section id="settings-notify" title={t.journal.browserNotifyTitle}>
+            <BrowserNotifyRow />
           </Section>
 
           <Section id="settings-data" title={t.system.dataHeading}>

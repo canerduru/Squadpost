@@ -1,4 +1,4 @@
-import type { BrandProfile, ContentPack, QueueStatus } from '../types/content';
+import type { BrandProfile, ContentPack, PlanEntry, QueueStatus } from '../types/content';
 
 /**
  * StorageService — Local-First SQLite Persistence Adapter
@@ -20,6 +20,12 @@ export interface StorageAdapter {
   updatePackStatus(packId: string, status: QueueStatus, scheduledFor?: string): Promise<ContentPack | null>;
   deletePack(packId: string): Promise<void>;
   resetDemoData(): Promise<{ brands: BrandProfile[]; packs: ContentPack[] }>;
+  listPlanEntries(): Promise<PlanEntry[]>;
+  createPlanEntry(entry: Partial<PlanEntry>): Promise<PlanEntry>;
+  updatePlanEntry(entry: PlanEntry): Promise<PlanEntry>;
+  deletePlanEntry(id: string): Promise<void>;
+  getNotificationReads(): Promise<string[]>;
+  markNotificationsRead(keys: string[]): Promise<string[]>;
 }
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -130,5 +136,32 @@ export const storageService: StorageAdapter = {
       '/api/workspace/reset-demo',
       { method: 'POST' },
     );
+  },
+
+  async listPlanEntries(): Promise<PlanEntry[]> {
+    return requestJson<PlanEntry[]>('/api/plan-entries');
+  },
+
+  async createPlanEntry(entry: Partial<PlanEntry>): Promise<PlanEntry> {
+    return requestJson<PlanEntry>('/api/plan-entries', { method: 'POST', body: JSON.stringify(entry) });
+  },
+
+  async updatePlanEntry(entry: PlanEntry): Promise<PlanEntry> {
+    return requestJson<PlanEntry>(`/api/plan-entries/${encodeURIComponent(entry.id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(entry),
+    });
+  },
+
+  async deletePlanEntry(id: string): Promise<void> {
+    await requestJson<void>(`/api/plan-entries/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+
+  async getNotificationReads(): Promise<string[]> {
+    return (await requestJson<{ keys: string[] }>('/api/notifications/reads')).keys;
+  },
+
+  async markNotificationsRead(keys: string[]): Promise<string[]> {
+    return (await requestJson<{ keys: string[] }>('/api/notifications/reads', { method: 'POST', body: JSON.stringify({ keys }) })).keys;
   },
 };

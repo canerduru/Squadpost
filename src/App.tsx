@@ -9,6 +9,7 @@ import { ScheduleCalendar } from './components/ScheduleCalendar';
 import { Sidebar } from './components/Sidebar';
 import { SystemHandoff } from './components/SystemHandoff';
 import { TodayView, type HealthFlags } from './components/TodayView';
+import { NotificationBell } from './components/NotificationBell';
 import { useLanguage } from './i18n/LanguageContext';
 import { storageService } from './services/storageService';
 import {
@@ -21,10 +22,13 @@ import {
   type BrandScope,
 } from './utils/brandScope';
 import { createPendingSaves, planUnloadSaves } from './utils/pendingSaves';
+import { browserNotifyCandidates, buildNotifications, type AppNotification } from './utils/notifications';
+import { BROWSER_NOTIFY_KEY, readShownKeys, writeShownKeys } from './utils/browserNotify';
 import type {
   ActiveSection,
   BrandProfile,
   ContentPack,
+  PlanEntry,
   QueueStatus,
 } from './types/content';
 
@@ -53,6 +57,10 @@ export default function App() {
   const [hydrateError, setHydrateError] = useState<string | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
   const [health, setHealth] = useState<HealthFlags>({});
+  const [entries, setEntries] = useState<PlanEntry[]>([]);
+  const [reads, setReads] = useState<string[]>([]);
+  const [now, setNow] = useState(() => new Date());
+  const [focusEntryId, setFocusEntryId] = useState<string | null>(null);
   const saveTimersRef = useRef<Map<string, number>>(new Map());
   const pendingSavesRef = useRef(createPendingSaves());
   const inFlightSavesRef = useRef<Map<string, Promise<boolean>>>(new Map());
@@ -130,13 +138,17 @@ export default function App() {
   const hydrate = useCallback(async () => {
     setHydrateError(null);
     try {
-      const [loadedBrands, loadedPacks, storedBrandId] = await Promise.all([
+      const [loadedBrands, loadedPacks, storedBrandId, loadedEntries, loadedReads] = await Promise.all([
         storageService.listBrands(),
         storageService.listPacks(),
         storageService.getActiveBrandId(),
+        storageService.listPlanEntries(),
+        storageService.getNotificationReads(),
       ]);
       setBrands(loadedBrands);
       setPacks(loadedPacks);
+      setEntries(loadedEntries);
+      setReads(loadedReads);
       const validActive =
         storedBrandId && loadedBrands.some((b) => b.id === storedBrandId)
           ? storedBrandId
@@ -168,6 +180,33 @@ export default function App() {
       )
       .catch(() => setHealth({}));
   }, []);
+
+  // One clock for the whole app: Today, the calendar and the notification bell recompute every minute.
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const notifications = useMemo(() => buildNotifications({ packs, entries, reads }, now), [packs, entries, reads, now]);
+
+  // Optional system notifications, only while this tab is open; each key is shown once.
+  useEffect(() => {
+    if (!isHydrated || typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+    try {
+      if (window.localStorage.getItem(BROWSER_NOTIFY_KEY) !== 'on') return;
+    } catch {
+      return;
+    }
+    const shown = readShownKeys();
+    const fresh = browserNotifyCandidates(notifications, shown);
+    if (fresh.length === 0) return;
+    for (const n of fresh) {
+      const brand = brands.find((b) => b.id === n.brandId)?.name ?? '';
+      new Notification(notificationLabel(n), { body: [brand, n.title].filter(Boolean).join(' · '), tag: n.key });
+      shown.add(n.key);
+    }
+    writeShownKeys(shown);
+  }, [notifications, isHydrated, brands]);
 
   useEffect(() => {
     // Closing or reloading the tab does not wait for the debounce or a React unmount.
@@ -237,6 +276,52 @@ export default function App() {
     if (scope !== 'all') handleSelectBrand(scope);
   };
 
+  function notificationLabel(n: AppNotification): string {
+    return {
+      due: t.journal.notifDue,
+      overdue: t.journal.notifOverdue,
+      outlier: t.journal.notifOutlier,
+      suggestions: t.journal.notifSuggestions,
+    }[n.kind];
+  }
+
+  const handleMarkRead = async (keys: string[]) => {
+    if (keys.length === 0) return;
+    setReads((prev) => [...prev.filter((k) => !keys.includes(k)), ...keys]);
+    try {
+      setReads(await storageService.markNotificationsRead(keys));
+    } catch {
+      // The read mark stays in memory; it is sent again with the next click.
+    }
+  };
+
+  const handleSaveEntry = async (entry: Partial<PlanEntry>): Promise<PlanEntry> => {
+    const saved = entry.id
+      ? await storageService.updatePlanEntry(entry as PlanEntry)
+      : await storageService.createPlanEntry(entry);
+    setEntries((prev) => (prev.some((e) => e.id === saved.id) ? prev.map((e) => (e.id === saved.id ? saved : e)) : [saved, ...prev]));
+    return saved;
+  };
+
+  const handleDeleteEntry = async (id: string) => {
+    await storageService.deletePlanEntry(id);
+    setEntries((prev) => prev.filter((e) => e.id !== id));
+  };
+
+  const openEntryInCalendar = (entryId: string) => {
+    const entry = entries.find((e) => e.id === entryId);
+    if (entry) setBrandScope((scope) => scopeForOpenedPack(scope, entry.brandId));
+    setFocusEntryId(entryId);
+    navigate('calendar');
+  };
+
+  const openNotification = (n: AppNotification) => {
+    void handleMarkRead([n.key]);
+    if (n.target.packId) openPackInQueue(n.target.packId);
+    else if (n.target.entryId) openEntryInCalendar(n.target.entryId);
+    else if (n.target.section === 'today') navigate('today');
+  };
+
   const openPackInQueue = (packId: string) => {
     const pack = packs.find((p) => p.id === packId);
     if (pack) setBrandScope((scope) => scopeForOpenedPack(scope, pack.brandId));
@@ -264,6 +349,7 @@ export default function App() {
       }
       return next;
     });
+    setEntries((prev) => prev.filter((e) => e.brandId !== brandId));
     setPacks((prev) => {
       const next = prev.filter((p) => p.brandId !== brandId);
       if (selectedPackId && !next.some((p) => p.id === selectedPackId)) {
@@ -363,6 +449,7 @@ export default function App() {
     const { brands: nextBrands, packs: nextPacks } = await storageService.resetDemoData();
     setBrands(nextBrands);
     setPacks(nextPacks);
+    setEntries([]);
     setBrandScope('all');
     if (nextBrands[0]) handleSelectBrand(nextBrands[0].id);
     setSelectedPackId(nextPacks[0]?.id ?? null);
@@ -433,6 +520,16 @@ export default function App() {
         onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
+        bell={
+          <NotificationBell
+            notifications={notifications}
+            brands={brands}
+            collapsed={sidebarCollapsed}
+            label={notificationLabel}
+            onOpen={openNotification}
+            onMarkAllRead={() => void handleMarkRead(notifications.filter((n) => !n.read).map((n) => n.key))}
+          />
+        }
       />
 
       <div
@@ -484,7 +581,12 @@ export default function App() {
               packs={packs}
               brandScope={brandScope}
               health={health}
+              now={now}
+              entries={entries}
               onOpenPack={openPackInQueue}
+              onOpenEntry={openEntryInCalendar}
+              onSaveEntry={handleSaveEntry}
+              activeBrandId={activeBrandId}
               onNavigate={navigate}
             />
           )}
@@ -540,6 +642,13 @@ export default function App() {
               onSelectBrandFilter={handleSelectScope}
               onSelectScheduledPack={openPackInQueue}
               zernioConfigured={health.zernioConfigured}
+              entries={entries}
+              now={now}
+              activeBrandId={activeBrandId}
+              onSaveEntry={handleSaveEntry}
+              onDeleteEntry={handleDeleteEntry}
+              focusEntryId={focusEntryId}
+              onFocusHandled={() => setFocusEntryId(null)}
             />
           )}
 

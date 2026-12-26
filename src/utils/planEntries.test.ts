@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canChangeEntryStatus, entryTime, sanitizePlanEntry } from './planEntries';
+import { canChangeEntryStatus, entryTime, fromLocalInputValue, sanitizePlanEntry, toLocalInputValue } from './planEntries';
 
 const NOW = '2026-12-26T09:00:00.000Z';
 const base = { id: 'e1', brandId: 'b1', platform: 'x', status: 'planned', plannedFor: '2026-12-27T18:00:00.000Z', title: ' Launch post ', note: '', source: 'plan' };
@@ -65,4 +65,12 @@ test('entryTime: planned uses plannedFor, posted uses postedAt then plannedFor, 
   assert.equal(entryTime({ status: 'posted', plannedFor: 'A', postedAt: 'B' }), 'B');
   assert.equal(entryTime({ status: 'posted', plannedFor: 'A' }), 'A');
   assert.equal(entryTime({ status: 'skipped', plannedFor: 'A' }), undefined);
+});
+
+test('datetime-local values round-trip through local time', () => {
+  const iso = new Date(2026, 11, 27, 18, 5).toISOString();
+  assert.equal(toLocalInputValue(iso), '2026-12-27T18:05');
+  assert.equal(fromLocalInputValue('2026-12-27T18:05'), iso);
+  assert.equal(fromLocalInputValue(''), undefined);
+  assert.equal(toLocalInputValue(undefined), '');
 });

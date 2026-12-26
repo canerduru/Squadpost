@@ -69,6 +69,8 @@ import { isHttpUrl } from '../utils/posting';
 import { planProblemText, publishErrorText, publishTargetLabel, publishWarningText } from '../utils/publishErrors';
 import { availableTargets, type PublishTarget } from '../utils/publishPlan';
 import { CarouselRenderer } from './CarouselRenderer';
+import { AiLabelNote } from './AiLabelNote';
+import { aiLabelReminder } from '../utils/aiLabel';
 import { ConfirmBox } from './ConfirmBox';
 import { PackOverview } from './PackOverview';
 import { ProductionPanel } from './ProductionPanel';
@@ -151,6 +153,7 @@ export function ApprovalQueue({
   const [schedulePopoverOpen, setSchedulePopoverOpen] = useState(false);
   const [pendingRisks, setPendingRisks] = useState<PublishRisk[] | null>(null);
   const [confirmUnmarkPosted, setConfirmUnmarkPosted] = useState(false);
+  const [confirmMarkPosted, setConfirmMarkPosted] = useState(false);
   const [confirmDeletePack, setConfirmDeletePack] = useState(false);
   const [scheduleInput, setScheduleInput] = useState<string>(() => getDefaultScheduleInputValue());
   const [scheduleTargets, setScheduleTargets] = useState<PublishTarget[]>([]);
@@ -240,6 +243,7 @@ export function ApprovalQueue({
     setSchedulePopoverOpen(false);
     setCopiedXPost(false);
     setConfirmUnmarkPosted(false);
+    setConfirmMarkPosted(false);
     setConfirmDeletePack(false);
     setPlanMenuOpen(false);
     setFormatMenuOpen(false);
@@ -2358,6 +2362,23 @@ export function ApprovalQueue({
                       <span>{t.queue.rejectButton}</span>
                     </button>
                   )}
+                  {confirmMarkPosted && (
+                    <ConfirmBox
+                      message={
+                        <div className="space-y-1.5">
+                          <span className="block">{t.journal.markPostedConfirm}</span>
+                          <AiLabelNote {...aiLabelReminder(selectedPack, selectedBrand)} />
+                        </div>
+                      }
+                      confirmLabel={t.journal.markPostedConfirmButton}
+                      onCancel={() => setConfirmMarkPosted(false)}
+                      onConfirm={() => {
+                        setConfirmMarkPosted(false);
+                        void changeStatus('posted', t.queue.noticePosted);
+                        setShowOverview(true);
+                      }}
+                    />
+                  )}
                   {hasAction('unmarkPosted') &&
                     (confirmUnmarkPosted ? (
                       <ConfirmBox
@@ -2444,8 +2465,13 @@ export function ApprovalQueue({
                                   setPlanMenuOpen(false);
                                   if (item.action === 'schedule') handleOpenSchedulePopover();
                                   if (item.action === 'markPosted') {
-                                    void changeStatus('posted', t.queue.noticePosted);
-                                    setShowOverview(true);
+                                    const reminder = aiLabelReminder(selectedPack, selectedBrand);
+                                    if (reminder.post || reminder.profile) {
+                                      setConfirmMarkPosted(true);
+                                    } else {
+                                      void changeStatus('posted', t.queue.noticePosted);
+                                      setShowOverview(true);
+                                    }
                                   }
                                 }}
                                 className="block w-full rounded-lg px-3 py-2 text-left transition-colors enabled:hover:bg-[#181F2E] disabled:cursor-not-allowed"

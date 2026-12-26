@@ -1,11 +1,12 @@
-import { ArrowRight, ArrowUpRight, Info, Map as MapIcon, Plus } from 'lucide-react';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { ArrowRight, ArrowUpRight, Info, Map as MapIcon, NotebookPen, Plus } from 'lucide-react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
-import type { ActiveSection, BrandProfile, ContentPack } from '../types/content';
+import type { ActiveSection, BrandProfile, ContentPack, PlanEntry, PlanPlatform } from '../types/content';
 import type { BrandScope } from '../utils/brandScope';
 import { isHttpUrl } from '../utils/posting';
 import { buildTodayView, type CheckState, type NextStep } from '../utils/todayView';
 import { Chip, NEUTRAL_CHIP_CLASS, StatusChip } from './StatusChip';
+import { PlanEntryForm } from './PlanEntryForm';
 
 export interface HealthFlags {
   geminiConfigured?: boolean;
@@ -17,7 +18,12 @@ interface TodayViewProps {
   packs: ContentPack[];
   brandScope: BrandScope;
   health: HealthFlags;
+  now: Date;
+  entries: PlanEntry[];
+  activeBrandId: string;
   onOpenPack: (packId: string) => void;
+  onOpenEntry: (entryId: string) => void;
+  onSaveEntry: (entry: Partial<PlanEntry>) => Promise<PlanEntry>;
   onNavigate: (section: ActiveSection) => void;
 }
 
@@ -54,19 +60,33 @@ const firstPostedLink = (pack: ContentPack) =>
     (url): url is string => Boolean(url && isHttpUrl(url)),
   );
 
-export function TodayView({ brands, packs, brandScope, health, onOpenPack, onNavigate }: TodayViewProps) {
+export function TodayView({
+  brands,
+  packs,
+  brandScope,
+  health,
+  now,
+  entries,
+  activeBrandId,
+  onOpenPack,
+  onOpenEntry,
+  onSaveEntry,
+  onNavigate,
+}: TodayViewProps) {
   const { language, t, fmt } = useLanguage();
   const locale = language === 'TR' ? 'tr-TR' : 'en-US';
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 60_000);
-    return () => window.clearInterval(timer);
-  }, []);
+  const [logOpen, setLogOpen] = useState(false);
 
   const view = useMemo(
-    () => buildTodayView({ packs, brands, scope: brandScope, now, ...health }),
-    [packs, brands, brandScope, now, health],
+    () => buildTodayView({ packs, brands, scope: brandScope, now, entries, ...health }),
+    [packs, brands, brandScope, now, entries, health],
   );
+  const entryPlatform: Record<PlanPlatform, string> = {
+    x: t.journal.platformX,
+    carousel: t.journal.platformCarousel,
+    reels: t.journal.platformReels,
+    other: t.journal.platformOther,
+  };
   const brandMap = useMemo(() => new Map(brands.map((b) => [b.id, b])), [brands]);
   const time = (iso: string) => new Date(iso).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
   const brandCount = brandScope === 'all' ? brands.length : 1;
@@ -89,7 +109,7 @@ export function TodayView({ brands, packs, brandScope, health, onOpenPack, onNav
           title: fmt(t.today.nextPostTodayTitle, { count: step.count, time: time(step.at) }),
           body: t.today.nextPostTodayBody,
           action: t.today.nextPostTodayAction,
-          run: () => onOpenPack(step.packId),
+          run: () => (step.packId ? onOpenPack(step.packId) : step.entryId ? onOpenEntry(step.entryId) : onNavigate('calendar')),
         };
       case 'reviewDrafts':
         return {
@@ -130,6 +150,14 @@ export function TodayView({ brands, packs, brandScope, health, onOpenPack, onNav
         <div className="flex items-center gap-2">
           <button
             type="button"
+            onClick={() => setLogOpen(true)}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#374561] bg-[#181F2E] px-3.5 text-sm font-medium text-[#F1F5F9] transition-colors hover:border-[#4B5B7C]"
+          >
+            <NotebookPen className="h-4 w-4" />
+            <span>{t.journal.quickLog}</span>
+          </button>
+          <button
+            type="button"
             onClick={() => onNavigate('cockpit')}
             className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#374561] bg-[#181F2E] px-3.5 text-sm font-medium text-[#F1F5F9] transition-colors hover:border-[#4B5B7C]"
           >
@@ -146,6 +174,16 @@ export function TodayView({ brands, packs, brandScope, health, onOpenPack, onNav
           </button>
         </div>
       </div>
+
+      {logOpen && (
+        <PlanEntryForm
+          mode="log"
+          brands={brands}
+          defaultBrandId={brandScope !== 'all' ? brandScope : activeBrandId}
+          onSubmit={onSaveEntry}
+          onClose={() => setLogOpen(false)}
+        />
+      )}
 
       <section className="flex flex-wrap items-center gap-4 rounded-xl border border-[#1E3F73] bg-gradient-to-b from-[#121B2E] to-[#111827] px-5 py-4">
         <span className="rounded-md border border-[#1E3F73] px-2 py-0.5 font-mono text-xs text-[#93C5FD]">{t.today.nextStepTag}</span>
@@ -221,7 +259,8 @@ export function TodayView({ brands, packs, brandScope, health, onOpenPack, onNav
           <Card
             title={
               <>
-                {t.today.plannedHeading} <span className="font-mono text-sm font-normal text-[#7C8EA6]">{view.plannedToday.length}</span>
+                {t.today.plannedHeading}{' '}
+                <span className="font-mono text-sm font-normal text-[#7C8EA6]">{view.plannedToday.length + view.entriesToday.length}</span>
               </>
             }
             aside={
@@ -232,7 +271,7 @@ export function TodayView({ brands, packs, brandScope, health, onOpenPack, onNav
               )
             }
           >
-            {view.plannedToday.length === 0 ? (
+            {view.plannedToday.length + view.entriesToday.length === 0 ? (
               <p className="px-4 py-5 text-sm text-[#94A3B8]">{t.today.plannedEmpty}</p>
             ) : (
               <ul className="divide-y divide-[#232C3F]">
@@ -276,6 +315,47 @@ export function TodayView({ brands, packs, brandScope, health, onOpenPack, onNav
                           <span>{t.today.viewPost}</span>
                           <ArrowUpRight className="h-3.5 w-3.5" />
                         </a>
+                      )}
+                    </li>
+                  );
+                })}
+                {view.entriesToday.map((entry) => {
+                  const brand = brandMap.get(entry.brandId);
+                  const at = entry.status === 'posted' ? (entry.postedAt ?? entry.plannedFor) : entry.plannedFor;
+                  return (
+                    <li key={entry.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3.5">
+                      <span className="rounded-md border border-dashed border-[#374561] bg-[#0B0E14] px-2 py-1 font-mono text-sm text-[#F1F5F9]">
+                        {at ? time(at) : '--:--'}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2 text-sm">
+                          <BrandDot color={brand?.accentColor} />
+                          <span className="text-[#CBD5E1]">{brand?.name ?? t.common.unknownBrand}</span>
+                          <Chip className="border-dashed border-[#64748B] text-[#CBD5E1]">{t.journal.planTag}</Chip>
+                          <Chip className={entry.status === 'posted' ? 'border-[#3D2F6E] bg-[#1F1838] text-[#C4B5FD]' : 'border-[#1E3F73] bg-[#0F1F3A] text-[#93C5FD]'}>
+                            {entry.status === 'posted' ? t.journal.statusPosted : t.journal.statusPlanned}
+                          </Chip>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onOpenEntry(entry.id)}
+                          className="mt-1 block max-w-full text-left line-clamp-2 text-[15px] font-semibold text-[#F1F5F9] hover:text-[#93C5FD]"
+                        >
+                          {entry.title}
+                        </button>
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          <Chip className={NEUTRAL_CHIP_CLASS}>{entryPlatform[entry.platform]}</Chip>
+                        </div>
+                      </div>
+                      {entry.status === 'posted' && entry.link && isHttpUrl(entry.link) ? (
+                        <a href={entry.link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[13px] font-medium text-[#93C5FD] hover:underline">
+                          <span>{t.today.viewPost}</span>
+                          <ArrowUpRight className="h-3.5 w-3.5" />
+                        </a>
+                      ) : (
+                        <button type="button" onClick={() => onOpenEntry(entry.id)} className="text-[13px] font-medium text-[#93C5FD] hover:underline">
+                          {t.journal.openInCalendar}
+                        </button>
                       )}
                     </li>
                   );

@@ -10,6 +10,7 @@ import {
   Settings,
   X,
 } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
 import type { UILanguage } from '../i18n/translations';
 import type { ActiveSection, BrandProfile } from '../types/content';
@@ -28,6 +29,7 @@ interface SidebarProps {
   onToggleCollapse: () => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
+  bell?: ReactNode;
 }
 
 export function Sidebar({
@@ -42,6 +44,7 @@ export function Sidebar({
   onToggleCollapse,
   mobileOpen,
   onCloseMobile,
+  bell,
 }: SidebarProps) {
   const { language, setLanguage, t } = useLanguage();
 
@@ -89,6 +92,8 @@ export function Sidebar({
         onManageBrands={() => go('brands')}
         compact={compact}
       />
+
+      {bell && <div className="mt-2">{bell}</div>}
 
       <nav aria-label={t.nav.workspaceLabel} className="mt-3 flex-1 space-y-0.5">
         {navItems.map((item) => {
