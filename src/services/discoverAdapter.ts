@@ -27,7 +27,7 @@ export interface SavedWithFacts extends SavedItem {
 
 export type AdaptResult = { kind: 'ideas'; ideas: PostIdea[] } | { kind: 'episodes'; suggestions: EpisodeSuggestion[] };
 
-async function call<T>(url: string, init?: { method?: string; body?: unknown }): Promise<T> {
+export async function call<T>(url: string, init?: { method?: string; body?: unknown }): Promise<T> {
   const response = await fetch(url, {
     method: init?.method ?? 'GET',
     headers: { 'Content-Type': 'application/json' },

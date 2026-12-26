@@ -72,6 +72,8 @@ import { CarouselRenderer } from './CarouselRenderer';
 import { AiLabelNote } from './AiLabelNote';
 import { aiLabelReminder } from '../utils/aiLabel';
 import { ConfirmBox } from './ConfirmBox';
+import { TimeChips } from './TimeChips';
+import { toLocalInputValue } from '../utils/planEntries';
 import { PackOverview } from './PackOverview';
 import { ProductionPanel } from './ProductionPanel';
 import { PublishReview } from './PublishReview';
@@ -2510,6 +2512,15 @@ export function ApprovalQueue({
                               setPendingRisks(null);
                             }}
                             className="w-full rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] px-2.5 py-1.5 font-mono text-xs text-[#111111] focus:border-[#111111] focus:bg-white focus:outline-none"
+                          />
+                          <TimeChips
+                            brand={selectedBrand}
+                            platform={scheduleTargets[0] ?? availableTargets(selectedPack)[0] ?? 'x'}
+                            day={scheduleInput.slice(0, 10)}
+                            onPick={(iso) => {
+                              setScheduleInput(toLocalInputValue(iso));
+                              setPendingRisks(null);
+                            }}
                           />
                         </div>
                         <fieldset>

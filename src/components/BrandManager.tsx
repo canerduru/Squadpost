@@ -6,6 +6,7 @@ import { publishAdapter, type ZernioAccountView } from '../services/publishAdapt
 import { renderAdapter } from '../services/renderAdapter';
 import { CastEditor } from './CastEditor';
 import VisualWorldPanel from './VisualWorldPanel';
+import { AudienceSection } from './AudienceSection';
 import { ConfirmBox } from './ConfirmBox';
 import { isBrandDraftDirty } from '../utils/brandDraft';
 import type {
@@ -1094,6 +1095,8 @@ export function BrandManager({
                 className="w-full rounded-lg border border-[#EAEAEA] bg-white px-3 py-2 text-sm text-[#111111] focus:border-[#111111] focus:outline-none"
               />
             </section>
+
+            <AudienceSection draft={draft} setDraft={setDraft} commitDraft={commitDraft} />
 
             {/* voice.md Editor */}
             <section className="p-6 space-y-3">

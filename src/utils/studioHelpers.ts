@@ -1874,3 +1874,7 @@ export function getWeeklyBrandCoverage(
     };
   });
 }
+
+// Flash-Lite estimates (spec §6): audience draft ~5k in / 0.8k out, daily suggestions ~3k in / 1.2k out per brand.
+export const AUDIENCE_DRAFT_USD_ESTIMATE = 0.004;
+export const DAILY_SUGGESTION_USD_ESTIMATE = 0.004;

@@ -13,6 +13,9 @@ import { NotificationBell } from './components/NotificationBell';
 import { DiscoverView } from './components/DiscoverView';
 import type { CreateSeed } from './components/DiscoverSaved';
 import { discoverAdapter } from './services/discoverAdapter';
+import { suggestionsAdapter } from './services/suggestionsAdapter';
+import { TodaySuggestions, type SuggestionsNote } from './components/TodaySuggestions';
+import { dayInZone } from './utils/postingTimes';
 import { useLanguage } from './i18n/LanguageContext';
 import { storageService } from './services/storageService';
 import {
@@ -28,6 +31,7 @@ import { createPendingSaves, planUnloadSaves } from './utils/pendingSaves';
 import { browserNotifyCandidates, buildNotifications, type AppNotification } from './utils/notifications';
 import { BROWSER_NOTIFY_KEY, readShownKeys, writeShownKeys } from './utils/browserNotify';
 import type {
+  DailySuggestionSet,
   ActiveSection,
   BrandProfile,
   ContentPack,
@@ -46,6 +50,16 @@ function readStoredScopeMode(): string | null {
     return null;
   }
 }
+
+const SUGGESTIONS_DAY_KEY = 'squadpost.v1.suggestionsDay';
+
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return url;
+  }
+};
 
 export default function App() {
   const { t } = useLanguage();
@@ -67,6 +81,9 @@ export default function App() {
   const [focusEntryId, setFocusEntryId] = useState<string | null>(null);
   const [alerts, setAlerts] = useState<DiscoverAlert[]>([]);
   const [createSeed, setCreateSeed] = useState<CreateSeed | null>(null);
+  const [suggestionSets, setSuggestionSets] = useState<DailySuggestionSet[]>([]);
+  const [suggestionsBusy, setSuggestionsBusy] = useState(false);
+  const [suggestionsNote, setSuggestionsNote] = useState<SuggestionsNote>(null);
   const saveTimersRef = useRef<Map<string, number>>(new Map());
   const pendingSavesRef = useRef(createPendingSaves());
   const inFlightSavesRef = useRef<Map<string, Promise<boolean>>>(new Map());
@@ -205,13 +222,54 @@ export default function App() {
     if (isHydrated) loadAlerts();
   }, [isHydrated, now, loadAlerts]);
 
+  // Daily suggestions: read today's sets on open; generate once on the first open of a local day (only brands switched on).
+  const loadSuggestions = useCallback(async (generate: boolean) => {
+    setSuggestionsBusy(generate);
+    try {
+      const body = generate ? await suggestionsAdapter.generateDaily() : { ...(await suggestionsAdapter.listDaily()), failed: [] };
+      setSuggestionSets(body.sets);
+      setSuggestionsNote(body.failed.length ? { kind: 'failed', brandIds: body.failed.map((f) => f.brandId) } : null);
+    } catch (err) {
+      if ((err as { code?: string }).code === 'gemini_key_missing') setSuggestionsNote({ kind: 'keyMissing' });
+    } finally {
+      setSuggestionsBusy(false);
+    }
+  }, []);
+  const enabledSuggestionBrands = brands.filter((b) => b.customMetadata?.dailySuggestions === 'on').length;
+  useEffect(() => {
+    if (!isHydrated) return;
+    const today = dayInZone(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone);
+    let firstToday = false;
+    try {
+      firstToday = window.localStorage.getItem(SUGGESTIONS_DAY_KEY) !== today;
+      if (firstToday && enabledSuggestionBrands > 0) window.localStorage.setItem(SUGGESTIONS_DAY_KEY, today);
+    } catch {
+      firstToday = false;
+    }
+    void loadSuggestions(firstToday && enabledSuggestionBrands > 0);
+    // Runs once after hydration; the button covers later runs.
+  }, [isHydrated]);
+
+  const setSuggestionStatus = async (brandId: string, itemId: string, status: 'skipped' | 'planned' | 'opened') => {
+    const updated = await suggestionsAdapter.setStatus(brandId, itemId, status);
+    setSuggestionSets((sets) => sets.map((s) => (s.brandId === updated.brandId && s.day === updated.day ? updated : s)));
+  };
+
   const notifications = useMemo(
     () =>
       buildNotifications(
-        { packs, entries, reads, alerts: alerts.map((a) => ({ brandId: a.brandId, videoId: a.videoId, title: a.title, foundAt: a.foundAt })) },
+        {
+          packs,
+          entries,
+          reads,
+          alerts: alerts.map((a) => ({ brandId: a.brandId, videoId: a.videoId, title: a.title, foundAt: a.foundAt })),
+          suggestions: suggestionSets
+            .filter((s) => s.items.length > 0)
+            .map((s) => ({ brandId: s.brandId, day: s.day, count: s.items.length, createdAt: s.createdAt })),
+        },
         now,
       ),
-    [packs, entries, reads, alerts, now],
+    [packs, entries, reads, alerts, suggestionSets, now],
   );
 
   // Optional system notifications, only while this tab is open; each key is shown once.
@@ -620,6 +678,30 @@ export default function App() {
               onSaveEntry={handleSaveEntry}
               activeBrandId={activeBrandId}
               onNavigate={navigate}
+              suggestionsSlot={
+                <TodaySuggestions
+                  brands={brands}
+                  sets={brandScope === 'all' ? suggestionSets : suggestionSets.filter((s) => s.brandId === brandScope)}
+                  enabledCount={enabledSuggestionBrands}
+                  busy={suggestionsBusy}
+                  note={suggestionsNote}
+                  now={now}
+                  onGenerate={() => void loadSuggestions(true)}
+                  onStatus={setSuggestionStatus}
+                  onOpenInCreate={(brandId, item) => {
+                    void setSuggestionStatus(brandId, item.id, 'opened').catch(() => {});
+                    openInCreate({
+                      brandId,
+                      idea: {
+                        angle: item.angle,
+                        core: `${item.topic}\n${item.hook}`,
+                        ...(item.sourceUrl ? { source: { topic: item.topic, title: hostOf(item.sourceUrl), url: item.sourceUrl } } : {}),
+                      },
+                    });
+                  }}
+                  onSaveEntry={handleSaveEntry}
+                />
+              }
             />
           )}
 

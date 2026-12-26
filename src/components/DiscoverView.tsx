@@ -138,13 +138,13 @@ export function DiscoverView({ brands, brandId, onSelectBrand, youtubeConfigured
   const searchPanel = (
     <Card title={t.discover.searchHeading} hint={t.discover.shortsOnly}>
       <form
-        className="grid grid-cols-2 gap-3 px-4 py-3 md:grid-cols-[minmax(0,1.2fr)_minmax(0,2fr)_auto_auto_auto]"
+        className="flex flex-wrap items-end gap-3 px-4 py-3"
         onSubmit={(e) => {
           e.preventDefault();
           void search();
         }}
       >
-        <label className="space-y-1">
+        <label className="min-w-[11rem] flex-1 space-y-1">
           <span className={LABEL}>{t.discover.searchBrand}</span>
           <select value={brand.id} onChange={(e) => onSelectBrand(e.target.value)} className={FIELD}>
             {brands.map((b) => (
@@ -154,7 +154,7 @@ export function DiscoverView({ brands, brandId, onSelectBrand, youtubeConfigured
             ))}
           </select>
         </label>
-        <label className="space-y-1">
+        <label className="min-w-[14rem] flex-[2] space-y-1">
           <span className={LABEL}>{t.discover.searchQuery}</span>
           <input value={query} maxLength={100} onChange={(e) => setQuery(e.target.value)} placeholder={t.discover.searchQueryPlaceholder} className={FIELD} />
         </label>
@@ -176,7 +176,7 @@ export function DiscoverView({ brands, brandId, onSelectBrand, youtubeConfigured
           <span className={LABEL}>{t.discover.searchLanguage}</span>
           <input value={lang} maxLength={2} onChange={(e) => setLang(e.target.value.toLowerCase())} className={`${FIELD} w-20 font-mono`} />
         </label>
-        <div className="col-span-2 flex flex-wrap items-center gap-3 md:col-span-5">
+        <div className="flex w-full flex-wrap items-center gap-3">
           <button type="submit" disabled={searching} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#2563EB] px-4 text-sm font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-60">
             {searching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
             <span>{searching ? t.discover.searching : t.discover.searchButton}</span>
@@ -290,8 +290,8 @@ export function DiscoverView({ brands, brandId, onSelectBrand, youtubeConfigured
           if (channelInput.trim()) void follow(channelInput.trim());
         }}
       >
-        <input value={channelInput} onChange={(e) => setChannelInput(e.target.value)} placeholder={t.discover.channelInput} aria-label={t.discover.channelInput} className={FIELD} />
-        <button type="submit" disabled={!channelInput.trim() || busy !== null} className={SMALL_BUTTON}>
+        <input value={channelInput} onChange={(e) => setChannelInput(e.target.value)} placeholder={t.discover.channelInput} aria-label={t.discover.channelInput} className={`${FIELD} min-w-0`} />
+        <button type="submit" disabled={!channelInput.trim() || busy !== null} className={`${SMALL_BUTTON} shrink-0 whitespace-nowrap`}>
           {t.discover.channelAdd}
         </button>
       </form>

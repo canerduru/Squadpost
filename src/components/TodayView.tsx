@@ -26,6 +26,7 @@ interface TodayViewProps {
   onOpenEntry: (entryId: string) => void;
   onSaveEntry: (entry: Partial<PlanEntry>) => Promise<PlanEntry>;
   onNavigate: (section: ActiveSection) => void;
+  suggestionsSlot?: ReactNode;
 }
 
 const CHECK_CHIP: Record<CheckState, string> = {
@@ -73,6 +74,7 @@ export function TodayView({
   onOpenEntry,
   onSaveEntry,
   onNavigate,
+  suggestionsSlot,
 }: TodayViewProps) {
   const { language, t, fmt } = useLanguage();
   const locale = language === 'TR' ? 'tr-TR' : 'en-US';
@@ -204,6 +206,7 @@ export function TodayView({
 
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-5 min-w-0">
+          {suggestionsSlot}
           <Card
             title={
               <>

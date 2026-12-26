@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
 import type { BrandProfile, PlanEntry, PlanEntryStatus, PlanPlatform } from '../types/content';
 import { aiLabelReminder } from '../utils/aiLabel';
@@ -13,6 +13,7 @@ import {
 } from '../utils/planEntries';
 import { AiLabelNote } from './AiLabelNote';
 import { ConfirmBox } from './ConfirmBox';
+import { TimeChips } from './TimeChips';
 
 export type PlanEntryFormMode = 'plan' | 'log' | 'edit';
 
@@ -21,8 +22,6 @@ interface PlanEntryFormProps {
   brands: BrandProfile[];
   defaultBrandId: string;
   initial?: Partial<PlanEntry>;
-  // Extra controls under the time field (the posting time suggestions of slice c).
-  timeHelper?: (brandId: string, platform: PlanPlatform, setTime: (iso: string) => void) => ReactNode;
   onSubmit: (entry: Partial<PlanEntry>) => Promise<PlanEntry>;
   onDelete?: (id: string) => Promise<void>;
   onClose: () => void;
@@ -31,7 +30,7 @@ interface PlanEntryFormProps {
 const FIELD = 'w-full rounded-lg border border-[#232C3F] bg-[#0B0E14] px-3 py-2 text-sm text-[#F1F5F9] focus:border-[#3B82F6] focus:outline-none';
 const LABEL = 'block text-[13px] font-medium text-[#CBD5E1]';
 
-export function PlanEntryForm({ mode, brands, defaultBrandId, initial, timeHelper, onSubmit, onDelete, onClose }: PlanEntryFormProps) {
+export function PlanEntryForm({ mode, brands, defaultBrandId, initial, onSubmit, onDelete, onClose }: PlanEntryFormProps) {
   const { t } = useLanguage();
   const [brandId, setBrandId] = useState(initial?.brandId ?? defaultBrandId ?? brands[0]?.id ?? '');
   const [platform, setPlatform] = useState<PlanPlatform>(initial?.platform ?? 'x');
@@ -143,7 +142,7 @@ export function PlanEntryForm({ mode, brands, defaultBrandId, initial, timeHelpe
           <label className="space-y-1">
             <span className={LABEL}>{t.journal.fieldPlannedFor}</span>
             <input type="datetime-local" value={plannedFor} onChange={(e) => setPlannedFor(e.target.value)} className={`${FIELD} font-mono`} />
-            {timeHelper?.(brandId, platform, (iso) => setPlannedFor(toLocalInputValue(iso)))}
+            <TimeChips brand={brand} platform={platform} day={plannedFor.slice(0, 10)} onPick={(iso) => setPlannedFor(toLocalInputValue(iso))} />
           </label>
         )}
         {showPostedFields && (
