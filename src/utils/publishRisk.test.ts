@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assessCadenceRisks, assessContentRisks, evaluateScheduleGate } from './publishRisk';
-import type { ContentPack } from '../types/content';
+import type { ContentPack, PlanEntry } from '../types/content';
 
 const pack = (id: string, extra: Partial<ContentPack> = {}): ContentPack => ({
   id,
@@ -148,4 +148,47 @@ test('evaluateScheduleGate only weighs the posts being scheduled', () => {
   const both = pack('q', { xPost: x('new'), carousel: carousel('q') });
   assert.equal(evaluateScheduleGate(both, busyX, WHEN, false).blocked, true);
   assert.equal(evaluateScheduleGate(both, busyX, WHEN, false, ['carousel']).blocked, false, 'no X post is being scheduled');
+});
+
+const entry = (id: string, extra: Partial<PlanEntry> = {}): PlanEntry => ({
+  id,
+  brandId: 'b1',
+  platform: 'x',
+  status: 'planned',
+  plannedFor: '2026-12-20T08:00:00.000Z',
+  title: id,
+  note: '',
+  source: 'plan',
+  createdAt: 'c',
+  updatedAt: 'u',
+  ...extra,
+});
+
+test('cadence: planned and posted plan entries of the same brand count; skipped, other and other brands do not', () => {
+  const entries = [
+    entry('e1'),
+    entry('e2', { status: 'posted', plannedFor: undefined, postedAt: '2026-12-20T12:00:00.000Z' }),
+    entry('e3', { plannedFor: '2026-12-21T06:00:00.000Z' }),
+    entry('e4', { status: 'skipped' }),
+    entry('e5', { platform: 'other' }),
+    entry('e6', { brandId: 'b2' }),
+    entry('e7', { plannedFor: '2026-12-22T12:00:00.000Z' }),
+  ];
+  assert.deepEqual(assessCadenceRisks(pack('p', { xPost: x('new') }), [], WHEN, entries), [
+    { rule: 'cadence', severity: 'red', platform: 'x', count: 4, limit: 3 },
+  ]);
+  assert.deepEqual(assessCadenceRisks(pack('p', { xPost: x('new') }), [], WHEN, entries.slice(1)), []);
+});
+
+test('cadence: carousel and reels entries count as Instagram posts', () => {
+  const entries = [entry('e1', { platform: 'carousel' }), entry('e2', { platform: 'reels' })];
+  assert.deepEqual(assessCadenceRisks(pack('p', { carousel: carousel('c') }), [], WHEN, entries), [
+    { rule: 'cadence', severity: 'red', platform: 'carousel', count: 3, limit: 2 },
+  ]);
+});
+
+test('evaluateScheduleGate passes plan entries to the cadence rule', () => {
+  const entries = [entry('e1'), entry('e2'), entry('e3')];
+  assert.equal(evaluateScheduleGate(pack('p', { xPost: x('new') }), [], WHEN, false, ['x'], entries).blocked, true);
+  assert.equal(evaluateScheduleGate(pack('p', { xPost: x('new') }), [], WHEN, false, ['x']).blocked, false);
 });

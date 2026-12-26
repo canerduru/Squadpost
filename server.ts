@@ -761,7 +761,14 @@ export function createApp({
       if (targets.length === 0) return fail(400, 'no_targets', 'Choose at least one post to schedule.');
 
       const plan = buildPublishPlan(pack, brand, db.getRenderArtifacts(pack.id) as PlanArtifacts, targets);
-      const gate = evaluateScheduleGate(pack, db.listPacks({ brandId: pack.brandId }), scheduledFor, body.acceptRisks === true, targets);
+      const gate = evaluateScheduleGate(
+        pack,
+        db.listPacks({ brandId: pack.brandId }),
+        scheduledFor,
+        body.acceptRisks === true,
+        targets,
+        db.listPlanEntries({ brandId: pack.brandId }),
+      );
       const guardrailError = checkHardGuardrails(pack, brand, targets);
       const client = zernioClient();
 

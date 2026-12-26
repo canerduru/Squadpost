@@ -515,3 +515,32 @@ test('a trend pack never sends its X post to Zernio and says so', async () => {
     await h.close();
   }
 });
+
+test('plan entries of the same brand count in the schedule cadence gate', async () => {
+  const h = await startApp(null);
+  try {
+    connectedBrand(h.db);
+    savePack(h.db);
+    for (const id of ['e1', 'e2', 'e3']) {
+      h.db.savePlanEntry({
+        id,
+        brandId: SEED_BRANDS[0].id,
+        platform: 'x',
+        status: 'planned',
+        plannedFor: '2026-12-30T10:00:00.000Z',
+        title: id,
+        note: '',
+        source: 'plan',
+        createdAt: 'c',
+        updatedAt: 'u',
+      });
+    }
+    const res = await post(h.base, '/api/publish/schedule', { packId: PACK_ID, scheduledFor: '2026-12-30T09:00:00.000Z', targets: ['x'] });
+    assert.equal(res.status, 409);
+    const body = await res.json();
+    assert.ok(body.risks.some((r: { rule: string }) => r.rule === 'cadence'));
+    assert.equal(h.db.getPack(PACK_ID)!.status, 'approved');
+  } finally {
+    await h.close();
+  }
+});

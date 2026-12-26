@@ -1,5 +1,6 @@
-import type { ContentPack, PlatformTab } from '../types/content';
+import type { ContentPack, PlanEntry, PlatformTab } from '../types/content';
 import { collectPackTexts, normalizeForLocale } from './contentGuardrails';
+import { entryTime } from './planEntries';
 import { packPublishTime } from './posting';
 
 export type PublishRiskRule = 'duplicate' | 'cadence' | 'hashtags' | 'engagementBait' | 'promptLeak';
@@ -164,22 +165,42 @@ export function assessContentRisks(pack: ContentPack, others: ContentPack[]): Pu
 const xPosts = (p: ContentPack) => (p.xPost ? 1 : 0);
 const igPosts = (p: ContentPack) => (p.carousel ? 1 : 0) + (p.reels ? 1 : 0);
 
-export function assessCadenceRisks(pack: ContentPack, others: ContentPack[], scheduledForIso: string): PublishRisk[] {
+// Plan entries planned or posted for the same brand within the window, per platform group; 'other' is not counted.
+function nearbyEntryCounts(brandId: string, entries: PlanEntry[], when: number) {
+  let x = 0;
+  let ig = 0;
+  for (const e of entries) {
+    if (e.brandId !== brandId) continue;
+    const at = entryTime(e);
+    if (!at || Math.abs(Date.parse(at) - when) >= CADENCE_WINDOW_MS) continue;
+    if (e.platform === 'x') x++;
+    else if (e.platform === 'carousel' || e.platform === 'reels') ig++;
+  }
+  return { x, ig };
+}
+
+export function assessCadenceRisks(
+  pack: ContentPack,
+  others: ContentPack[],
+  scheduledForIso: string,
+  entries: PlanEntry[] = [],
+): PublishRisk[] {
   const when = Date.parse(scheduledForIso);
   if (Number.isNaN(when)) return [];
+  const fromEntries = nearbyEntryCounts(pack.brandId, entries, when);
   const nearby = sameBrandOthers(pack, others).filter((other) => {
     const at = packPublishTime(other);
     return at !== undefined && Math.abs(Date.parse(at) - when) < CADENCE_WINDOW_MS;
   });
   const risks: PublishRisk[] = [];
   if (xPosts(pack) > 0) {
-    const count = nearby.reduce((sum, other) => sum + xPosts(other), xPosts(pack));
+    const count = nearby.reduce((sum, other) => sum + xPosts(other), xPosts(pack)) + fromEntries.x;
     if (count > MAX_X_POSTS_PER_DAY) {
       risks.push({ rule: 'cadence', severity: 'red', platform: 'x', count, limit: MAX_X_POSTS_PER_DAY });
     }
   }
   if (igPosts(pack) > 0) {
-    const count = nearby.reduce((sum, other) => sum + igPosts(other), igPosts(pack));
+    const count = nearby.reduce((sum, other) => sum + igPosts(other), igPosts(pack)) + fromEntries.ig;
     if (count > MAX_IG_POSTS_PER_DAY) {
       risks.push({
         rule: 'cadence',
@@ -200,6 +221,7 @@ export function evaluateScheduleGate(
   scheduledForIso: string,
   acceptRisks: boolean,
   targets: PlatformTab[] = ['x', 'carousel', 'reels'],
+  entries: PlanEntry[] = [],
 ): { blocked: boolean; risks: PublishRisk[] } {
   const scoped: ContentPack = {
     ...pack,
@@ -207,6 +229,6 @@ export function evaluateScheduleGate(
     carousel: targets.includes('carousel') ? pack.carousel : undefined,
     reels: targets.includes('reels') ? pack.reels : undefined,
   };
-  const risks = [...assessContentRisks(scoped, others), ...assessCadenceRisks(scoped, others, scheduledForIso)];
+  const risks = [...assessContentRisks(scoped, others), ...assessCadenceRisks(scoped, others, scheduledForIso, entries)];
   return { risks, blocked: !acceptRisks && risks.some((risk) => risk.severity === 'red') };
 }
