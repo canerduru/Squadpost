@@ -124,6 +124,8 @@ export function ApprovalQueue({
   const [showOverview, setShowOverview] = useState(true);
   const [listCollapsed, setListCollapsed] = useState(false);
   const [planMenuOpen, setPlanMenuOpen] = useState(false);
+  const [formatMenuOpen, setFormatMenuOpen] = useState(false);
+  const formatMenuRef = useRef<HTMLDivElement | null>(null);
   const packsRef = useRef(packs);
   packsRef.current = packs;
   // For results that arrive after an await: apply them to the pack as it is now, not as it was.
@@ -240,10 +242,11 @@ export function ApprovalQueue({
     setConfirmUnmarkPosted(false);
     setConfirmDeletePack(false);
     setPlanMenuOpen(false);
+    setFormatMenuOpen(false);
   }, [selectedPack?.id]);
 
   useEffect(() => {
-    if (!schedulePopoverOpen && !planMenuOpen) return;
+    if (!schedulePopoverOpen && !planMenuOpen && !formatMenuOpen) return;
     const handlePointerDown = (event: MouseEvent) => {
       // The publish preview opens over the popover; clicks inside it must not close the popover.
       if (
@@ -257,6 +260,9 @@ export function ApprovalQueue({
       if (planMenuOpen && schedulePopoverRef.current && !schedulePopoverRef.current.contains(event.target as Node)) {
         setPlanMenuOpen(false);
       }
+      if (formatMenuOpen && formatMenuRef.current && !formatMenuRef.current.contains(event.target as Node)) {
+        setFormatMenuOpen(false);
+      }
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && publishPreview) {
@@ -266,6 +272,7 @@ export function ApprovalQueue({
       if (event.key === 'Escape') {
         setSchedulePopoverOpen(false);
         setPlanMenuOpen(false);
+        setFormatMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', handlePointerDown);
@@ -274,7 +281,7 @@ export function ApprovalQueue({
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [schedulePopoverOpen, planMenuOpen, publishPreview]);
+  }, [schedulePopoverOpen, planMenuOpen, formatMenuOpen, publishPreview]);
 
   const guardrails = useMemo(() => {
     if (!selectedPack || !selectedBrand) return null;
@@ -294,6 +301,18 @@ export function ApprovalQueue({
   const actionStates = selectedPack ? packActions(selectedPack.status) : [];
   const hasAction = (action: PackAction) => actionStates.some((a) => a.action === action);
   const actionBar = actionBarModel(selectedPack?.status ?? 'draft', zernioConfigured);
+  const formatTabs = [
+    { id: 'x' as const, label: t.queue.tabX, available: Boolean(selectedPack?.xPost) },
+    {
+      id: 'carousel' as const,
+      label: selectedPack?.carousel
+        ? fmt(t.queue.tabCarousel, { count: selectedPack.carousel.slides.length })
+        : t.queue.tabCarouselEmpty,
+      available: Boolean(selectedPack?.carousel),
+    },
+    { id: 'reels' as const, label: t.queue.tabReels, available: Boolean(selectedPack?.reels) },
+  ];
+  const missingFormats = formatTabs.filter((tab) => !tab.available);
 
   const showNotice = (msg: string) => {
     setActionNotice(msg);
@@ -1197,23 +1216,7 @@ export function ApprovalQueue({
                   >
                     <span>{t.queue.tabOverview}</span>
                   </button>
-                  {(
-                    [
-                      { id: 'x' as const, label: t.queue.tabX, available: Boolean(selectedPack.xPost) },
-                      {
-                        id: 'carousel' as const,
-                        label: selectedPack.carousel
-                          ? fmt(t.queue.tabCarousel, { count: selectedPack.carousel.slides.length })
-                          : t.queue.tabCarouselEmpty,
-                        available: Boolean(selectedPack.carousel),
-                      },
-                      {
-                        id: 'reels' as const,
-                        label: t.queue.tabReels,
-                        available: Boolean(selectedPack.reels),
-                      },
-                    ] as const
-                  ).map((tab) => {
+                  {formatTabs.filter((tab) => tab.available).map((tab) => {
                     const active = !showOverview && activeTab === tab.id;
                     return (
                       <button
@@ -1228,41 +1231,83 @@ export function ApprovalQueue({
                         className={`inline-flex items-center gap-1.5 border-b-2 px-3.5 pb-3 pt-1 text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 ${
                           active
                             ? 'border-[#111111] text-[#111111]'
-                            : tab.available
-                              ? 'border-transparent text-[#666666] hover:text-[#111111]'
-                              : 'border-transparent text-[#999999] hover:text-[#111111]'
+                            : 'border-transparent text-[#666666] hover:text-[#111111]'
                         }`}
                       >
-                        {!tab.available && <Plus className="h-3 w-3 opacity-70" />}
                         <span>{tab.label}</span>
                       </button>
                     );
                   })}
                 </div>
 
-                {!showOverview && ((activeTab === 'x' && selectedPack.xPost) ||
-                  (activeTab === 'carousel' && selectedPack.carousel) ||
-                  (activeTab === 'reels' && selectedPack.reels)) && (
-                  <button
-                    type="button"
-                    onClick={() => void handleGenerateSingleFormat(activeTab)}
-                    disabled={isGeneratingSingleFormat}
-                    className="mb-2 inline-flex items-center gap-1.5 rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1 text-[13px] font-medium text-[#666666] hover:border-[#111111] hover:text-[#111111] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
-                  >
-                    {isGeneratingSingleFormat ? (
-                      <>
-                        <Loader2 className="h-3 w-3 animate-spin" />
-                        <span>{t.queue.regenSingleFormatWorking}</span>
-                      </>
-                    ) : (
-                      <>
-                        <RefreshCw className="h-3 w-3" />
-                        <span>{t.queue.regenSingleFormatButton}</span>
-                        <PaidTag />
-                      </>
-                    )}
-                  </button>
-                )}
+                <div className="mb-2 flex shrink-0 items-center gap-2">
+                  {!showOverview && ((activeTab === 'x' && selectedPack.xPost) ||
+                    (activeTab === 'carousel' && selectedPack.carousel) ||
+                    (activeTab === 'reels' && selectedPack.reels)) && (
+                    <button
+                      type="button"
+                      onClick={() => void handleGenerateSingleFormat(activeTab)}
+                      disabled={isGeneratingSingleFormat}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1 text-[13px] font-medium text-[#666666] hover:border-[#111111] hover:text-[#111111] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+                    >
+                      {isGeneratingSingleFormat ? (
+                        <>
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                          <span>{t.queue.regenSingleFormatWorking}</span>
+                        </>
+                      ) : (
+                        <>
+                          <RefreshCw className="h-3 w-3" />
+                          <span>{t.queue.regenSingleFormatButton}</span>
+                          <PaidTag />
+                        </>
+                      )}
+                    </button>
+                  )}
+                  {missingFormats.length > 0 && (
+                    <div className="relative" ref={formatMenuRef}>
+                      <button
+                        type="button"
+                        aria-haspopup="menu"
+                        aria-expanded={formatMenuOpen}
+                        data-testid="add-format-button"
+                        onClick={() => setFormatMenuOpen((open) => !open)}
+                        disabled={isGeneratingSingleFormat}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-[#EAEAEA] bg-white px-2.5 py-1 text-[13px] font-medium text-[#666666] hover:border-[#111111] hover:text-[#111111] disabled:opacity-50 transition-colors whitespace-nowrap"
+                      >
+                        <Plus className="h-3 w-3" />
+                        <span>{t.queue.addFormatButton}</span>
+                        <ChevronDown className="h-3 w-3" />
+                      </button>
+                      {formatMenuOpen && (
+                        <div
+                          role="menu"
+                          aria-label={t.queue.addFormatButton}
+                          className="absolute right-0 top-full z-30 mt-1 w-72 rounded-xl border border-[#232C3F] bg-[#121722] p-1.5 shadow-[0_16px_40px_rgba(0,0,0,0.45)]"
+                        >
+                          <p className="px-3 pb-1.5 pt-1 text-[13px] text-[#94A3B8]">{t.queue.addFormatHint}</p>
+                          {missingFormats.map((format) => (
+                            <button
+                              key={format.id}
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setFormatMenuOpen(false);
+                                setActiveTab(format.id);
+                                setShowOverview(false);
+                                void handleGenerateSingleFormat(format.id);
+                              }}
+                              className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm font-semibold text-[#F1F5F9] transition-colors hover:bg-[#181F2E]"
+                            >
+                              <span>{format.label}</span>
+                              <PaidTag />
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
 
               {/* Tab Content Viewport */}
@@ -1486,6 +1531,7 @@ export function ApprovalQueue({
                         <>
                           <Plus className="h-3.5 w-3.5" />
                           <span>{t.queue.generateSingleFormatButton}</span>
+                          <PaidTag />
                         </>
                       )}
                     </button>

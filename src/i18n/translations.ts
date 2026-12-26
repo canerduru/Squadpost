@@ -366,6 +366,8 @@ export const translations = {
       singleFormatEmptySubtitle:
         'Generate only this platform from the original founder note without spending tokens on the other formats.',
       generateSingleFormatButton: 'Generate This Format',
+      addFormatButton: 'Add format',
+      addFormatHint: 'Gemini writes only the new format from the founder note; the other formats stay as they are.',
       singleFormatNoticeX: 'Generated X copy only.',
       singleFormatNoticeCarousel: 'Generated Instagram Carousel only.',
       singleFormatNoticeReels: 'Generated Instagram Reels only.',
@@ -1341,6 +1343,8 @@ export const translations = {
       singleFormatEmptySubtitle:
         'Diğer platformlar için token harcamadan yalnızca bu formatı orijinal kurucu notundan üretin.',
       generateSingleFormatButton: 'Sadece Bu Formatı Üret',
+      addFormatButton: 'Format ekle',
+      addFormatHint: 'Gemini yalnızca yeni formatı kurucu notundan yazar; diğer formatlar olduğu gibi kalır.',
       singleFormatNoticeX: 'Yalnızca X içeriği üretildi.',
       singleFormatNoticeCarousel: 'Yalnızca Instagram Karusel üretildi.',
       singleFormatNoticeReels: 'Yalnızca Instagram Reels üretildi.',
