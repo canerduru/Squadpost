@@ -15,6 +15,8 @@ import type {
   CarouselContent,
   CastMember,
   ContentPack,
+  DailySuggestion,
+  DailySuggestionSet,
   EpisodeSuggestion,
   FormatSelection,
   OutputLanguage,
@@ -265,6 +267,10 @@ export interface BrandDb {
   getYoutubeCache(key: string, day: string): unknown | null;
   setYoutubeCache(key: string, day: string, payload: unknown): void;
   purgeYoutubeCache(today: string): number;
+  insertDailySuggestions(set: DailySuggestionSet): boolean;
+  getDailySuggestions(brandId: string, day: string): DailySuggestionSet | null;
+  updateDailySuggestionItems(brandId: string, day: string, items: DailySuggestion[]): void;
+  purgeDailySuggestions(beforeDay: string): number;
   resetDemoData(): { brands: BrandProfile[]; packs: ContentPack[] };
   close(): void;
 }
@@ -345,7 +351,7 @@ function rowToSaved(r: SavedRow): SavedItem {
   };
 }
 
-const BRAND_SCOPED_DISCOVER_TABLES = ['followed_channels', 'discover_alerts', 'saved_items'];
+const BRAND_SCOPED_DISCOVER_TABLES = ['followed_channels', 'discover_alerts', 'saved_items', 'daily_suggestions'];
 
 export type RemotePostStatus = 'scheduled' | 'published' | 'failed' | 'cancelled';
 
@@ -525,6 +531,14 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
       day TEXT NOT NULL,
       payload_json TEXT NOT NULL,
       created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS daily_suggestions (
+      brand_id TEXT NOT NULL,
+      day TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      items_json TEXT NOT NULL,
+      PRIMARY KEY (brand_id, day)
     );
   `);
 
@@ -1230,6 +1244,35 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
     // YouTube API data is kept for the day it was fetched only (Developer Policies III.E.4 allow up to 30 days).
     purgeYoutubeCache(today: string): number {
       return Number(db.prepare('DELETE FROM youtube_cache WHERE day <> ?').run(today).changes);
+    },
+
+    insertDailySuggestions(set: DailySuggestionSet): boolean {
+      const r = db
+        .prepare('INSERT OR IGNORE INTO daily_suggestions (brand_id, day, created_at, items_json) VALUES (?, ?, ?, ?)')
+        .run(set.brandId, set.day, set.createdAt, JSON.stringify(set.items));
+      return Number(r.changes) > 0;
+    },
+
+    getDailySuggestions(brandId: string, day: string): DailySuggestionSet | null {
+      const row = db.prepare('SELECT * FROM daily_suggestions WHERE brand_id = ? AND day = ?').get(brandId, day) as
+        | { brand_id: string; day: string; created_at: string; items_json: string }
+        | undefined;
+      if (!row) return null;
+      let items: DailySuggestion[] = [];
+      try {
+        items = JSON.parse(row.items_json);
+      } catch {
+        items = [];
+      }
+      return { brandId: row.brand_id, day: row.day, createdAt: row.created_at, items };
+    },
+
+    updateDailySuggestionItems(brandId: string, day: string, items: DailySuggestion[]): void {
+      db.prepare('UPDATE daily_suggestions SET items_json = ? WHERE brand_id = ? AND day = ?').run(JSON.stringify(items), brandId, day);
+    },
+
+    purgeDailySuggestions(beforeDay: string): number {
+      return Number(db.prepare('DELETE FROM daily_suggestions WHERE day < ?').run(beforeDay).changes);
     },
 
     resetDemoData(): { brands: BrandProfile[]; packs: ContentPack[] } {

@@ -503,3 +503,24 @@ export interface SavedItem {
   analysis?: ShortAnalysis;
   createdAt: string;
 }
+
+export type DailySuggestionStatus = 'open' | 'skipped' | 'planned' | 'opened';
+
+// A daily idea from the lite model; sourceUrl is always one of the links the prompt was given.
+export interface DailySuggestion {
+  id: string;
+  topic: string;
+  angle: PostAngle;
+  hook: string;
+  why: string;
+  platform: PlatformTab;
+  sourceUrl?: string;
+  status: DailySuggestionStatus;
+}
+
+export interface DailySuggestionSet {
+  brandId: string;
+  day: string;
+  createdAt: string;
+  items: DailySuggestion[];
+}

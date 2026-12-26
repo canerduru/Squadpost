@@ -716,3 +716,25 @@ test('discover tables: followed channels, alerts, saved items and the daily YouT
   assert.equal(db.listSavedItems().length + db.listFollowedChannels().length, 0);
   db.close();
 });
+
+test('daily suggestions: one row per brand and day, item updates, purge and brand cleanup', () => {
+  const db = createBrandDb(createTempDbPath());
+  const brandId = db.listBrands()[0].id;
+  const item = { id: 'i1', topic: 't', angle: 'how-to' as const, hook: 'h', why: 'w', platform: 'x' as const, status: 'open' as const };
+  const set = { brandId, day: '2026-12-26', createdAt: '2026-12-26T08:00:00.000Z', items: [item] };
+  assert.equal(db.insertDailySuggestions(set), true);
+  assert.equal(db.insertDailySuggestions({ ...set, items: [] }), false, 'a second generation the same day is refused');
+  assert.deepEqual(db.getDailySuggestions(brandId, '2026-12-26'), set);
+  assert.equal(db.getDailySuggestions(brandId, '2026-12-27'), null);
+  db.updateDailySuggestionItems(brandId, '2026-12-26', [{ ...item, status: 'skipped' }]);
+  assert.equal(db.getDailySuggestions(brandId, '2026-12-26')!.items[0].status, 'skipped');
+
+  db.insertDailySuggestions({ ...set, day: '2026-11-20' });
+  assert.equal(db.purgeDailySuggestions('2026-11-26'), 1);
+  db.deleteBrand(brandId);
+  assert.equal(db.getDailySuggestions(brandId, '2026-12-26'), null);
+  db.insertDailySuggestions({ ...set, brandId: 'x' });
+  db.resetDemoData();
+  assert.equal(db.getDailySuggestions('x', '2026-12-26'), null);
+  db.close();
+});
