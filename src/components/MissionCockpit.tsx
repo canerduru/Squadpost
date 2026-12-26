@@ -4,9 +4,7 @@ import { useLanguage } from '../i18n/LanguageContext';
 import { renderAdapter, type PackRenderArtifacts } from '../services/renderAdapter';
 import type { BrandProfile, BrandProjectType, ContentPack, QueueStatus } from '../types/content';
 import { summarizeBrandPipeline, type PipelineStep, type PipelineTone } from '../utils/brandPipeline';
-import { evaluatePackGuardrails } from '../utils/contentGuardrails';
 import { localMonth, monthlyBudget, monthlyCreditEstimate } from '../utils/flowClips';
-import { estimatePackCost } from '../utils/studioHelpers';
 
 interface MissionCockpitProps {
   brands: BrandProfile[];
@@ -164,17 +162,14 @@ export function MissionCockpit({
   const brandMap = useMemo(() => new Map(brands.map((b) => [b.id, b])), [brands]);
 
   const metrics = useMemo(() => {
-    let totalCostUsd = 0;
     let draftCount = 0;
     let scheduledCount = 0;
     for (const pack of packs) {
       if (pack.status === 'draft') draftCount += 1;
       if (pack.status === 'scheduled') scheduledCount += 1;
-      const brand = brandMap.get(pack.brandId);
-      totalCostUsd += estimatePackCost(pack, evaluatePackGuardrails(pack, brand?.forbiddenWords ?? [])).totalUsd;
     }
-    return { totalCostUsd, draftCount, scheduledCount };
-  }, [packs, brandMap]);
+    return { draftCount, scheduledCount };
+  }, [packs]);
 
   const nextScheduledPack = useMemo(
     () =>
@@ -264,10 +259,6 @@ export function MissionCockpit({
           <div className="flex items-center gap-1.5 font-mono text-[13px] tabular-nums text-[#94A3B8]" title={t.cockpit.clockLabel}>
             <Clock className="h-3.5 w-3.5 text-[#7C8EA6]" />
             <span>{formatClock(nowMs)}</span>
-          </div>
-          <div title={t.cockpit.kpiEstCostHint}>
-            <div className="text-xs text-[#7C8EA6]">{t.cockpit.kpiEstCost}</div>
-            <div className="font-mono text-base font-bold tabular-nums text-[#4ADE80]">${metrics.totalCostUsd.toFixed(2)}</div>
           </div>
           {[
             { label: t.cockpit.kpiPacks, value: packs.length, color: 'text-[#F1F5F9]' },

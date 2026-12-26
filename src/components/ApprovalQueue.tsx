@@ -55,7 +55,6 @@ import {
   slugifyFilename,
 } from '../utils/contentGuardrails';
 import {
-  estimatePackCost,
   formatXPostForClipboard,
   getDefaultScheduleInputValue,
   hasBrandLogo,
@@ -157,12 +156,6 @@ export function ApprovalQueue({
   const [remoteVersion, setRemoteVersion] = useState(0);
   const schedulePopoverRef = useRef<HTMLDivElement | null>(null);
 
-  // Cost breakdown popover state (hover previews, click pins open cleanly)
-  const [costHovered, setCostHovered] = useState(false);
-  const [costPinned, setCostPinned] = useState(false);
-  const costBreakdownOpen = costHovered || costPinned;
-  const costPopoverRef = useRef<HTMLDivElement | null>(null);
-
   // 3 Hook Variations state (scoped per platform)
   const [isGeneratingHooks, setIsGeneratingHooks] = useState(false);
   const [hooksError, setHooksError] = useState<string | null>(null);
@@ -242,8 +235,6 @@ export function ApprovalQueue({
   useEffect(() => {
     setShowFounderNote(false);
     setSchedulePopoverOpen(false);
-    setCostHovered(false);
-    setCostPinned(false);
     setCopiedXPost(false);
     setConfirmUnmarkPosted(false);
     setConfirmDeletePack(false);
@@ -251,7 +242,7 @@ export function ApprovalQueue({
   }, [selectedPack?.id]);
 
   useEffect(() => {
-    if (!schedulePopoverOpen && !costPinned && !planMenuOpen) return;
+    if (!schedulePopoverOpen && !planMenuOpen) return;
     const handlePointerDown = (event: MouseEvent) => {
       // The publish preview opens over the popover; clicks inside it must not close the popover.
       if (
@@ -265,14 +256,6 @@ export function ApprovalQueue({
       if (planMenuOpen && schedulePopoverRef.current && !schedulePopoverRef.current.contains(event.target as Node)) {
         setPlanMenuOpen(false);
       }
-      if (
-        costPinned &&
-        costPopoverRef.current &&
-        !costPopoverRef.current.contains(event.target as Node)
-      ) {
-        setCostPinned(false);
-        setCostHovered(false);
-      }
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && publishPreview) {
@@ -282,8 +265,6 @@ export function ApprovalQueue({
       if (event.key === 'Escape') {
         setSchedulePopoverOpen(false);
         setPlanMenuOpen(false);
-        setCostPinned(false);
-        setCostHovered(false);
       }
     };
     document.addEventListener('mousedown', handlePointerDown);
@@ -292,7 +273,7 @@ export function ApprovalQueue({
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [schedulePopoverOpen, costPinned, planMenuOpen, publishPreview]);
+  }, [schedulePopoverOpen, planMenuOpen, publishPreview]);
 
   const guardrails = useMemo(() => {
     if (!selectedPack || !selectedBrand) return null;
@@ -308,11 +289,6 @@ export function ApprovalQueue({
   );
   const checksCount = guardrailWarningCount + contentRisks.length;
   const hasRedRisk = contentRisks.some((risk) => risk.severity === 'red');
-
-  const costEstimate = useMemo(() => {
-    if (!selectedPack || !guardrails) return null;
-    return estimatePackCost(selectedPack, guardrails);
-  }, [selectedPack, guardrails]);
 
   const actionStates = selectedPack ? packActions(selectedPack.status) : [];
   const hasAction = (action: PackAction) => actionStates.some((a) => a.action === action);
@@ -978,113 +954,6 @@ export function ApprovalQueue({
                   </div>
 
                   <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
-                    {/* Live Pay-Per-Use Cost Estimator Chip */}
-                    {costEstimate && (
-                      <div
-                        className="relative"
-                        ref={costPopoverRef}
-                        onMouseEnter={() => setCostHovered(true)}
-                        onMouseLeave={() => setCostHovered(false)}
-                      >
-                        <button
-                          type="button"
-                          data-testid="pack-cost-chip"
-                          aria-expanded={costBreakdownOpen}
-                          onClick={() => setCostPinned((prev) => !prev)}
-                          className={`rounded-md border px-2.5 py-1.5 font-mono text-[13px] font-medium tabular-nums text-[#111111] transition-colors whitespace-nowrap ${
-                            costPinned
-                              ? 'border-[#111111] bg-white'
-                              : 'border-[#EAEAEA] bg-[#FAFAFA] hover:border-[#111111] hover:bg-white'
-                          }`}
-                        >
-                          {fmt(t.queue.costEstChip, {
-                            amount: costEstimate.totalUsd.toFixed(2),
-                          })}
-                        </button>
-
-                        {costBreakdownOpen && (
-                          <div className="absolute right-0 top-full pt-2 z-30">
-                            <div
-                              role="dialog"
-                              aria-label={t.queue.costBreakdownTitle}
-                              className="w-72 rounded-xl border border-[#EAEAEA] bg-white p-3.5 shadow-[0_12px_30px_rgba(0,0,0,0.08)] space-y-2.5"
-                            >
-                            <div className="text-[13px] font-semibold text-[#111111]">
-                              {t.queue.costBreakdownTitle}
-                            </div>
-                            <div className="space-y-1.5 text-xs">
-                              <div className="flex items-center justify-between gap-2 text-[#666666]">
-                                <span>
-                                  {t.queue.costXApi}{' '}
-                                  {selectedPack.xPost && (
-                                    <span className="text-xs text-[#999999]">
-                                      (
-                                      {guardrails.hasLinkInMainXPost
-                                        ? t.queue.costXLinkFee
-                                        : t.queue.costXLinkFree}
-                                      )
-                                    </span>
-                                  )}
-                                </span>
-                                <span className="font-mono tabular-nums text-[#111111]">
-                                  ${costEstimate.xApiUsd.toFixed(3)}
-                                </span>
-                              </div>
-
-                              <div className="flex items-center justify-between gap-2 text-[#666666]">
-                                <span>
-                                  {t.queue.costLocalRender}{' '}
-                                  <span className="text-xs text-[#999999]">
-                                    ({t.queue.costLocalPlaywright})
-                                  </span>
-                                </span>
-                                <span className="font-mono tabular-nums text-[#15803D]">
-                                  $0.00
-                                </span>
-                              </div>
-
-                              <div className="flex items-center justify-between gap-2 text-[#666666]">
-                                <span>
-                                  {t.queue.costFalTts}{' '}
-                                  <span className="text-xs text-[#999999]">
-                                    ({fmt(t.queue.costFalTtsChars, { chars: costEstimate.ttsChars })})
-                                  </span>
-                                </span>
-                                <span className="font-mono tabular-nums text-[#111111]">
-                                  ${costEstimate.reelsTtsUsd.toFixed(3)}
-                                </span>
-                              </div>
-
-                              <div className="flex items-center justify-between gap-2 text-[#666666]">
-                                <span>
-                                  {t.queue.costFalBroll}{' '}
-                                  <span className="text-xs text-[#999999]">
-                                    (
-                                    {fmt(t.queue.costFalBrollMeta, {
-                                      count: costEstimate.brollScenesCount,
-                                      sec: costEstimate.brollSeconds,
-                                    })}
-                                    )
-                                  </span>
-                                </span>
-                                <span className="font-mono tabular-nums text-[#111111]">
-                                  ${costEstimate.reelsBrollUsd.toFixed(2)}
-                                </span>
-                              </div>
-                            </div>
-
-                            <div className="flex items-center justify-between border-t border-[#EAEAEA] pt-2 text-xs font-semibold text-[#111111]">
-                              <span>{t.queue.costTotal}</span>
-                              <span className="font-mono tabular-nums">
-                                ${costEstimate.totalUsd.toFixed(3)}
-                              </span>
-                            </div>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    )}
-
                     {confirmDeletePack ? (
                       <ConfirmBox
                         message={fmt(t.queue.deletePackConfirm, { title: selectedPack.title })}
