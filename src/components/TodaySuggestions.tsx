@@ -35,8 +35,10 @@ export function TodaySuggestions({ brands, sets, enabledCount, dueCount, busy, n
 
   const firstTime = (brand: BrandProfile, item: DailySuggestion) => {
     const tz = brandTimeZone(brand);
-    const today = suggestPostTimes(brand, item.platform, dayInZone(now, tz), now);
-    return today[0] ?? suggestPostTimes(brand, item.platform, dayInZone(new Date(now.getTime() + 86_400_000), tz), now)[0];
+    const today = suggestPostTimes(brand, item.platform, dayInZone(now, tz), now)[0];
+    if (today) return { ...today, tomorrow: false };
+    const next = suggestPostTimes(brand, item.platform, dayInZone(new Date(now.getTime() + 86_400_000), tz), now)[0];
+    return next ? { ...next, tomorrow: true } : undefined;
   };
 
   return (
@@ -100,7 +102,7 @@ export function TodaySuggestions({ brands, sets, enabledCount, dueCount, busy, n
                   <span>· {platformLabel[item.platform]}</span>
                   {time && (
                     <span>
-                      · {t.suggestions.suggestedTime} <span className="font-mono text-[#CBD5E1]">{time.label}</span> ({time.source === 'yours' ? t.timing.yours : t.timing.general})
+                      · {t.suggestions.suggestedTime} {time.tomorrow && `${t.timing.tomorrow} `}<span className="font-mono text-[#CBD5E1]">{time.label}</span> ({time.source === 'yours' ? t.timing.yours : t.timing.general})
                     </span>
                   )}
                   {done && <span className="rounded border border-[#374561] px-1.5 text-xs text-[#CBD5E1]">{t.suggestions[`status_${item.status}` as 'status_skipped']}</span>}
