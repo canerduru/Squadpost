@@ -607,3 +607,61 @@ test('episode suggestions are cached per brand, replaced on save and removed wit
     db.close();
   }
 });
+
+test('plan entries round-trip, filter by brand, delete, and go with their brand and a demo reset', () => {
+  const db = createBrandDb(createTempDbPath());
+  const brandId = db.listBrands()[0].id;
+  const entry = {
+    id: 'e1',
+    brandId,
+    platform: 'x' as const,
+    status: 'planned' as const,
+    plannedFor: '2026-12-27T18:00:00.000Z',
+    title: 'T',
+    note: '',
+    source: 'plan' as const,
+    createdAt: 'c',
+    updatedAt: 'u',
+  };
+  db.savePlanEntry(entry);
+  db.savePlanEntry({ ...entry, id: 'e2', brandId: 'other' });
+  assert.deepEqual(db.getPlanEntry('e1'), entry);
+  assert.equal(db.getPlanEntry('missing'), null);
+  assert.deepEqual(db.listPlanEntries({ brandId }).map((e) => e.id), ['e1']);
+  db.savePlanEntry({ ...entry, status: 'posted', postedAt: 'p', link: 'https://x.com/1' });
+  assert.equal(db.getPlanEntry('e1')?.link, 'https://x.com/1');
+  assert.equal(db.getPlanEntry('e1')?.createdAt, 'c');
+  assert.equal(db.deletePlanEntry('e2'), true);
+  assert.equal(db.deletePlanEntry('e2'), false);
+  db.deleteBrand(brandId);
+  assert.equal(db.listPlanEntries().length, 0);
+  db.savePlanEntry({ ...entry, id: 'e3', brandId: 'x' });
+  db.resetDemoData();
+  assert.equal(db.listPlanEntries().length, 0);
+  db.close();
+});
+
+test('notification reads keep the newest 500 keys without duplicates', () => {
+  const db = createBrandDb(createTempDbPath());
+  db.addNotificationReads(['a', 'b']);
+  db.addNotificationReads(['b', 'c']);
+  assert.deepEqual(db.getNotificationReads(), ['a', 'b', 'c']);
+  db.addNotificationReads(Array.from({ length: 600 }, (_, i) => `k${i}`));
+  const reads = db.getNotificationReads();
+  assert.equal(reads.length, 500);
+  assert.equal(reads.at(-1), 'k599');
+  db.close();
+});
+
+test('opening a database written before plan_entries adds the table and keeps its rows', () => {
+  const file = createTempDbPath();
+  createBrandDb(file).close();
+  const raw = new DatabaseSync(file);
+  raw.exec('DROP TABLE plan_entries;');
+  const before = (raw.prepare('SELECT COUNT(*) AS n FROM packs').get() as { n: number }).n;
+  raw.close();
+  const db = createBrandDb(file);
+  assert.equal(db.listPacks().length, before);
+  assert.deepEqual(db.listPlanEntries(), []);
+  db.close();
+});

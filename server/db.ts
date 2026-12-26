@@ -19,6 +19,7 @@ import type {
   FormatSelection,
   OutputLanguage,
   PackProduction,
+  PlanEntry,
   PlatformTab,
   ProductionPath,
   QueueStatus,
@@ -238,9 +239,47 @@ export interface BrandDb {
   saveUploadedMediaUrl(sha256: string, url: string): void;
   saveEpisodeSuggestions(brandId: string, suggestions: EpisodeSuggestion[], inputKey: string, createdAt?: string): string;
   getEpisodeSuggestions(brandId: string): { createdAt: string; suggestions: EpisodeSuggestion[]; inputKey: string } | null;
+  listPlanEntries(filters?: { brandId?: string }): PlanEntry[];
+  getPlanEntry(id: string): PlanEntry | null;
+  savePlanEntry(entry: PlanEntry): PlanEntry;
+  deletePlanEntry(id: string): boolean;
+  getNotificationReads(): string[];
+  addNotificationReads(keys: string[]): string[];
   resetDemoData(): { brands: BrandProfile[]; packs: ContentPack[] };
   close(): void;
 }
+
+type PlanEntryRow = {
+  id: string;
+  brand_id: string;
+  platform: string;
+  status: string;
+  planned_for: string | null;
+  posted_at: string | null;
+  title: string;
+  note: string;
+  link: string | null;
+  source: string;
+  created_at: string;
+  updated_at: string;
+};
+
+const rowToEntry = (r: PlanEntryRow): PlanEntry => ({
+  id: r.id,
+  brandId: r.brand_id,
+  platform: r.platform as PlanEntry['platform'],
+  status: r.status as PlanEntry['status'],
+  ...(r.planned_for ? { plannedFor: r.planned_for } : {}),
+  ...(r.posted_at ? { postedAt: r.posted_at } : {}),
+  title: r.title,
+  note: r.note,
+  ...(r.link ? { link: r.link } : {}),
+  source: r.source as PlanEntry['source'],
+  createdAt: r.created_at,
+  updatedAt: r.updated_at,
+});
+
+const MAX_READ_KEYS = 500;
 
 export type RemotePostStatus = 'scheduled' | 'published' | 'failed' | 'cancelled';
 
@@ -362,6 +401,23 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
       suggestions_json TEXT NOT NULL,
       input_key TEXT NOT NULL DEFAULT ''
     );
+
+    CREATE TABLE IF NOT EXISTS plan_entries (
+      id TEXT PRIMARY KEY,
+      brand_id TEXT NOT NULL,
+      platform TEXT NOT NULL,
+      status TEXT NOT NULL,
+      planned_for TEXT,
+      posted_at TEXT,
+      title TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      link TEXT,
+      source TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_plan_entries_brand_id ON plan_entries(brand_id);
   `);
 
   // Safe auto-migration for existing SQLite databases created before profile_ext_json
@@ -619,6 +675,7 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
         }
         db.prepare('DELETE FROM packs WHERE brand_id = ?').run(brandId);
         db.prepare('DELETE FROM episode_suggestions WHERE brand_id = ?').run(brandId);
+        db.prepare('DELETE FROM plan_entries WHERE brand_id = ?').run(brandId);
         const result = db.prepare('DELETE FROM brands WHERE id = ?').run(brandId);
         return Number(result.changes) > 0;
       });
@@ -912,12 +969,72 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
       }
     },
 
+    listPlanEntries(filters?: { brandId?: string }): PlanEntry[] {
+      const order = 'ORDER BY COALESCE(planned_for, posted_at) DESC';
+      const rows = (
+        filters?.brandId
+          ? db.prepare(`SELECT * FROM plan_entries WHERE brand_id = ? ${order}`).all(filters.brandId)
+          : db.prepare(`SELECT * FROM plan_entries ${order}`).all()
+      ) as PlanEntryRow[];
+      return rows.map(rowToEntry);
+    },
+
+    getPlanEntry(id: string): PlanEntry | null {
+      const row = db.prepare('SELECT * FROM plan_entries WHERE id = ?').get(id) as PlanEntryRow | undefined;
+      return row ? rowToEntry(row) : null;
+    },
+
+    savePlanEntry(e: PlanEntry): PlanEntry {
+      db.prepare(
+        `INSERT INTO plan_entries (id, brand_id, platform, status, planned_for, posted_at, title, note, link, source, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET brand_id = excluded.brand_id, platform = excluded.platform, status = excluded.status,
+          planned_for = excluded.planned_for, posted_at = excluded.posted_at, title = excluded.title, note = excluded.note,
+          link = excluded.link, source = excluded.source, updated_at = excluded.updated_at`,
+      ).run(
+        e.id,
+        e.brandId,
+        e.platform,
+        e.status,
+        e.plannedFor ?? null,
+        e.postedAt ?? null,
+        e.title,
+        e.note,
+        e.link ?? null,
+        e.source,
+        e.createdAt,
+        e.updatedAt,
+      );
+      return e;
+    },
+
+    deletePlanEntry(id: string): boolean {
+      return Number(db.prepare('DELETE FROM plan_entries WHERE id = ?').run(id).changes) > 0;
+    },
+
+    getNotificationReads(): string[] {
+      const row = getMetaStmt.get('notification_reads') as { value: string } | undefined;
+      try {
+        const parsed: unknown = row ? JSON.parse(row.value) : [];
+        return Array.isArray(parsed) ? parsed.filter((k): k is string => typeof k === 'string') : [];
+      } catch {
+        return [];
+      }
+    },
+
+    addNotificationReads(keys: string[]): string[] {
+      const merged = [...this.getNotificationReads().filter((k) => !keys.includes(k)), ...keys].slice(-MAX_READ_KEYS);
+      setMetaStmt.run('notification_reads', JSON.stringify(merged));
+      return merged;
+    },
+
     resetDemoData(): { brands: BrandProfile[]; packs: ContentPack[] } {
       runInTransaction(() => {
         db.exec('DELETE FROM publish_logs;');
         db.exec('DELETE FROM remote_posts;');
         db.exec('DELETE FROM render_artifacts;');
         db.exec('DELETE FROM episode_suggestions;');
+        db.exec('DELETE FROM plan_entries;');
         db.exec('DELETE FROM packs;');
         db.exec('DELETE FROM brands;');
         insertSeedData();
