@@ -1165,7 +1165,7 @@ export function ApprovalQueue({
                   </div>
                 </details>
                   {selectedBrand && (
-                    <div className="min-w-[220px] flex-1">
+                    <div className="min-w-[220px] flex-1 border-l border-[#232C3F] pl-3">
                       <PublishReview key={selectedPack.id} pack={selectedPack} brand={selectedBrand} />
                     </div>
                   )}

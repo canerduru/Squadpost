@@ -1,4 +1,4 @@
-import { Check, Loader2, ShieldCheck } from 'lucide-react';
+import { Check, Loader2, Sparkles } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { reviewPack } from '../services/geminiService';
@@ -41,9 +41,10 @@ export function PublishReview({ pack, brand }: PublishReviewProps) {
           type="button"
           onClick={() => void runCheck()}
           disabled={busy}
+          title={t.queue.reviewHint}
           className="inline-flex items-center gap-1.5 rounded-md border border-[#DCDCDC] bg-white px-2.5 py-1.5 text-xs font-medium text-[#111111] transition-colors hover:border-[#111111] disabled:opacity-50 whitespace-nowrap"
         >
-          {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="h-3.5 w-3.5" />}
+          {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
           <span>{busy ? t.queue.reviewWorking : t.queue.reviewButton}</span>
           <PaidTag />
         </button>
