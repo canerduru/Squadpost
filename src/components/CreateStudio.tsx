@@ -1,3 +1,4 @@
+import type { CreateSeed } from './DiscoverSaved';
 import {
   AlertCircle,
   Check,
@@ -38,6 +39,9 @@ interface CreateStudioProps {
   onSelectBrand: (brandId: string) => void;
   onPackGenerated: (pack: ContentPack) => void;
   hasEpisodes?: boolean;
+  // An idea or episode suggestion sent from Discover's "Open in Create"; used once.
+  seed?: CreateSeed | null;
+  onSeedUsed?: () => void;
 }
 
 const EPISODE_IDEA_MAX = 1000;
@@ -48,6 +52,8 @@ export function CreateStudio({
   onSelectBrand,
   onPackGenerated,
   hasEpisodes = false,
+  seed,
+  onSeedUsed,
 }: CreateStudioProps) {
   const { t, fmt } = useLanguage();
   const activeBrand = brands.find((b) => b.id === activeBrandId) ?? brands[0];
@@ -387,11 +393,25 @@ export function CreateStudio({
     }
   };
 
+  // Packs keep the source link only: YouTube view and subscriber counts may not be stored past 30 days.
   const handleUseSuggestion = (s: EpisodeSuggestion) => {
     setEpisodeIdea(s.story.slice(0, EPISODE_IDEA_MAX));
-    setKeptEvidence(s.evidence);
+    setKeptEvidence(s.evidence.map((ev) => ({ ...ev, views: null, subscribers: null })));
     if (formError) setFormError(null);
   };
+
+  useEffect(() => {
+    if (!seed || seed.brandId !== activeBrand?.id) return;
+    if (seed.idea) {
+      setMode('post');
+      handlePickIdea(seed.idea);
+    } else if (seed.episode) {
+      setMode('episode');
+      handleUseSuggestion(seed.episode);
+    }
+    onSeedUsed?.();
+    // Runs when a seed arrives; the handlers only set state.
+  }, [seed, activeBrand?.id]);
 
   const handleEpisodeGenerate = async () => {
     if (!activeBrand) return;
@@ -861,12 +881,17 @@ export function CreateStudio({
                           {' · '}
                           {new Date(ev.publishedAt).toLocaleDateString()}
                           {' · '}
-                          {ev.views !== null && ev.subscribers !== null
-                            ? fmt(t.create.episodeEvidenceStats, {
-                                views: ev.views.toLocaleString(),
-                                subscribers: ev.subscribers.toLocaleString(),
-                              })
-                            : t.create.episodeEvidenceNoData}
+                          {ev.views !== null ? fmt(t.discover.views, { count: ev.views.toLocaleString() }) : t.create.episodeEvidenceNoData}
+                          {' · '}
+                          {ev.subscribers !== null ? fmt(t.discover.subscribers, { count: ev.subscribers.toLocaleString() }) : t.discover.subscribersHidden}
+                          {' · '}
+                          {isHttpUrl(ev.url) ? (
+                            <a href={ev.url} target="_blank" rel="noopener noreferrer" className="text-[#3B82F6] hover:underline">
+                              {t.discover.youtubeData}
+                            </a>
+                          ) : (
+                            t.discover.youtubeData
+                          )}
                         </li>
                       ))}
                     </ul>

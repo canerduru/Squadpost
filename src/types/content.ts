@@ -375,7 +375,7 @@ export interface ContentPack {
   production?: PackProduction;
 }
 
-export type ActiveSection = 'today' | 'create' | 'queue' | 'calendar' | 'cockpit' | 'brands' | 'system';
+export type ActiveSection = 'today' | 'create' | 'discover' | 'queue' | 'calendar' | 'cockpit' | 'brands' | 'system';
 
 export type PlatformTab = 'x' | 'carousel' | 'reels';
 

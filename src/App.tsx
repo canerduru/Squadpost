@@ -10,6 +10,9 @@ import { Sidebar } from './components/Sidebar';
 import { SystemHandoff } from './components/SystemHandoff';
 import { TodayView, type HealthFlags } from './components/TodayView';
 import { NotificationBell } from './components/NotificationBell';
+import { DiscoverView } from './components/DiscoverView';
+import type { CreateSeed } from './components/DiscoverSaved';
+import { discoverAdapter } from './services/discoverAdapter';
 import { useLanguage } from './i18n/LanguageContext';
 import { storageService } from './services/storageService';
 import {
@@ -28,6 +31,7 @@ import type {
   ActiveSection,
   BrandProfile,
   ContentPack,
+  DiscoverAlert,
   PlanEntry,
   QueueStatus,
 } from './types/content';
@@ -61,6 +65,8 @@ export default function App() {
   const [reads, setReads] = useState<string[]>([]);
   const [now, setNow] = useState(() => new Date());
   const [focusEntryId, setFocusEntryId] = useState<string | null>(null);
+  const [alerts, setAlerts] = useState<DiscoverAlert[]>([]);
+  const [createSeed, setCreateSeed] = useState<CreateSeed | null>(null);
   const saveTimersRef = useRef<Map<string, number>>(new Map());
   const pendingSavesRef = useRef(createPendingSaves());
   const inFlightSavesRef = useRef<Map<string, Promise<boolean>>>(new Map());
@@ -172,10 +178,11 @@ export default function App() {
   useEffect(() => {
     fetch('/api/health')
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error(String(res.status)))))
-      .then((body: { geminiConfigured?: unknown; publish?: { zernioConfigured?: unknown } }) =>
+      .then((body: { geminiConfigured?: unknown; youtubeConfigured?: unknown; publish?: { zernioConfigured?: unknown } }) =>
         setHealth({
           geminiConfigured: typeof body.geminiConfigured === 'boolean' ? body.geminiConfigured : undefined,
           zernioConfigured: typeof body.publish?.zernioConfigured === 'boolean' ? body.publish.zernioConfigured : undefined,
+          youtubeConfigured: typeof body.youtubeConfigured === 'boolean' ? body.youtubeConfigured : undefined,
         }),
       )
       .catch(() => setHealth({}));
@@ -187,7 +194,25 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, []);
 
-  const notifications = useMemo(() => buildNotifications({ packs, entries, reads }, now), [packs, entries, reads, now]);
+  // Followed-channel hits come from the server's daily check; read them again on every tick.
+  const loadAlerts = useCallback(() => {
+    discoverAdapter.listAlerts().then(
+      (body) => setAlerts(body.alerts),
+      () => {},
+    );
+  }, []);
+  useEffect(() => {
+    if (isHydrated) loadAlerts();
+  }, [isHydrated, now, loadAlerts]);
+
+  const notifications = useMemo(
+    () =>
+      buildNotifications(
+        { packs, entries, reads, alerts: alerts.map((a) => ({ brandId: a.brandId, videoId: a.videoId, title: a.title, foundAt: a.foundAt })) },
+        now,
+      ),
+    [packs, entries, reads, alerts, now],
+  );
 
   // Optional system notifications, only while this tab is open; each key is shown once.
   useEffect(() => {
@@ -319,7 +344,13 @@ export default function App() {
     void handleMarkRead([n.key]);
     if (n.target.packId) openPackInQueue(n.target.packId);
     else if (n.target.entryId) openEntryInCalendar(n.target.entryId);
-    else if (n.target.section === 'today') navigate('today');
+    else if (n.target.section) navigate(n.target.section);
+  };
+
+  const openInCreate = (seed: CreateSeed) => {
+    handleSelectBrand(seed.brandId);
+    setCreateSeed(seed);
+    navigate('create');
   };
 
   const openPackInQueue = (packId: string) => {
@@ -489,6 +520,7 @@ export default function App() {
   const sectionLabels: Record<ActiveSection, string> = {
     today: t.nav.today,
     create: t.nav.create,
+    discover: t.nav.discover,
     queue: t.nav.queue,
     calendar: t.nav.calendar,
     cockpit: t.nav.cockpit,
@@ -613,6 +645,20 @@ export default function App() {
               onSelectBrand={handleSelectBrand}
               onPackGenerated={handlePackGenerated}
               hasEpisodes={packs.some((p) => p.brandId === activeBrandId && p.production?.plan.episode)}
+              seed={createSeed}
+              onSeedUsed={() => setCreateSeed(null)}
+            />
+          )}
+
+          {activeSection === 'discover' && (
+            <DiscoverView
+              brands={brands}
+              brandId={brandScope !== 'all' ? brandScope : activeBrandId}
+              onSelectBrand={handleSelectBrand}
+              youtubeConfigured={health.youtubeConfigured}
+              alerts={alerts}
+              onAlertsChanged={loadAlerts}
+              onOpenInCreate={openInCreate}
             />
           )}
 

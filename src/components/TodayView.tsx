@@ -11,6 +11,7 @@ import { PlanEntryForm } from './PlanEntryForm';
 export interface HealthFlags {
   geminiConfigured?: boolean;
   zernioConfigured?: boolean;
+  youtubeConfigured?: boolean;
 }
 
 interface TodayViewProps {

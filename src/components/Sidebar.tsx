@@ -1,6 +1,7 @@
 import {
   CalendarDays,
   CheckSquare,
+  Compass,
   Home,
   Layers,
   Network,
@@ -51,6 +52,7 @@ export function Sidebar({
   const navItems: Array<{ id: ActiveSection; label: string; icon: typeof PenLine; count?: number }> = [
     { id: 'today', label: t.nav.today, icon: Home },
     { id: 'create', label: t.nav.create, icon: PenLine },
+    { id: 'discover', label: t.nav.discover, icon: Compass },
     { id: 'queue', label: t.nav.queue, icon: CheckSquare, count: draftCount },
     { id: 'calendar', label: t.nav.calendar, icon: CalendarDays },
     { id: 'cockpit', label: t.nav.cockpit, icon: Network },
