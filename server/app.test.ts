@@ -1157,3 +1157,54 @@ test('POST /api/episodes/:packId/video: empty body is not_mp4 and no temp file s
     await h.close();
   }
 });
+
+test('plan entry routes validate, store, refuse posted and skipped swaps and 404 unknown ids', async () => {
+  const h = await startApp();
+  try {
+    const brandId = h.db.listBrands()[0].id;
+    const json = { 'Content-Type': 'application/json' };
+    const post = (body: unknown) => fetch(`${h.base}/api/plan-entries`, { method: 'POST', headers: json, body: JSON.stringify(body) });
+    const put = (id: string, body: unknown) => fetch(`${h.base}/api/plan-entries/${id}`, { method: 'PUT', headers: json, body: JSON.stringify(body) });
+
+    assert.equal((await post({ brandId: 'nope', platform: 'x', status: 'planned', plannedFor: '2026-12-27T18:00:00Z', title: 'T' })).status, 404);
+    const bad = await post({ brandId, platform: 'x', status: 'posted', title: 'T', link: 'javascript:1' });
+    assert.equal(bad.status, 400);
+    assert.equal((await bad.json()).code, 'invalid_link');
+
+    const created = await (await post({ brandId, platform: 'reels', status: 'posted', title: 'Outside post', link: 'https://instagram.com/p/1', source: 'log', id: 'chosen' })).json();
+    assert.ok(created.id && created.id !== 'chosen');
+    assert.ok(created.postedAt);
+
+    const swap = await put(created.id, { ...created, status: 'skipped' });
+    assert.equal(swap.status, 409);
+    assert.equal((await swap.json()).code, 'invalid_status_change');
+    assert.equal((await put('missing', created)).status, 404);
+
+    const renamed = await (await put(created.id, { ...created, title: 'Renamed', postedAt: undefined })).json();
+    assert.equal(renamed.title, 'Renamed');
+    assert.equal(renamed.postedAt, created.postedAt);
+    assert.equal(renamed.createdAt, created.createdAt);
+
+    const list = await (await fetch(`${h.base}/api/plan-entries?brandId=${brandId}`)).json();
+    assert.deepEqual(list.map((e: { id: string }) => e.id), [created.id]);
+    assert.equal((await fetch(`${h.base}/api/plan-entries/${created.id}`, { method: 'DELETE' })).status, 204);
+    assert.equal((await fetch(`${h.base}/api/plan-entries/${created.id}`, { method: 'DELETE' })).status, 404);
+  } finally {
+    await h.close();
+  }
+});
+
+test('notification reads route keeps string keys only', async () => {
+  const h = await startApp();
+  try {
+    const res = await fetch(`${h.base}/api/notifications/reads`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ keys: ['a', 7, 'b'] }),
+    });
+    assert.deepEqual(await res.json(), { keys: ['a', 'b'] });
+    assert.deepEqual(await (await fetch(`${h.base}/api/notifications/reads`)).json(), { keys: ['a', 'b'] });
+  } finally {
+    await h.close();
+  }
+});

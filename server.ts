@@ -62,6 +62,8 @@ import { nextEpisodeNumber, planToReels } from './src/utils/episodeRules.ts';
 import { castBySlot, splitIntoClips } from './src/utils/flowClips.ts';
 import { packRenderSlug } from './src/utils/contentGuardrails.ts';
 import { evaluateScheduleGate } from './src/utils/publishRisk.ts';
+import { canChangeEntryStatus, sanitizePlanEntry } from './src/utils/planEntries.ts';
+import { randomUUID } from 'node:crypto';
 import { availableTargets, buildPublishPlan, toZernioBody, type PlanArtifacts } from './src/utils/publishPlan.ts';
 import { markAssetsUsed } from './src/utils/reelsWorld.ts';
 import {
@@ -1546,6 +1548,71 @@ export function createApp({
     cleanupRenderDirsForPack(req.params.id);
     db.deletePack(req.params.id);
     res.status(204).end();
+  });
+
+  app.get('/api/plan-entries', (req: Request, res: Response) => {
+    const brandId = typeof req.query.brandId === 'string' ? req.query.brandId : undefined;
+    res.json(db.listPlanEntries({ brandId }));
+  });
+
+  app.post('/api/plan-entries', (req: Request, res: Response) => {
+    const result = sanitizePlanEntry({ ...(req.body ?? {}), id: randomUUID(), createdAt: undefined }, new Date().toISOString());
+    if ('error' in result) {
+      res.status(400).json({ error: `Invalid plan entry (${result.error}).`, code: result.error });
+      return;
+    }
+    if (!db.getBrand(result.entry.brandId)) {
+      res.status(404).json({ error: 'Brand not found.', code: 'brand_not_found' });
+      return;
+    }
+    res.json(db.savePlanEntry(result.entry));
+  });
+
+  app.put('/api/plan-entries/:id', (req: Request, res: Response) => {
+    const current = db.getPlanEntry(req.params.id);
+    if (!current) {
+      res.status(404).json({ error: 'Plan entry not found.', code: 'entry_not_found' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const result = sanitizePlanEntry({ ...body, id: current.id, createdAt: current.createdAt }, new Date().toISOString());
+    if ('error' in result) {
+      res.status(400).json({ error: `Invalid plan entry (${result.error}).`, code: result.error });
+      return;
+    }
+    if (!canChangeEntryStatus(current.status, result.entry.status)) {
+      res.status(409).json({
+        error: `A ${current.status} entry cannot be marked ${result.entry.status}.`,
+        code: 'invalid_status_change',
+      });
+      return;
+    }
+    if (!db.getBrand(result.entry.brandId)) {
+      res.status(404).json({ error: 'Brand not found.', code: 'brand_not_found' });
+      return;
+    }
+    // A posted entry keeps the time it was first marked unless the founder sends a new one.
+    const keepPostedAt = result.entry.status === 'posted' && current.status === 'posted' && !body.postedAt;
+    res.json(db.savePlanEntry(keepPostedAt && current.postedAt ? { ...result.entry, postedAt: current.postedAt } : result.entry));
+  });
+
+  app.delete('/api/plan-entries/:id', (req: Request, res: Response) => {
+    if (!db.deletePlanEntry(req.params.id)) {
+      res.status(404).json({ error: 'Plan entry not found.', code: 'entry_not_found' });
+      return;
+    }
+    res.status(204).end();
+  });
+
+  app.get('/api/notifications/reads', (_req: Request, res: Response) => {
+    res.json({ keys: db.getNotificationReads() });
+  });
+
+  app.post('/api/notifications/reads', (req: Request, res: Response) => {
+    const raw = ((req.body ?? {}) as { keys?: unknown }).keys;
+    const keys = (Array.isArray(raw) ? raw : []).filter((k): k is string => typeof k === 'string' && k.length <= 300).slice(0, 500);
+    db.addNotificationReads(keys);
+    res.json({ keys: db.getNotificationReads() });
   });
 
   app.post('/api/gemini/generate-pack', async (req: Request, res: Response) => {
