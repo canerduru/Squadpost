@@ -483,12 +483,10 @@ export function ScheduleCalendar({
                                 <span className="h-2 w-2 shrink-0 rounded-full ring-1 ring-[#374561]" style={{ backgroundColor: brand?.accentColor ?? '#7C8EA6' }} aria-hidden="true" />
                                 <span className="font-mono text-xs tabular-nums text-[#F1F5F9]">{time}</span>
                               </span>
-                              <span className="whitespace-nowrap font-mono text-xs text-[#94A3B8]">
-                                {t.journal.planTag}·{entryPlatformLetters[entry.platform]}
-                              </span>
+                              <span className="font-mono text-xs text-[#94A3B8]">{entryPlatformLetters[entry.platform]}</span>
                             </span>
                             <span className={`mt-0.5 block truncate text-[13px] font-medium text-[#F1F5F9] ${entry.status === 'skipped' ? 'line-through' : ''}`}>
-                              {entry.title}
+                              <span className="font-mono text-xs font-normal text-[#93C5FD]">{t.journal.planTag}</span> {entry.title}
                             </span>
                             <span className="sr-only">{entryStatusLabels[entry.status]}</span>
                           </button>
