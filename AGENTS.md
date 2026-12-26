@@ -142,4 +142,6 @@ Stack: **Node 24 (`engines`) + React 19 + TypeScript + Vite 8 + Tailwind CSS v4 
 
 The founder does not use the Telegram bridge: it stays inactive (no `TELEGRAM_*` env); do not propose setting it up or build Telegram-specific features.
 
+Live check of Discover and suggestions (branch `feat/discover-suggestions`, 2026-12-26): on a DB copy the real website read worked (vitrin.homes, 4,868 characters; localhost and 169.254.169.254 blocked). Gemini answered 402 RESOURCE_EXHAUSTED (prepaid credits used up), so "Get to know the project" and daily suggestions are not yet tried with real answers; that error is now shown as `gemini_credits_depleted` and not retried on the fallback model. Still to run, after the founder adds `YOUTUBE_API_KEY` to `.env.local` and Gemini credits: 1 topic search, 1 channel follow + "Check now", 1 video analysis, 1 audience draft, 1 daily suggestion (≈ $0.04), on a DB copy in a scratch worktree, asking first.
+
 Pending founder decisions (do not start unasked): EmlakSunum has 2 of 11 world images disabled by QA (faces); regenerating them is optional (~$0.2). fal.ai Reels voiceover (needs `FAL_KEY` and a voice choice; the founder will do this later).
