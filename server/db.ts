@@ -20,6 +20,10 @@ import type {
   OutputLanguage,
   PackProduction,
   PlanEntry,
+  DiscoverAlert,
+  FollowedChannel,
+  SavedItem,
+  ShortAnalysis,
   PlatformTab,
   ProductionPath,
   QueueStatus,
@@ -245,6 +249,22 @@ export interface BrandDb {
   deletePlanEntry(id: string): boolean;
   getNotificationReads(): string[];
   addNotificationReads(keys: string[]): string[];
+  getMetaValue(key: string): string | null;
+  setMetaValue(key: string, value: string): void;
+  listFollowedChannels(brandId?: string): FollowedChannel[];
+  saveFollowedChannel(channel: FollowedChannel): FollowedChannel;
+  deleteFollowedChannel(brandId: string, channelId: string): boolean;
+  updateChannelTitle(channelId: string, title: string): void;
+  listDiscoverAlerts(): DiscoverAlert[];
+  saveDiscoverAlert(alert: DiscoverAlert): void;
+  purgeDiscoverAlerts(foundBeforeIso: string): number;
+  listSavedItems(brandId?: string): SavedItem[];
+  getSavedItem(id: string): SavedItem | null;
+  saveSavedItem(item: SavedItem): SavedItem;
+  deleteSavedItem(id: string): boolean;
+  getYoutubeCache(key: string, day: string): unknown | null;
+  setYoutubeCache(key: string, day: string, payload: unknown): void;
+  purgeYoutubeCache(today: string): number;
   resetDemoData(): { brands: BrandProfile[]; packs: ContentPack[] };
   close(): void;
 }
@@ -280,6 +300,52 @@ const rowToEntry = (r: PlanEntryRow): PlanEntry => ({
 });
 
 const MAX_READ_KEYS = 500;
+
+type ChannelRow = { brand_id: string; channel_id: string; title: string; handle: string | null; uploads_playlist_id: string; added_at: string };
+const rowToChannel = (r: ChannelRow): FollowedChannel => ({
+  brandId: r.brand_id,
+  channelId: r.channel_id,
+  title: r.title,
+  ...(r.handle ? { handle: r.handle } : {}),
+  uploadsPlaylistId: r.uploads_playlist_id,
+  addedAt: r.added_at,
+});
+
+type AlertRow = { brand_id: string; video_id: string; channel_id: string; channel_title: string; title: string; views: number | null; earlier_max: number; published_at: string; found_at: string };
+const rowToAlert = (r: AlertRow): DiscoverAlert => ({
+  brandId: r.brand_id,
+  videoId: r.video_id,
+  channelId: r.channel_id,
+  channelTitle: r.channel_title,
+  title: r.title,
+  views: r.views === null ? null : Number(r.views),
+  earlierMax: Number(r.earlier_max),
+  publishedAt: r.published_at,
+  foundAt: r.found_at,
+});
+
+type SavedRow = { id: string; brand_id: string; url: string; platform: string; video_id: string | null; label: string; note: string; analysis_json: string | null; created_at: string };
+function rowToSaved(r: SavedRow): SavedItem {
+  let analysis: ShortAnalysis | undefined;
+  try {
+    analysis = r.analysis_json ? (JSON.parse(r.analysis_json) as ShortAnalysis) : undefined;
+  } catch {
+    analysis = undefined;
+  }
+  return {
+    id: r.id,
+    brandId: r.brand_id,
+    url: r.url,
+    platform: r.platform as SavedItem['platform'],
+    ...(r.video_id ? { videoId: r.video_id } : {}),
+    label: r.label,
+    note: r.note,
+    ...(analysis ? { analysis } : {}),
+    createdAt: r.created_at,
+  };
+}
+
+const BRAND_SCOPED_DISCOVER_TABLES = ['followed_channels', 'discover_alerts', 'saved_items'];
 
 export type RemotePostStatus = 'scheduled' | 'published' | 'failed' | 'cancelled';
 
@@ -418,6 +484,48 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
     );
 
     CREATE INDEX IF NOT EXISTS idx_plan_entries_brand_id ON plan_entries(brand_id);
+
+    CREATE TABLE IF NOT EXISTS followed_channels (
+      brand_id TEXT NOT NULL,
+      channel_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      handle TEXT,
+      uploads_playlist_id TEXT NOT NULL,
+      added_at TEXT NOT NULL,
+      PRIMARY KEY (brand_id, channel_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS discover_alerts (
+      brand_id TEXT NOT NULL,
+      video_id TEXT NOT NULL,
+      channel_id TEXT NOT NULL,
+      channel_title TEXT NOT NULL,
+      title TEXT NOT NULL,
+      views INTEGER,
+      earlier_max INTEGER NOT NULL,
+      published_at TEXT NOT NULL,
+      found_at TEXT NOT NULL,
+      PRIMARY KEY (brand_id, video_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS saved_items (
+      id TEXT PRIMARY KEY,
+      brand_id TEXT NOT NULL,
+      url TEXT NOT NULL,
+      platform TEXT NOT NULL,
+      video_id TEXT,
+      label TEXT NOT NULL DEFAULT '',
+      note TEXT NOT NULL DEFAULT '',
+      analysis_json TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS youtube_cache (
+      key TEXT PRIMARY KEY,
+      day TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
   `);
 
   // Safe auto-migration for existing SQLite databases created before profile_ext_json
@@ -676,6 +784,7 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
         db.prepare('DELETE FROM packs WHERE brand_id = ?').run(brandId);
         db.prepare('DELETE FROM episode_suggestions WHERE brand_id = ?').run(brandId);
         db.prepare('DELETE FROM plan_entries WHERE brand_id = ?').run(brandId);
+        for (const table of BRAND_SCOPED_DISCOVER_TABLES) db.prepare(`DELETE FROM ${table} WHERE brand_id = ?`).run(brandId);
         const result = db.prepare('DELETE FROM brands WHERE id = ?').run(brandId);
         return Number(result.changes) > 0;
       });
@@ -1028,6 +1137,101 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
       return merged;
     },
 
+    getMetaValue(key: string): string | null {
+      return (getMetaStmt.get(key) as { value: string } | undefined)?.value ?? null;
+    },
+
+    setMetaValue(key: string, value: string): void {
+      setMetaStmt.run(key, value);
+    },
+
+    listFollowedChannels(brandId?: string): FollowedChannel[] {
+      const rows = (
+        brandId
+          ? db.prepare('SELECT * FROM followed_channels WHERE brand_id = ? ORDER BY added_at').all(brandId)
+          : db.prepare('SELECT * FROM followed_channels ORDER BY added_at').all()
+      ) as ChannelRow[];
+      return rows.map(rowToChannel);
+    },
+
+    saveFollowedChannel(c: FollowedChannel): FollowedChannel {
+      db.prepare(
+        `INSERT INTO followed_channels (brand_id, channel_id, title, handle, uploads_playlist_id, added_at) VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(brand_id, channel_id) DO UPDATE SET title = excluded.title, handle = excluded.handle, uploads_playlist_id = excluded.uploads_playlist_id`,
+      ).run(c.brandId, c.channelId, c.title, c.handle ?? null, c.uploadsPlaylistId, c.addedAt);
+      return c;
+    },
+
+    deleteFollowedChannel(brandId: string, channelId: string): boolean {
+      return Number(db.prepare('DELETE FROM followed_channels WHERE brand_id = ? AND channel_id = ?').run(brandId, channelId).changes) > 0;
+    },
+
+    updateChannelTitle(channelId: string, title: string): void {
+      db.prepare('UPDATE followed_channels SET title = ? WHERE channel_id = ?').run(title, channelId);
+    },
+
+    listDiscoverAlerts(): DiscoverAlert[] {
+      return (db.prepare('SELECT * FROM discover_alerts ORDER BY found_at DESC').all() as AlertRow[]).map(rowToAlert);
+    },
+
+    saveDiscoverAlert(a: DiscoverAlert): void {
+      db.prepare(
+        `INSERT OR IGNORE INTO discover_alerts (brand_id, video_id, channel_id, channel_title, title, views, earlier_max, published_at, found_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(a.brandId, a.videoId, a.channelId, a.channelTitle, a.title, a.views, a.earlierMax, a.publishedAt, a.foundAt);
+    },
+
+    purgeDiscoverAlerts(foundBeforeIso: string): number {
+      return Number(db.prepare('DELETE FROM discover_alerts WHERE found_at < ?').run(foundBeforeIso).changes);
+    },
+
+    listSavedItems(brandId?: string): SavedItem[] {
+      const rows = (
+        brandId
+          ? db.prepare('SELECT * FROM saved_items WHERE brand_id = ? ORDER BY created_at DESC').all(brandId)
+          : db.prepare('SELECT * FROM saved_items ORDER BY created_at DESC').all()
+      ) as SavedRow[];
+      return rows.map(rowToSaved);
+    },
+
+    getSavedItem(id: string): SavedItem | null {
+      const row = db.prepare('SELECT * FROM saved_items WHERE id = ?').get(id) as SavedRow | undefined;
+      return row ? rowToSaved(row) : null;
+    },
+
+    saveSavedItem(i: SavedItem): SavedItem {
+      db.prepare(
+        `INSERT INTO saved_items (id, brand_id, url, platform, video_id, label, note, analysis_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET label = excluded.label, note = excluded.note, analysis_json = excluded.analysis_json`,
+      ).run(i.id, i.brandId, i.url, i.platform, i.videoId ?? null, i.label, i.note, i.analysis ? JSON.stringify(i.analysis) : null, i.createdAt);
+      return i;
+    },
+
+    deleteSavedItem(id: string): boolean {
+      return Number(db.prepare('DELETE FROM saved_items WHERE id = ?').run(id).changes) > 0;
+    },
+
+    getYoutubeCache(key: string, day: string): unknown | null {
+      const row = db.prepare('SELECT payload_json FROM youtube_cache WHERE key = ? AND day = ?').get(key, day) as { payload_json: string } | undefined;
+      try {
+        return row ? JSON.parse(row.payload_json) : null;
+      } catch {
+        return null;
+      }
+    },
+
+    setYoutubeCache(key: string, day: string, payload: unknown): void {
+      db.prepare(
+        `INSERT INTO youtube_cache (key, day, payload_json, created_at) VALUES (?, ?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET day = excluded.day, payload_json = excluded.payload_json, created_at = excluded.created_at`,
+      ).run(key, day, JSON.stringify(payload), new Date().toISOString());
+    },
+
+    // YouTube API data is kept for the day it was fetched only (Developer Policies III.E.4 allow up to 30 days).
+    purgeYoutubeCache(today: string): number {
+      return Number(db.prepare('DELETE FROM youtube_cache WHERE day <> ?').run(today).changes);
+    },
+
     resetDemoData(): { brands: BrandProfile[]; packs: ContentPack[] } {
       runInTransaction(() => {
         db.exec('DELETE FROM publish_logs;');
@@ -1035,6 +1239,7 @@ export function createBrandDb(dbPath: string = DEFAULT_DB_PATH): BrandDb {
         db.exec('DELETE FROM render_artifacts;');
         db.exec('DELETE FROM episode_suggestions;');
         db.exec('DELETE FROM plan_entries;');
+        for (const table of [...BRAND_SCOPED_DISCOVER_TABLES, 'youtube_cache']) db.exec(`DELETE FROM ${table};`);
         db.exec('DELETE FROM packs;');
         db.exec('DELETE FROM brands;');
         insertSeedData();

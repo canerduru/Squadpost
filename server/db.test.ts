@@ -665,3 +665,54 @@ test('opening a database written before plan_entries adds the table and keeps it
   assert.deepEqual(db.listPlanEntries(), []);
   db.close();
 });
+
+test('discover tables: followed channels, alerts, saved items and the daily YouTube cache', () => {
+  const db = createBrandDb(createTempDbPath());
+  const brandId = db.listBrands()[0].id;
+  const channel = { brandId, channelId: 'UC1', title: 'Old title', uploadsPlaylistId: 'UU1', addedAt: 'a' };
+  db.saveFollowedChannel(channel);
+  db.saveFollowedChannel({ ...channel, brandId: 'other' });
+  assert.deepEqual(db.listFollowedChannels(brandId), [channel]);
+  db.updateChannelTitle('UC1', 'New title');
+  assert.deepEqual(db.listFollowedChannels().map((c) => c.title), ['New title', 'New title']);
+  assert.equal(db.deleteFollowedChannel('other', 'UC1'), true);
+  assert.equal(db.deleteFollowedChannel('other', 'UC1'), false);
+
+  const alert = { brandId, videoId: 'v1', channelId: 'UC1', channelTitle: 'C', title: 'Hit', views: 9000, earlierMax: 300, publishedAt: 'p', foundAt: '2026-12-01T00:00:00.000Z' };
+  db.saveDiscoverAlert(alert);
+  db.saveDiscoverAlert({ ...alert, views: 1 });
+  assert.deepEqual(db.listDiscoverAlerts(), [alert], 'a known alert is not replaced');
+  db.saveDiscoverAlert({ ...alert, videoId: 'v2', foundAt: '2026-12-20T00:00:00.000Z' });
+  assert.equal(db.purgeDiscoverAlerts('2026-12-10T00:00:00.000Z'), 1);
+  assert.deepEqual(db.listDiscoverAlerts().map((a) => a.videoId), ['v2']);
+
+  const item = { id: 's1', brandId, url: 'https://youtu.be/dQw4w9WgXcQ', platform: 'youtube' as const, videoId: 'dQw4w9WgXcQ', label: 'hook', note: 'n', createdAt: 'c' };
+  db.saveSavedItem(item);
+  db.saveSavedItem({ id: 's2', brandId, url: 'https://instagram.com/reel/x', platform: 'instagram', label: '', note: 'cute', createdAt: 'd' });
+  const analysis = { hook: 'h', turns: 2, ending: 'payoff' as const, structure: 's', whyItWorks: 'Guess: w' };
+  db.saveSavedItem({ ...item, analysis });
+  assert.deepEqual(db.getSavedItem('s1'), { ...item, analysis });
+  assert.deepEqual(db.listSavedItems(brandId).map((i) => i.id), ['s2', 's1']);
+  assert.equal(db.deleteSavedItem('s2'), true);
+
+  db.setYoutubeCache('k', '2026-12-25', { a: 1 });
+  db.setYoutubeCache('k2', '2026-12-26', { b: 2 });
+  assert.deepEqual(db.getYoutubeCache('k2', '2026-12-26'), { b: 2 });
+  assert.equal(db.getYoutubeCache('k2', '2026-12-27'), null);
+  assert.equal(db.purgeYoutubeCache('2026-12-26'), 1);
+  assert.equal(db.getYoutubeCache('k', '2026-12-25'), null);
+
+  db.setMetaValue('x', '1');
+  assert.equal(db.getMetaValue('x'), '1');
+  assert.equal(db.getMetaValue('nope'), null);
+
+  db.deleteBrand(brandId);
+  assert.equal(db.listFollowedChannels(brandId).length, 0);
+  assert.equal(db.listDiscoverAlerts().length, 0);
+  assert.equal(db.listSavedItems(brandId).length, 0);
+  db.saveSavedItem({ ...item, brandId: 'x' });
+  db.saveFollowedChannel({ ...channel, brandId: 'x' });
+  db.resetDemoData();
+  assert.equal(db.listSavedItems().length + db.listFollowedChannels().length, 0);
+  db.close();
+});

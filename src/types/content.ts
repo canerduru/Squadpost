@@ -456,3 +456,50 @@ export interface PlanEntry {
   createdAt: string;
   updatedAt: string;
 }
+
+// Gemini's structural reading of a short video (hook, turns, ending); never quotes or names the source.
+export interface ShortAnalysis {
+  hook: string;
+  turns: number;
+  ending: 'cliffhanger' | 'payoff';
+  structure: string;
+  whyItWorks: string;
+}
+
+// YouTube channels a brand follows in Discover; the title is refreshed by the daily check.
+export interface FollowedChannel {
+  brandId: string;
+  channelId: string;
+  title: string;
+  handle?: string;
+  uploadsPlaylistId: string;
+  addedAt: string;
+}
+
+// A new upload of a followed channel with more views than each of its 20 earlier Shorts (raw YouTube numbers, kept 30 days).
+export interface DiscoverAlert {
+  brandId: string;
+  videoId: string;
+  channelId: string;
+  channelTitle: string;
+  title: string;
+  views: number | null;
+  earlierMax: number;
+  publishedAt: string;
+  foundAt: string;
+}
+
+export type SavedPlatform = 'youtube' | 'instagram' | 'tiktok' | 'other';
+
+// A link kept in Discover's save box. For YouTube only the video id is stored; Instagram and TikTok links are never opened.
+export interface SavedItem {
+  id: string;
+  brandId: string;
+  url: string;
+  platform: SavedPlatform;
+  videoId?: string;
+  label: string;
+  note: string;
+  analysis?: ShortAnalysis;
+  createdAt: string;
+}

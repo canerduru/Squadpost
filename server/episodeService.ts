@@ -1,5 +1,5 @@
 import { Type, type GoogleGenAI } from '@google/genai';
-import type { BrandProfile, ContentPack, EpisodeInfo, EpisodeSuggestion, Shot, ShotPlan, TrendEvidence } from '../src/types/content.ts';
+import type { BrandProfile, ContentPack, EpisodeInfo, EpisodeSuggestion, Shot, ShortAnalysis, ShotPlan, TrendEvidence } from '../src/types/content.ts';
 import {
   LITE_SHOT_SEC, MAX_SHOTS, OMNI_MAX_SHOT_SEC, OMNI_MIN_SHOT_SEC,
   allowedDurations, durationForTurns, maxWords, validateShotPlan, type PlanIssue,
@@ -236,13 +236,7 @@ export async function describeLook(ai: GenAiLike, model: string, images: { mimeT
   return look;
 }
 
-export interface ShortAnalysis {
-  hook: string;
-  turns: number;
-  ending: 'cliffhanger' | 'payoff';
-  structure: string;
-  whyItWorks: string;
-}
+export type { ShortAnalysis };
 
 const ANALYZE_PROMPT = [
   'Analyze this short vertical video. Describe only what is visible and audible.',
