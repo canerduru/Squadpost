@@ -1517,3 +1517,20 @@ test('daily suggestions: only enabled brands, once per brand and day, failures n
     await bare.close();
   }
 });
+
+test('used-up Gemini credits answer 402 gemini_credits_depleted, not a rate-limit message', async () => {
+  const depleted = () => Object.assign(new Error('{"error":{"code":402,"message":"Your prepayment credits are depleted.","status":"RESOURCE_EXHAUSTED"}}'), { status: 402 });
+  const ai = fakeAi([depleted(), depleted()]);
+  const h = await startApp({ aiClient: ai.client });
+  try {
+    const [a] = SEED_BRANDS;
+    const draft = await fetch(`${h.base}/api/brands/${a.id}/audience-draft`, json('POST', {}));
+    assert.equal(draft.status, 402);
+    assert.equal((await draft.json()).code, 'gemini_credits_depleted');
+    h.db.saveBrand({ ...a, customMetadata: { dailySuggestions: 'on' } });
+    const daily = await (await fetch(`${h.base}/api/suggestions/daily`, json('POST', {}))).json();
+    assert.deepEqual(daily.failed, [{ brandId: a.id, code: 'gemini_credits_depleted' }]);
+  } finally {
+    await h.close();
+  }
+});

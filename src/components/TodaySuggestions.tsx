@@ -7,7 +7,7 @@ import { DAILY_SUGGESTION_USD_ESTIMATE } from '../utils/studioHelpers';
 import { PaidTag } from './CostTag';
 import { PlanEntryForm } from './PlanEntryForm';
 
-export type SuggestionsNote = { kind: 'keyMissing' } | { kind: 'failed'; brandIds: string[] } | null;
+export type SuggestionsNote = { kind: 'keyMissing' } | { kind: 'creditsDepleted' } | { kind: 'failed'; brandIds: string[] } | null;
 
 interface TodaySuggestionsProps {
   brands: BrandProfile[];
@@ -57,7 +57,9 @@ export function TodaySuggestions({ brands, sets, enabledCount, dueCount, busy, n
         <p role="alert" className="border-b border-[#232C3F] px-4 py-2.5 text-[13px] text-[#FCD34D]">
           {note.kind === 'keyMissing'
             ? t.suggestions.keyMissing
-            : fmt(t.suggestions.failed, { brands: note.brandIds.map((id) => brandOf(id)?.name ?? id).join(', ') })}
+            : note.kind === 'creditsDepleted'
+              ? t.suggestions.creditsDepleted
+              : fmt(t.suggestions.failed, { brands: note.brandIds.map((id) => brandOf(id)?.name ?? id).join(', ') })}
         </p>
       )}
       {planning && (

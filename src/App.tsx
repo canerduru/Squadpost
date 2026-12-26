@@ -228,7 +228,13 @@ export default function App() {
     try {
       const body = generate ? await suggestionsAdapter.generateDaily() : { ...(await suggestionsAdapter.listDaily()), failed: [] };
       setSuggestionSets(body.sets);
-      setSuggestionsNote(body.failed.length ? { kind: 'failed', brandIds: body.failed.map((f) => f.brandId) } : null);
+      setSuggestionsNote(
+        body.failed.some((f) => f.code === 'gemini_credits_depleted')
+          ? { kind: 'creditsDepleted' }
+          : body.failed.length
+            ? { kind: 'failed', brandIds: body.failed.map((f) => f.brandId) }
+            : null,
+      );
     } catch (err) {
       if ((err as { code?: string }).code === 'gemini_key_missing') setSuggestionsNote({ kind: 'keyMissing' });
     } finally {

@@ -5,8 +5,15 @@ export function isGeminiTimeout(err: unknown): boolean {
   return err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError');
 }
 
-export function isRetryableGeminiError(err: unknown): boolean {
+// 402 RESOURCE_EXHAUSTED: the project's prepaid credits are used up. Billing is per project, so the fallback
+// model would fail the same way, and waiting does not help.
+export function isGeminiCreditsDepleted(err: unknown): boolean {
   if (!(err instanceof Error)) return false;
+  return (err as Error & { status?: unknown }).status === 402 || /"code":\s*402|prepayment credits are depleted/i.test(err.message);
+}
+
+export function isRetryableGeminiError(err: unknown): boolean {
+  if (!(err instanceof Error) || isGeminiCreditsDepleted(err)) return false;
   const status = (err as Error & { status?: unknown }).status;
   if (status === 429 || status === 503) return true;
   return /RESOURCE_EXHAUSTED|UNAVAILABLE|overloaded/i.test(err.message);

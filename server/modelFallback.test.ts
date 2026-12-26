@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { installModelFallback, isGeminiTimeout, isRetryableGeminiError } from './modelFallback.ts';
+import { installModelFallback, isGeminiCreditsDepleted, isGeminiTimeout, isRetryableGeminiError } from './modelFallback.ts';
 
 const apiError = (status: number, message = 'boom') => Object.assign(new Error(message), { status });
 
@@ -10,6 +10,14 @@ test('isRetryableGeminiError: quota and overload errors are retryable', () => {
   assert.equal(isRetryableGeminiError(new Error('got status: RESOURCE_EXHAUSTED')), true);
   assert.equal(isRetryableGeminiError(new Error('status: UNAVAILABLE')), true);
   assert.equal(isRetryableGeminiError(new Error('The model is overloaded. Please try again later.')), true);
+});
+
+test('used-up prepaid credits (402) are not retried on the fallback model: billing is per project', () => {
+  const depleted = apiError(402, '{"error":{"code":402,"message":"Your prepayment credits are depleted.","status":"RESOURCE_EXHAUSTED"}}');
+  assert.equal(isGeminiCreditsDepleted(depleted), true);
+  assert.equal(isGeminiCreditsDepleted(new Error('{"error":{"code":402,"message":"Your prepayment credits are depleted."}}')), true);
+  assert.equal(isGeminiCreditsDepleted(apiError(429, 'RESOURCE_EXHAUSTED')), false);
+  assert.equal(isRetryableGeminiError(depleted), false);
 });
 
 test('isRetryableGeminiError: request, auth and unknown errors are not retryable', () => {

@@ -9,7 +9,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { createBrandDb, VALID_QUEUE_STATUSES, type BrandDb } from './server/db.ts';
 import { backupBeforeReset, DEFAULT_BACKUP_DIR, startDailyBackups } from './server/backup.ts';
 import { localRequestGuard } from './server/localGuard.ts';
-import { GEMINI_TIMEOUT_MS, installModelFallback, isGeminiTimeout } from './server/modelFallback.ts';
+import { GEMINI_TIMEOUT_MS, installModelFallback, isGeminiCreditsDepleted, isGeminiTimeout } from './server/modelFallback.ts';
 import {
   closeSharedBrowser,
   detectRenderCapabilities,
@@ -326,7 +326,7 @@ function buildPackResponseSchema(formats: FormatSelection, options: { includeAng
   };
 }
 
-function formatGeminiError(err: unknown): { status: number; message: string } {
+function formatGeminiError(err: unknown): { status: number; message: string; code?: string } {
   if (isGeminiTimeout(err)) {
     return { status: 504, message: 'Gemini did not answer in time. Please try again.' };
   }
@@ -335,6 +335,13 @@ function formatGeminiError(err: unknown): { status: number; message: string } {
     return {
       status: 400,
       message: 'Gemini API key issue. Verify GEMINI_API_KEY in your local .env.local file.',
+    };
+  }
+  if (isGeminiCreditsDepleted(err)) {
+    return {
+      status: 402,
+      code: 'gemini_credits_depleted',
+      message: 'Gemini prepaid credits are used up. Add funds in AI Studio > Billing, then try again.',
     };
   }
   if (message.includes('RESOURCE_EXHAUSTED') || message.includes('429')) {
@@ -2117,7 +2124,7 @@ export function createApp({
       res.json({ summary: await draftAudience(ai, GEMINI_LITE_MODEL, brand, siteText || undefined), siteUsed: Boolean(siteText) });
     } catch (err) {
       const formatted = formatGeminiError(err);
-      res.status(formatted.status).json({ error: formatted.message });
+      res.status(formatted.status).json({ error: formatted.message, ...(formatted.code ? { code: formatted.code } : {}) });
     }
   });
 
@@ -2173,7 +2180,7 @@ export function createApp({
         db.insertDailySuggestions({ brandId: brand.id, day: brandToday(brand), createdAt: new Date().toISOString(), items });
       } catch (err) {
         console.warn(`Daily suggestions failed for ${brand.id}.`, err instanceof Error ? err.message : err);
-        failed.push({ brandId: brand.id, code: 'generation_failed' });
+        failed.push({ brandId: brand.id, code: isGeminiCreditsDepleted(err) ? 'gemini_credits_depleted' : 'generation_failed' });
       }
     }
     res.json({ sets: todaysSets(), failed });
