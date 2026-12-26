@@ -56,8 +56,12 @@ import {
 import { buildCriticPrompt, buildRevisionNotes, parseCriticResponse, runQualityGate, type CriticScores } from './server/packCritic.ts';
 import { POST_ANGLES } from './src/utils/postAngles.ts';
 import { analyzeShort, describeLook, generateEpisodePlan, PlanInvalidError, recentEpisodes, suggestEpisodes } from './server/episodeService.ts';
-import { fetchShortCandidates, YouTubeKeyError, YouTubeQuotaError } from './server/youtubeTrends.ts';
-import { rankShorts, type ShortCandidate } from './src/utils/trendScore.ts';
+import { fetchShortCandidates, fetchVideosByIds, resolveChannel, YouTubeKeyError, YouTubeQuotaError } from './server/youtubeTrends.ts';
+import { linkPlatform, parseChannelInput, parseYoutubeVideoId, rankShorts, uploadsRange, type ShortCandidate } from './src/utils/trendScore.ts';
+import { estimateYoutubeCost } from './src/utils/youtubeQuota.ts';
+import { adaptToIdeas, followCheckDue, runFollowCheck, suggestEpisodesFromNote } from './server/discoverService.ts';
+import { runYoutubeRetention } from './server/youtubeRetention.ts';
+import { isHttpUrl, MAX_POSTED_LINK_LENGTH } from './src/utils/posting.ts';
 import { nextEpisodeNumber, planToReels } from './src/utils/episodeRules.ts';
 import { castBySlot, splitIntoClips } from './src/utils/flowClips.ts';
 import { packRenderSlug } from './src/utils/contentGuardrails.ts';
@@ -663,6 +667,7 @@ export function createApp({
       fallbackModel: GEMINI_FALLBACK_MODEL,
       liteFallbackModel: GEMINI_LITE_FALLBACK_MODEL,
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
+      youtubeConfigured: Boolean(process.env.YOUTUBE_API_KEY),
       database: {
         engine: 'sqlite',
         path: path.relative(rootDir, db.dbPath),
@@ -1837,6 +1842,292 @@ export function createApp({
     }
   });
 
+  // YouTube errors from Discover and episode suggestions answer with the same codes.
+  function sendYoutubeError(res: Response, err: unknown): boolean {
+    if (err instanceof YouTubeQuotaError) {
+      res.status(429).json({ error: 'YouTube API daily quota reached. Try again tomorrow.', code: 'youtube_quota' });
+      return true;
+    }
+    if (err instanceof YouTubeKeyError) {
+      res.status(400).json({ error: 'YouTube rejected the API key. Check the key and that YouTube Data API v3 is enabled.', code: 'youtube_key_invalid' });
+      return true;
+    }
+    if (err instanceof Error && (err.message === 'youtube_network' || err.message.startsWith('youtube_http_'))) {
+      res.status(502).json({ error: 'YouTube request failed. Please try again.', code: 'youtube_failed' });
+      return true;
+    }
+    return false;
+  }
+
+  const youtubeKey = () => process.env.YOUTUBE_API_KEY ?? '';
+  const refuseWithoutYoutubeKey = (res: Response): boolean => {
+    if (youtubeKey()) return false;
+    res.status(400).json({ error: 'Set YOUTUBE_API_KEY in .env.local first.', code: 'youtube_key_missing' });
+    return true;
+  };
+  const localDay = (d = new Date()) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+  app.post('/api/discover/search', async (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    if (refuseWithoutYoutubeKey(res)) return;
+    const brand = typeof body.brandId === 'string' ? db.getBrand(body.brandId) : null;
+    if (!brand) {
+      res.status(404).json({ error: 'Brand not found.', code: 'brand_not_found' });
+      return;
+    }
+    const days = Number(body.days);
+    if (![7, 14, 30].includes(days)) {
+      res.status(400).json({ error: 'days must be 7, 14 or 30.', code: 'invalid_days' });
+      return;
+    }
+    const tr = brand.outputLanguage === 'TR';
+    const regionCode = typeof body.regionCode === 'string' ? body.regionCode.trim().toUpperCase() : tr ? 'TR' : '';
+    const language = typeof body.language === 'string' ? body.language.trim().toLowerCase() : tr ? 'tr' : 'en';
+    if (regionCode && !/^[A-Z]{2}$/.test(regionCode)) {
+      res.status(400).json({ error: 'Region must be a two-letter country code.', code: 'invalid_region' });
+      return;
+    }
+    if (language && !/^[a-z]{2}$/.test(language)) {
+      res.status(400).json({ error: 'Language must be a two-letter code.', code: 'invalid_language' });
+      return;
+    }
+    const query = typeof body.query === 'string' ? body.query.trim().slice(0, 100) : '';
+    const keywords = query ? [query] : parseTrendKeywords(brand.customMetadata?.trendKeywords).slice(0, 8);
+    if (keywords.length === 0) {
+      res.status(400).json({ error: 'Type a topic or add trend topics to this brand.', code: 'trend_keywords_missing' });
+      return;
+    }
+    const cost = estimateYoutubeCost('search', keywords.length);
+    const cacheKey = `search:${JSON.stringify([keywords, days, regionCode, language])}`;
+    const day = localDay();
+    const cached = body.refresh === true ? null : (db.getYoutubeCache(cacheKey, day) as { items: unknown[]; fetchedAt: string } | null);
+    if (cached) {
+      res.json({ ...cached, keywords, cost, cached: true });
+      return;
+    }
+    try {
+      const pool = new Map<string, ShortCandidate>();
+      for (const keyword of keywords) {
+        const found = await fetchShortCandidates(youtubeKey(), keyword, {
+          days,
+          fetchImpl: youtubeFetch,
+          withUploads: true,
+          ...(regionCode ? { regionCode } : {}),
+          ...(language ? { relevanceLanguage: language } : {}),
+        });
+        for (const short of found) if (!pool.has(short.videoId)) pool.set(short.videoId, short);
+      }
+      const items = rankShorts([...pool.values()], Infinity).map((s) => ({
+        videoId: s.videoId,
+        url: `https://www.youtube.com/shorts/${s.videoId}`,
+        title: s.title,
+        channelId: s.channelId,
+        channelTitle: s.channelTitle,
+        publishedAt: s.publishedAt,
+        durationSec: s.durationSec,
+        views: s.views,
+        subscribers: s.subscribers,
+        recent: uploadsRange(s.recentViews ?? []),
+      }));
+      const payload = { items, fetchedAt: new Date().toISOString() };
+      db.setYoutubeCache(cacheKey, day, payload);
+      res.json({ ...payload, keywords, cost, cached: false });
+    } catch (err) {
+      if (!sendYoutubeError(res, err)) res.status(500).json({ error: 'Search failed.', code: 'youtube_failed' });
+    }
+  });
+
+  app.get('/api/discover/channels', (req: Request, res: Response) => {
+    res.json(db.listFollowedChannels(typeof req.query.brandId === 'string' ? req.query.brandId : undefined));
+  });
+
+  app.post('/api/discover/channels', async (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    if (refuseWithoutYoutubeKey(res)) return;
+    const brand = typeof body.brandId === 'string' ? db.getBrand(body.brandId) : null;
+    if (!brand) {
+      res.status(404).json({ error: 'Brand not found.', code: 'brand_not_found' });
+      return;
+    }
+    const input = parseChannelInput(typeof body.input === 'string' ? body.input : '');
+    if (!input) {
+      res.status(400).json({ error: 'Paste a youtube.com channel link or an @handle.', code: 'invalid_channel' });
+      return;
+    }
+    try {
+      const channel = await resolveChannel(youtubeKey(), input, { fetchImpl: youtubeFetch });
+      if (!channel) {
+        res.status(404).json({ error: 'YouTube has no channel with that handle or id.', code: 'channel_not_found' });
+        return;
+      }
+      res.json(db.saveFollowedChannel({ brandId: brand.id, ...channel, addedAt: new Date().toISOString() }));
+    } catch (err) {
+      if (!sendYoutubeError(res, err)) res.status(500).json({ error: 'Could not add the channel.', code: 'youtube_failed' });
+    }
+  });
+
+  app.delete('/api/discover/channels/:brandId/:channelId', (req: Request, res: Response) => {
+    if (!db.deleteFollowedChannel(req.params.brandId, req.params.channelId)) {
+      res.status(404).json({ error: 'Channel not followed.', code: 'channel_not_found' });
+      return;
+    }
+    res.status(204).end();
+  });
+
+  app.get('/api/discover/alerts', (_req: Request, res: Response) => {
+    res.json({ alerts: db.listDiscoverAlerts() });
+  });
+
+  app.post('/api/discover/check', async (_req: Request, res: Response) => {
+    if (refuseWithoutYoutubeKey(res)) return;
+    try {
+      res.json(await runFollowCheck(db, youtubeKey(), { fetchImpl: youtubeFetch }));
+    } catch (err) {
+      if (!sendYoutubeError(res, err)) res.status(500).json({ error: 'Follow check failed.', code: 'youtube_failed' });
+    }
+  });
+
+  app.get('/api/discover/saved', async (req: Request, res: Response) => {
+    const items = db.listSavedItems(typeof req.query.brandId === 'string' ? req.query.brandId : undefined);
+    const ids = [...new Set(items.flatMap((i) => (i.videoId ? [i.videoId] : [])))].sort();
+    if (!youtubeKey() || ids.length === 0) {
+      res.json({ items });
+      return;
+    }
+    // Titles and view counts are fetched when the box opens and cached for the day; only video ids are stored.
+    const cacheKey = `videos:${ids.join(',')}`;
+    const day = localDay();
+    try {
+      let facts = db.getYoutubeCache(cacheKey, day) as { byId: Record<string, unknown>; fetchedAt: string } | null;
+      if (!facts) {
+        const map = await fetchVideosByIds(youtubeKey(), ids, { fetchImpl: youtubeFetch });
+        facts = { byId: Object.fromEntries(map), fetchedAt: new Date().toISOString() };
+        db.setYoutubeCache(cacheKey, day, facts);
+      }
+      res.json({ items: items.map((i) => (i.videoId && facts!.byId[i.videoId] ? { ...i, youtube: facts!.byId[i.videoId] } : i)), fetchedAt: facts.fetchedAt });
+    } catch (err) {
+      const code = err instanceof YouTubeQuotaError ? 'youtube_quota' : err instanceof YouTubeKeyError ? 'youtube_key_invalid' : 'youtube_failed';
+      res.json({ items, youtubeError: code });
+    }
+  });
+
+  app.post('/api/discover/saved', (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const brand = typeof body.brandId === 'string' ? db.getBrand(body.brandId) : null;
+    if (!brand) {
+      res.status(404).json({ error: 'Brand not found.', code: 'brand_not_found' });
+      return;
+    }
+    const url = typeof body.url === 'string' ? body.url.trim() : '';
+    if (!isHttpUrl(url) || url.length > MAX_POSTED_LINK_LENGTH) {
+      res.status(400).json({ error: 'The link must start with http:// or https://.', code: 'invalid_link' });
+      return;
+    }
+    const platform = linkPlatform(url);
+    const videoId = platform === 'youtube' ? parseYoutubeVideoId(url) : null;
+    res.json(
+      db.saveSavedItem({
+        id: randomUUID(),
+        brandId: brand.id,
+        url,
+        platform,
+        ...(videoId ? { videoId } : {}),
+        label: typeof body.label === 'string' ? body.label.trim().slice(0, 60) : '',
+        note: typeof body.note === 'string' ? body.note.trim().slice(0, 2000) : '',
+        createdAt: new Date().toISOString(),
+      }),
+    );
+  });
+
+  app.put('/api/discover/saved/:id', (req: Request, res: Response) => {
+    const item = db.getSavedItem(req.params.id);
+    if (!item) {
+      res.status(404).json({ error: 'Saved item not found.', code: 'saved_not_found' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    res.json(
+      db.saveSavedItem({
+        ...item,
+        label: typeof body.label === 'string' ? body.label.trim().slice(0, 60) : item.label,
+        note: typeof body.note === 'string' ? body.note.trim().slice(0, 2000) : item.note,
+      }),
+    );
+  });
+
+  app.delete('/api/discover/saved/:id', (req: Request, res: Response) => {
+    if (!db.deleteSavedItem(req.params.id)) {
+      res.status(404).json({ error: 'Saved item not found.', code: 'saved_not_found' });
+      return;
+    }
+    res.status(204).end();
+  });
+
+  app.post('/api/discover/analyze', async (req: Request, res: Response) => {
+    const { savedId } = (req.body ?? {}) as { savedId?: unknown };
+    const item = typeof savedId === 'string' ? db.getSavedItem(savedId) : null;
+    if (!item) {
+      res.status(404).json({ error: 'Saved item not found.', code: 'saved_not_found' });
+      return;
+    }
+    if (!item.videoId) {
+      res.status(400).json({ error: 'Only YouTube videos can be analyzed; Instagram and TikTok links are never opened.', code: 'analysis_youtube_only' });
+      return;
+    }
+    try {
+      const analysis = await analyzeShort(aiClient(), GEMINI_MODEL, `https://www.youtube.com/watch?v=${item.videoId}`);
+      if (!analysis) {
+        res.status(502).json({ error: 'Gemini returned an unusable analysis. Please try again.', code: 'analysis_invalid' });
+        return;
+      }
+      res.json(db.saveSavedItem({ ...item, analysis }));
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.post('/api/discover/adapt', async (req: Request, res: Response) => {
+    const { savedId } = (req.body ?? {}) as { savedId?: unknown };
+    const item = typeof savedId === 'string' ? db.getSavedItem(savedId) : null;
+    const brand = item ? db.getBrand(item.brandId) : null;
+    if (!item || !brand) {
+      res.status(404).json({ error: 'Saved item not found.', code: 'saved_not_found' });
+      return;
+    }
+    if (!item.analysis && !item.note) {
+      res.status(400).json({ error: 'Analyze the video or write a note about it first.', code: 'adapt_input_missing' });
+      return;
+    }
+    const influencer = brand.projectType === 'ai_influencer';
+    if (influencer && !brand.cast?.length) {
+      res.status(400).json({ error: 'Add characters to this brand first.', code: 'cast_missing' });
+      return;
+    }
+    try {
+      const ai = aiClient();
+      const label = item.label || undefined;
+      if (influencer) {
+        const evidence = { url: item.url, title: label ?? item.url, channel: '', publishedAt: '', views: null, subscribers: null };
+        const suggestions = item.analysis
+          ? await suggestEpisodes(ai, GEMINI_LITE_MODEL, brand, [{ analysis: item.analysis, evidence }])
+          : await suggestEpisodesFromNote(ai, GEMINI_LITE_MODEL, brand, { note: item.note, url: item.url, label });
+        res.json({ kind: 'episodes', suggestions });
+        return;
+      }
+      const ideas = await adaptToIdeas(ai, GEMINI_LITE_MODEL, brand, { analysis: item.analysis, note: item.note || undefined, url: item.url, label });
+      if (ideas.length === 0) {
+        res.status(502).json({ error: 'Gemini returned no usable ideas. Please try again.', code: 'adapt_empty' });
+        return;
+      }
+      res.json({ kind: 'ideas', ideas });
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
   const IMAGE_MIME: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
 
   app.post('/api/episodes/look', async (req: Request, res: Response) => {
@@ -2429,6 +2720,23 @@ async function startServer() {
   };
   syncPublished();
   setInterval(syncPublished, 60 * 60 * 1000).unref();
+
+  // Hourly: drop YouTube data past its retention, and once a local day check followed channels.
+  const discoverHousekeeping = () => {
+    try {
+      const result = runYoutubeRetention(db, DEFAULT_BACKUP_DIR);
+      if (result.backupFile) console.log(`Database backup written to ${path.relative(process.cwd(), result.backupFile)}`);
+      if (result.packsCleared) console.log(`Cleared YouTube view counts older than 30 days from ${result.packsCleared} pack(s).`);
+    } catch (err) {
+      console.warn('YouTube data clean-up failed.', err);
+    }
+    const key = process.env.YOUTUBE_API_KEY;
+    if (key && followCheckDue(db, new Date())) {
+      runFollowCheck(db, key).catch((err) => console.warn('Discover follow check failed.', err));
+    }
+  };
+  discoverHousekeeping();
+  setInterval(discoverHousekeeping, 60 * 60 * 1000).unref();
 
   await mountFrontendAndListen(
     createApp({ db, rootDir: process.cwd(), backupDir: DEFAULT_BACKUP_DIR, telegramBridge }),

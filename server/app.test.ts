@@ -1208,3 +1208,223 @@ test('notification reads route keeps string keys only', async () => {
     await h.close();
   }
 });
+
+function discoverYoutube() {
+  const urls: URL[] = [];
+  const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+  const impl = (async (input: string | URL) => {
+    const url = new URL(String(input));
+    urls.push(url);
+    const p = url.pathname;
+    if (p.endsWith('/search')) {
+      return ok({
+        items: [
+          { id: { videoId: 'aaaaaaaaaa1' }, snippet: { title: 'Low', channelId: 'UC1', channelTitle: 'One', publishedAt: '2026-12-20T00:00:00Z' } },
+          { id: { videoId: 'aaaaaaaaaa2' }, snippet: { title: 'High', channelId: 'UC2', channelTitle: 'Two', publishedAt: '2026-12-21T00:00:00Z' } },
+          { id: { videoId: 'aaaaaaaaaa3' }, snippet: { title: 'Same channel', channelId: 'UC2', channelTitle: 'Two', publishedAt: '2026-12-22T00:00:00Z' } },
+        ],
+      });
+    }
+    if (p.endsWith('/playlistItems')) {
+      return ok({ items: [{ snippet: { title: 'old' }, contentDetails: { videoId: 'oldoldold01', videoPublishedAt: '2026-11-01T00:00:00Z' } }] });
+    }
+    if (p.endsWith('/videos')) {
+      const ids = (url.searchParams.get('id') ?? '').split(',');
+      const views: Record<string, string> = { aaaaaaaaaa1: '1000', aaaaaaaaaa2: '90000', aaaaaaaaaa3: '500', oldoldold01: '700', dQw4w9WgXcQ: '42' };
+      return ok({
+        items: ids.map((id) => ({ id, snippet: { title: `T ${id}`, channelId: 'UC9', channelTitle: 'Nine', publishedAt: '2026-12-01T00:00:00Z' }, contentDetails: { duration: 'PT40S' }, statistics: { viewCount: views[id] ?? '1' } })),
+      });
+    }
+    if (p.endsWith('/channels')) {
+      if (url.searchParams.get('forHandle') === '@missing') return ok({ items: [] });
+      if (url.searchParams.get('forHandle')) {
+        return ok({ items: [{ id: 'UCfollow', snippet: { title: 'Followed', customUrl: '@followed' }, contentDetails: { relatedPlaylists: { uploads: 'UUfollow' } } }] });
+      }
+      return ok({
+        items: (url.searchParams.get('id') ?? '').split(',').map((id) => ({
+          id,
+          snippet: { title: `Chan ${id}` },
+          statistics: id === 'UC2' ? { hiddenSubscriberCount: true } : { subscriberCount: '5000' },
+          contentDetails: { relatedPlaylists: { uploads: `UU${id}` } },
+        })),
+      });
+    }
+    return new Response('{}', { status: 404 });
+  }) as typeof fetch;
+  return { impl, urls };
+}
+
+test('health reports whether a YouTube key is set', async () => {
+  const h = await startApp();
+  try {
+    await withYoutubeKey('yt', async () => assert.equal((await (await fetch(`${h.base}/api/health`)).json()).youtubeConfigured, true));
+    await withYoutubeKey('', async () => assert.equal((await (await fetch(`${h.base}/api/health`)).json()).youtubeConfigured, false));
+  } finally {
+    await h.close();
+  }
+});
+
+test('POST /api/discover/search validates, ranks by raw views one per channel, caches for the day and refreshes on demand', async () => {
+  const yt = discoverYoutube();
+  const h = await startApp({ youtubeFetch: yt.impl });
+  try {
+    const post = (body: unknown) => fetch(`${h.base}/api/discover/search`, json('POST', body));
+    const brandId = SEED_BRANDS[0].id;
+    await withYoutubeKey('', async () => assert.equal((await (await post({ brandId, query: 'x', days: 7 })).json()).code, 'youtube_key_missing'));
+    await withYoutubeKey('yt-key', async () => {
+      assert.equal((await post({ brandId: 'nope', query: 'x', days: 7 })).status, 404);
+      assert.equal((await (await post({ brandId, query: 'x', days: 5 })).json()).code, 'invalid_days');
+      assert.equal((await (await post({ brandId, query: 'x', days: 7, regionCode: 'turkey' })).json()).code, 'invalid_region');
+      h.db.saveBrand({ ...SEED_BRANDS[0], outputLanguage: 'TR', customMetadata: {} });
+      assert.equal((await (await post({ brandId, days: 7 })).json()).code, 'trend_keywords_missing');
+
+      const res = await post({ brandId, query: '  kahve  ', days: 14 });
+      assert.equal(res.status, 200);
+      const body = await res.json();
+      assert.equal(body.cached, false);
+      assert.deepEqual(body.keywords, ['kahve']);
+      assert.deepEqual(body.cost, { searches: 1, units: 52 });
+      assert.deepEqual(body.items.map((i: { videoId: string }) => i.videoId), ['aaaaaaaaaa2', 'aaaaaaaaaa1']);
+      assert.equal(body.items[0].subscribers, null, 'hidden subscriber count stays unknown');
+      assert.deepEqual(body.items[0].recent, { min: 700, max: 700, count: 1 });
+      assert.equal(body.items[0].url, 'https://www.youtube.com/shorts/aaaaaaaaaa2');
+      assert.ok(!('score' in body.items[0]));
+      const search = yt.urls.find((u) => u.pathname.endsWith('/search'))!;
+      assert.equal(search.searchParams.get('regionCode'), 'TR');
+      assert.equal(search.searchParams.get('relevanceLanguage'), 'tr');
+
+      const calls = yt.urls.length;
+      const again = await (await post({ brandId, query: 'kahve', days: 14 })).json();
+      assert.equal(again.cached, true);
+      assert.equal(yt.urls.length, calls);
+      const fresh = await (await post({ brandId, query: 'kahve', days: 14, refresh: true, regionCode: 'US', language: 'en' })).json();
+      assert.equal(fresh.cached, false);
+      const last = yt.urls.filter((u) => u.pathname.endsWith('/search')).at(-1)!;
+      assert.equal(last.searchParams.get('regionCode'), 'US');
+      assert.equal(last.searchParams.get('relevanceLanguage'), 'en');
+    });
+  } finally {
+    await h.close();
+  }
+});
+
+test('discover channels: follow by handle, refuse junk and unknown handles, list and unfollow', async () => {
+  const yt = discoverYoutube();
+  const h = await startApp({ youtubeFetch: yt.impl });
+  try {
+    const brandId = SEED_BRANDS[0].id;
+    const post = (body: unknown) => fetch(`${h.base}/api/discover/channels`, json('POST', body));
+    await withYoutubeKey('yt-key', async () => {
+      assert.equal((await (await post({ brandId, input: 'https://evil.example/@x' })).json()).code, 'invalid_channel');
+      assert.equal((await post({ brandId, input: '@missing' })).status, 404);
+      const added = await (await post({ brandId, input: 'https://www.youtube.com/@followed' })).json();
+      assert.equal(added.channelId, 'UCfollow');
+      assert.equal(added.uploadsPlaylistId, 'UUfollow');
+      const list = await (await fetch(`${h.base}/api/discover/channels?brandId=${brandId}`)).json();
+      assert.deepEqual(list.map((c: { channelId: string }) => c.channelId), ['UCfollow']);
+      assert.equal((await fetch(`${h.base}/api/discover/channels/${brandId}/UCfollow`, { method: 'DELETE' })).status, 204);
+      assert.equal((await fetch(`${h.base}/api/discover/channels/${brandId}/UCfollow`, { method: 'DELETE' })).status, 404);
+    });
+  } finally {
+    await h.close();
+  }
+});
+
+test('discover save box keeps only the video id for YouTube, any http(s) link otherwise, and adds fresh YouTube facts on read', async () => {
+  const yt = discoverYoutube();
+  const h = await startApp({ youtubeFetch: yt.impl });
+  try {
+    const brandId = SEED_BRANDS[0].id;
+    const post = (body: unknown) => fetch(`${h.base}/api/discover/saved`, json('POST', body));
+    assert.equal((await (await post({ brandId, url: 'javascript:alert(1)' })).json()).code, 'invalid_link');
+    assert.equal((await post({ brandId: 'nope', url: 'https://x.com' })).status, 404);
+    const ytItem = await (await post({ brandId, url: 'https://youtube.com/shorts/dQw4w9WgXcQ', label: 'kanca', note: 'n' })).json();
+    assert.equal(ytItem.platform, 'youtube');
+    assert.equal(ytItem.videoId, 'dQw4w9WgXcQ');
+    const ig = await (await post({ brandId, url: 'https://www.instagram.com/reel/abc/', note: 'kedi videosu' })).json();
+    assert.equal(ig.platform, 'instagram');
+    assert.equal(ig.videoId, undefined);
+    assert.equal(yt.urls.length, 0, 'saving never calls YouTube');
+
+    await withYoutubeKey('', async () => {
+      const body = await (await fetch(`${h.base}/api/discover/saved?brandId=${brandId}`)).json();
+      assert.equal(body.items.length, 2);
+      assert.equal(body.items.find((i: { id: string }) => i.id === ytItem.id).youtube, undefined);
+    });
+    await withYoutubeKey('yt-key', async () => {
+      const body = await (await fetch(`${h.base}/api/discover/saved?brandId=${brandId}`)).json();
+      const facts = body.items.find((i: { id: string }) => i.id === ytItem.id).youtube;
+      assert.equal(facts.views, 42);
+      assert.ok(body.fetchedAt);
+      assert.equal(yt.urls.filter((u) => u.pathname.endsWith('/videos')).length, 1);
+      assert.equal(yt.urls[0].searchParams.get('id'), 'dQw4w9WgXcQ');
+    });
+    const edited = await (await fetch(`${h.base}/api/discover/saved/${ig.id}`, json('PUT', { label: 'kedi', note: 'yeni not' }))).json();
+    assert.equal(edited.note, 'yeni not');
+    assert.equal((await fetch(`${h.base}/api/discover/saved/${ig.id}`, { method: 'DELETE' })).status, 204);
+  } finally {
+    await h.close();
+  }
+});
+
+test('discover analyze runs only on saved YouTube items and stores the analysis; adapt picks ideas or episodes by profile type', async () => {
+  const analysis = { hook: '0–2 s: a mug falls', turns: 2, ending: 'payoff', structure: 'fall; save', whyItWorks: 'Guess: suspense.' };
+  const requests: Array<{ model: string; contents: unknown }> = [];
+  const ai = () => ({
+    models: {
+      generateContent: async (req: { model: string; contents: unknown }) => {
+        requests.push(req);
+        const text = JSON.stringify(req.contents);
+        if (text.includes('fileData')) return { text: JSON.stringify(analysis) };
+        if (text.includes('episodes')) return { text: JSON.stringify({ suggestions: [{ title: 'Bölüm', story: 'Mira', slots: ['Mira'], turns: 2, sourceIndex: 1 }] }) };
+        return { text: JSON.stringify({ ideas: [{ angle: 'observation', core: 'Fikir' }] }) };
+      },
+    },
+  });
+  const h = await startApp({ aiClient: ai as never });
+  try {
+    const brandId = SEED_BRANDS[0].id;
+    const save = async (url: string, note = '') => (await fetch(`${h.base}/api/discover/saved`, json('POST', { brandId, url, note }))).json();
+    const yt = await save('https://youtu.be/dQw4w9WgXcQ');
+    const ig = await save('https://www.instagram.com/reel/abc/');
+    const analyze = (savedId: string) => fetch(`${h.base}/api/discover/analyze`, json('POST', { savedId }));
+    assert.equal((await (await analyze(ig.id)).json()).code, 'analysis_youtube_only');
+    assert.equal((await analyze('missing')).status, 404);
+    const analyzed = await (await analyze(yt.id)).json();
+    assert.deepEqual(analyzed.analysis, analysis);
+    assert.deepEqual(h.db.getSavedItem(yt.id)?.analysis, analysis);
+    assert.equal(requests[0].model, 'gemini-3.5-flash');
+
+    const adapt = (savedId: string) => fetch(`${h.base}/api/discover/adapt`, json('POST', { savedId }));
+    assert.equal((await (await adapt(ig.id)).json()).code, 'adapt_input_missing');
+    const ideas = await (await adapt(yt.id)).json();
+    assert.equal(ideas.kind, 'ideas');
+    assert.equal(ideas.ideas[0].source.url, 'https://youtu.be/dQw4w9WgXcQ');
+
+    h.db.saveBrand({ ...SEED_BRANDS[0], projectType: 'ai_influencer', cast: [] });
+    assert.equal((await (await adapt(yt.id)).json()).code, 'cast_missing');
+    h.db.saveBrand({ ...SEED_BRANDS[0], projectType: 'ai_influencer', cast: episodeCast });
+    const episodes = await (await adapt(yt.id)).json();
+    assert.equal(episodes.kind, 'episodes');
+    assert.deepEqual(episodes.suggestions[0].evidence[0].views, null, 'evidence leaves without YouTube numbers');
+  } finally {
+    await h.close();
+  }
+});
+
+test('discover alerts list and a manual follow check', async () => {
+  const yt = discoverYoutube();
+  const h = await startApp({ youtubeFetch: yt.impl });
+  try {
+    await withYoutubeKey('', async () => assert.equal((await (await fetch(`${h.base}/api/discover/check`, json('POST', {}))).json()).code, 'youtube_key_missing'));
+    h.db.saveDiscoverAlert({ brandId: SEED_BRANDS[0].id, videoId: 'v', channelId: 'c', channelTitle: 'C', title: 'T', views: 9, earlierMax: 1, publishedAt: 'p', foundAt: new Date().toISOString() });
+    const alerts = await (await fetch(`${h.base}/api/discover/alerts`)).json();
+    assert.equal(alerts.alerts.length, 1);
+    await withYoutubeKey('yt-key', async () => {
+      const res = await (await fetch(`${h.base}/api/discover/check`, json('POST', {}))).json();
+      assert.deepEqual(res, { channels: 0, alerts: 0 });
+    });
+  } finally {
+    await h.close();
+  }
+});
