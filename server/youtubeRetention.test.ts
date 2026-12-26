@@ -5,10 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { createBrandDb } from './db.ts';
 import { runYoutubeRetention, stripStaleEvidenceStats } from './youtubeRetention.ts';
-import type { ContentPack } from '../src/types/content.ts';
+import type { ContentPack, TrendEvidence } from '../src/types/content.ts';
 
 const NOW = new Date('2026-12-26T12:00:00.000Z');
-const evidence = { url: 'https://www.youtube.com/shorts/abc', title: 'T', channel: 'C', publishedAt: 'p', views: 100, subscribers: 5 };
+const evidence: TrendEvidence = { url: 'https://www.youtube.com/shorts/abc', title: 'T', channel: 'C', publishedAt: 'p', views: 100, subscribers: 5 };
 const pack = (id: string, createdAt: string, ev = [evidence]): ContentPack => ({
   id,
   brandId: 'b',
