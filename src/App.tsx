@@ -683,6 +683,7 @@ export default function App() {
                   brands={brands}
                   sets={brandScope === 'all' ? suggestionSets : suggestionSets.filter((s) => s.brandId === brandScope)}
                   enabledCount={enabledSuggestionBrands}
+                  dueCount={brands.filter((b) => b.customMetadata?.dailySuggestions === 'on' && !suggestionSets.some((s) => s.brandId === b.id)).length}
                   busy={suggestionsBusy}
                   note={suggestionsNote}
                   now={now}

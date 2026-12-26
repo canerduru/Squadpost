@@ -13,6 +13,8 @@ interface TodaySuggestionsProps {
   brands: BrandProfile[];
   sets: DailySuggestionSet[];
   enabledCount: number;
+  // Brands switched on that have no suggestions yet today: the ones a click would pay for.
+  dueCount: number;
   busy: boolean;
   note: SuggestionsNote;
   now: Date;
@@ -24,7 +26,7 @@ interface TodaySuggestionsProps {
 
 const ACTION = 'inline-flex items-center gap-1.5 rounded-md border border-[#232C3F] px-2.5 py-1 text-[13px] text-[#CBD5E1] hover:border-[#3B82F6] hover:text-[#F1F5F9]';
 
-export function TodaySuggestions({ brands, sets, enabledCount, busy, note, now, onGenerate, onStatus, onOpenInCreate, onSaveEntry }: TodaySuggestionsProps) {
+export function TodaySuggestions({ brands, sets, enabledCount, dueCount, busy, note, now, onGenerate, onStatus, onOpenInCreate, onSaveEntry }: TodaySuggestionsProps) {
   const { t, fmt } = useLanguage();
   const [planning, setPlanning] = useState<{ brandId: string; item: DailySuggestion; plannedFor?: string } | null>(null);
   const brandOf = (id: string) => brands.find((b) => b.id === id);
@@ -45,7 +47,7 @@ export function TodaySuggestions({ brands, sets, enabledCount, busy, note, now, 
           <button type="button" disabled={busy} onClick={onGenerate} className={`${ACTION} disabled:opacity-60`}>
             {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
             {t.suggestions.generate}
-            <PaidTag usd={DAILY_SUGGESTION_USD_ESTIMATE * enabledCount} />
+            {dueCount > 0 && <PaidTag usd={DAILY_SUGGESTION_USD_ESTIMATE * dueCount} />}
           </button>
         )}
       </div>
