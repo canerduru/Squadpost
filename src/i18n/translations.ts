@@ -92,7 +92,6 @@ export const translations = {
     },
     pages: {
       queueTitle: 'Approval Queue',
-      queueSubtitle: 'Review, edit, approve and plan your drafts.',
       calendarTitle: 'Calendar',
       calendarSubtitle: 'Planned and posted packs. Pick one brand at the top left to filter.',
       mapTitle: 'Map',
@@ -1067,7 +1066,6 @@ export const translations = {
     },
     pages: {
       queueTitle: 'Onay Kuyruğu',
-      queueSubtitle: 'Taslakları incele, düzenle, onayla ve planla.',
       calendarTitle: 'Takvim',
       calendarSubtitle: 'Planlanan ve paylaşılan paketler. Süzmek için sol üstten bir marka seç.',
       mapTitle: 'Harita',

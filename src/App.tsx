@@ -393,8 +393,8 @@ export default function App() {
   }
 
   // Create, Brands and Settings still draw their own headings.
-  const pageHeaders: Partial<Record<ActiveSection, { title: string; subtitle: string }>> = {
-    queue: { title: t.pages.queueTitle, subtitle: t.pages.queueSubtitle },
+  const pageHeaders: Partial<Record<ActiveSection, { title: string; subtitle?: string }>> = {
+    queue: { title: t.pages.queueTitle },
     calendar: { title: t.pages.calendarTitle, subtitle: t.pages.calendarSubtitle },
     cockpit: { title: t.pages.mapTitle, subtitle: t.pages.mapSubtitle },
   };
