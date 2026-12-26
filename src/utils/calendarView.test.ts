@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { monthSummary, unplannedPacks, weeksWithPacks } from './calendarView';
-import type { ContentPack } from '../types/content';
+import { entriesByDay, monthSummary, unplannedPacks, weeksWithPacks } from './calendarView';
+import type { ContentPack, PlanEntry } from '../types/content';
 
 const at = (month: number, day: number, hour = 10) => new Date(2026, month, day, hour).toISOString();
 const pack = (id: string, extra: Partial<ContentPack> = {}): ContentPack => ({
@@ -41,12 +41,52 @@ test('month summary counts posted and planned packs of the month and every undat
     pack('d1'),
     pack('d2', { brandId: 'b' }),
   ];
-  assert.deepEqual(monthSummary(packs, 'all', new Date(2026, 11, 15)), { posted: 2, scheduled: 1, approved: 1, drafts: 2 });
-  assert.deepEqual(monthSummary(packs, 'b', new Date(2026, 11, 15)), { posted: 0, scheduled: 0, approved: 0, drafts: 1 });
+  assert.deepEqual(monthSummary(packs, 'all', new Date(2026, 11, 15)), { posted: 2, scheduled: 1, approved: 1, drafts: 2, entriesPlanned: 0, entriesPosted: 0 });
+  assert.deepEqual(monthSummary(packs, 'b', new Date(2026, 11, 15)), { posted: 0, scheduled: 0, approved: 0, drafts: 1, entriesPlanned: 0, entriesPosted: 0 });
 });
 
 test('weeksWithPacks marks each 7-day row that has at least one pack', () => {
   const days = Array.from({ length: 14 }, (_, i) => new Date(2026, 11, 7 + i));
   assert.deepEqual(weeksWithPacks(days, new Set(['2026-12-16'])), [false, true]);
   assert.deepEqual(weeksWithPacks(days, new Set()), [false, false]);
+});
+
+const entry = (id: string, extra: Partial<PlanEntry> = {}): PlanEntry => ({
+  id,
+  brandId: 'a',
+  platform: 'x',
+  status: 'planned',
+  plannedFor: at(11, 10),
+  title: id,
+  note: '',
+  source: 'plan',
+  createdAt: at(11, 1),
+  updatedAt: at(11, 1),
+  ...extra,
+});
+
+test('month summary counts planned and posted plan entries of the month in scope; skipped ones are not counted', () => {
+  const entries = [
+    entry('e1'),
+    entry('e2', { status: 'posted', plannedFor: undefined, postedAt: at(11, 12) }),
+    entry('e3', { status: 'skipped' }),
+    entry('e-jan', { plannedFor: at(12, 3) }),
+    entry('e-b', { brandId: 'b' }),
+  ];
+  const s = monthSummary([], 'a', new Date(2026, 11, 15), entries);
+  assert.equal(s.entriesPlanned, 1);
+  assert.equal(s.entriesPosted, 1);
+});
+
+test('entriesByDay puts entries on their day in time order; skipped ones stay on their planned day', () => {
+  const entries = [
+    entry('late', { plannedFor: at(11, 10, 18) }),
+    entry('early', { status: 'posted', plannedFor: undefined, postedAt: at(11, 10, 8) }),
+    entry('skip', { status: 'skipped', plannedFor: at(11, 11) }),
+    entry('other', { brandId: 'b' }),
+  ];
+  const byDay = entriesByDay(entries, 'a');
+  assert.deepEqual(byDay.get('2026-12-10')?.map((e) => e.id), ['early', 'late']);
+  assert.deepEqual(byDay.get('2026-12-11')?.map((e) => e.id), ['skip']);
+  assert.equal(entriesByDay(entries, 'all').get('2026-12-10')?.length, 3);
 });

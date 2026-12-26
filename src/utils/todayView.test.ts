@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildTodayView, dayKey } from './todayView';
 import { SEED_BRANDS } from '../data/seedData';
-import type { ContentPack } from '../types/content';
+import type { ContentPack, PlanEntry } from '../types/content';
 
 // Saturday 26 Dec 2026, 09:00 local; the week starts on Monday 21 Dec.
 const NOW = new Date(2026, 11, 26, 9, 0);
@@ -72,4 +72,39 @@ test('week runs Monday to Sunday with counts and up to three brands a day', () =
 
 test('dayKey uses the local calendar day', () => {
   assert.equal(dayKey(new Date(2026, 0, 5, 23, 59)), '2026-01-05');
+});
+
+const entry = (id: string, extra: Partial<PlanEntry> = {}): PlanEntry => ({
+  id,
+  brandId: 'a',
+  platform: 'x',
+  status: 'planned',
+  plannedFor: at(26, 15),
+  title: `Entry ${id}`,
+  note: '',
+  source: 'plan',
+  createdAt: at(20, 10),
+  updatedAt: at(20, 10),
+  ...extra,
+});
+
+test('entriesToday holds today\'s planned and posted entries in scope, in time order, and the week counts them', () => {
+  const entries = [
+    entry('late', { plannedFor: at(26, 18) }),
+    entry('early', { status: 'posted', plannedFor: undefined, postedAt: at(26, 8) }),
+    entry('skip', { status: 'skipped', plannedFor: at(26, 10) }),
+    entry('tomorrow', { plannedFor: at(27, 9) }),
+    entry('b', { brandId: 'b' }),
+  ];
+  const v = view([], { entries, scope: 'a' });
+  assert.deepEqual(v.entriesToday.map((e) => e.id), ['early', 'late']);
+  assert.equal(v.week[5].count, 2);
+  assert.equal(v.week[6].count, 1);
+});
+
+test('posting by hand counts planned entries too and points at the earliest one', () => {
+  const todays = pack('s', { status: 'scheduled', scheduledFor: at(26, 11, 30) });
+  const e = entry('e', { plannedFor: at(26, 10) });
+  assert.deepEqual(view([todays], { entries: [e] }).nextStep, { kind: 'postToday', count: 2, entryId: 'e', at: at(26, 10) });
+  assert.deepEqual(view([], { entries: [entry('only', { plannedFor: at(26, 16) })] }).nextStep, { kind: 'postToday', count: 1, entryId: 'only', at: at(26, 16) });
 });

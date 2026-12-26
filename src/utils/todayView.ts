@@ -1,7 +1,8 @@
-import type { BrandProfile, ContentPack } from '../types/content';
+import type { BrandProfile, ContentPack, PlanEntry } from '../types/content';
 import { packsInScope, type BrandScope } from './brandScope';
 import { evaluatePackGuardrails } from './contentGuardrails';
 import { countGuardrailWarnings } from './packOverview';
+import { entryTime } from './planEntries';
 import { packPublishTime } from './posting';
 import { assessContentRisks } from './publishRisk';
 
@@ -16,7 +17,7 @@ export interface ReviewItem {
 export type NextStep =
   | { kind: 'addGeminiKey' }
   | { kind: 'createBrand' }
-  | { kind: 'postToday'; count: number; packId: string; at: string }
+  | { kind: 'postToday'; count: number; at: string; packId?: string; entryId?: string }
   | { kind: 'reviewDrafts'; count: number; packId: string; title: string }
   | { kind: 'scheduleApproved'; count: number; packId: string; title: string }
   | { kind: 'newIdea' };
@@ -33,6 +34,7 @@ export interface TodayView {
   nextStep: NextStep;
   review: ReviewItem[];
   plannedToday: ContentPack[];
+  entriesToday: PlanEntry[];
   week: WeekDay[];
   draftCount: number;
 }
@@ -42,6 +44,7 @@ export interface TodayInput {
   brands: BrandProfile[];
   scope: BrandScope;
   now: Date;
+  entries?: PlanEntry[];
   // undefined: the health check did not answer, so the rules that need it are skipped.
   geminiConfigured?: boolean;
   zernioConfigured?: boolean;
@@ -71,7 +74,7 @@ function reviewItem(pack: ContentPack, brand: BrandProfile | undefined, allPacks
   return { pack, checks, issueCount };
 }
 
-export function buildTodayView({ packs, brands, scope, now, geminiConfigured, zernioConfigured }: TodayInput): TodayView {
+export function buildTodayView({ packs, brands, scope, now, entries = [], geminiConfigured, zernioConfigured }: TodayInput): TodayView {
   const brandById = new Map(brands.map((b) => [b.id, b]));
   const scoped = packsInScope(packs, scope);
   const todayKey = dayKey(now);
@@ -90,14 +93,27 @@ export function buildTodayView({ packs, brands, scope, now, geminiConfigured, ze
     .filter((p) => publishDay.get(p.id) === todayKey)
     .sort((a, b) => ms(packPublishTime(a)) - ms(packPublishTime(b)));
 
+  const scopedEntries = entries.filter((e) => scope === 'all' || e.brandId === scope);
+  const entryDay = (e: PlanEntry) => {
+    const at = entryTime(e);
+    return at && !Number.isNaN(ms(at)) ? dayKey(new Date(at)) : undefined;
+  };
+  const entriesToday = scopedEntries
+    .filter((e) => entryDay(e) === todayKey)
+    .sort((a, b) => ms(entryTime(a)) - ms(entryTime(b)));
+
   const approved = scoped.filter((p) => p.status === 'approved').sort(byUpdatedAsc);
-  const toPostByHand = plannedToday.filter((p) => p.status === 'scheduled');
+  // Packs and plan entries still to post today by hand, earliest first.
+  const toPostByHand = [
+    ...plannedToday.filter((p) => p.status === 'scheduled').map((p) => ({ at: p.scheduledFor!, packId: p.id })),
+    ...entriesToday.filter((e) => e.status === 'planned').map((e) => ({ at: e.plannedFor!, entryId: e.id })),
+  ].sort((a, b) => ms(a.at) - ms(b.at));
 
   let nextStep: NextStep = { kind: 'newIdea' };
   if (geminiConfigured === false) nextStep = { kind: 'addGeminiKey' };
   else if (brands.length === 0) nextStep = { kind: 'createBrand' };
   else if (zernioConfigured === false && toPostByHand.length > 0)
-    nextStep = { kind: 'postToday', count: toPostByHand.length, packId: toPostByHand[0].id, at: toPostByHand[0].scheduledFor! };
+    nextStep = { kind: 'postToday', count: toPostByHand.length, ...toPostByHand[0] };
   else if (review.length > 0)
     nextStep = { kind: 'reviewDrafts', count: review.length, packId: review[0].pack.id, title: review[0].pack.title };
   else if (approved.length > 0)
@@ -108,11 +124,12 @@ export function buildTodayView({ packs, brands, scope, now, geminiConfigured, ze
     const date = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
     const key = dayKey(date);
     const dayPacks = scoped.filter((p) => publishDay.get(p.id) === key);
+    const dayEntries = scopedEntries.filter((e) => entryDay(e) === key);
     return {
       key,
       date,
-      count: dayPacks.length,
-      brandIds: [...new Set(dayPacks.map((p) => p.brandId))].slice(0, 3),
+      count: dayPacks.length + dayEntries.length,
+      brandIds: [...new Set([...dayPacks, ...dayEntries].map((p) => p.brandId))].slice(0, 3),
       isToday: key === todayKey,
     };
   });
@@ -121,6 +138,7 @@ export function buildTodayView({ packs, brands, scope, now, geminiConfigured, ze
     nextStep,
     review,
     plannedToday,
+    entriesToday,
     week,
     draftCount: review.length,
   };
