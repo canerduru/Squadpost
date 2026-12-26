@@ -5,6 +5,7 @@ import {
   YouTubeQuotaError,
   fetchRecentShorts,
   fetchShortCandidates,
+  fetchChannelTitles,
   fetchVideosByIds,
   parseIsoDuration,
   resolveChannel,
@@ -246,4 +247,12 @@ test('withUploads adds each channel\'s earlier Shorts views to its candidates', 
   const [hit] = await fetchShortCandidates('k', 'q', { days: 7, fetchImpl, now, withUploads: true });
   assert.equal(urls[2].searchParams.get('part'), 'statistics,contentDetails');
   assert.deepEqual(hit.recentViews, [300]);
+});
+
+test('fetchChannelTitles reads snippets for up to 50 channels a call', async () => {
+  const { urls, fetchImpl } = fakeFetch([() => json({ items: [{ id: 'UC1', snippet: { title: 'One' } }] })]);
+  const titles = await fetchChannelTitles('k', ['UC1', 'UC2'], { fetchImpl });
+  assert.equal(urls[0].searchParams.get('part'), 'snippet');
+  assert.equal(urls[0].searchParams.get('id'), 'UC1,UC2');
+  assert.deepEqual([...titles], [['UC1', 'One']]);
 });

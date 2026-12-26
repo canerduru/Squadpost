@@ -139,6 +139,19 @@ export async function resolveChannel(
   };
 }
 
+export async function fetchChannelTitles(
+  apiKey: string,
+  ids: string[],
+  opts: { fetchImpl?: typeof fetch } = {},
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  for (let i = 0; i < ids.length; i += 50) {
+    const body = await getJson<ChannelsResponse>(opts.fetchImpl ?? fetch, 'channels', { part: 'snippet', id: ids.slice(i, i + 50).join(','), key: apiKey });
+    for (const c of body.items ?? []) if (c.snippet?.title) out.set(c.id, c.snippet.title);
+  }
+  return out;
+}
+
 export interface VideoFacts {
   videoId: string;
   title: string;
