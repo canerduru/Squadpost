@@ -8,6 +8,7 @@ import {
   regenerateWorldSamples,
 } from '../services/geminiService';
 import type { BrandProfile, VisualFamily, VisualWorld, WorldPeopleRule } from '../types/content';
+import { estimateImageBatchUsd } from '../utils/studioHelpers';
 import { PaidTag } from './CostTag';
 
 interface VisualWorldPanelProps {
@@ -232,7 +233,7 @@ export default function VisualWorldPanel({ brand, onCommit }: VisualWorldPanelPr
                       ? t.brands.worldCompleting
                       : fmt(t.brands.worldCompletePlates, { count: missingPlates })}
                   </span>
-                  <PaidTag />
+                  <PaidTag usd={estimateImageBatchUsd(missingPlates)} />
                 </button>
               )}
             </div>

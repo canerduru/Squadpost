@@ -35,6 +35,7 @@ import {
   removeReelsScene,
   reorderReelsScenes,
   resolveReelsShowLogo,
+  GEMINI_IMAGE_USD_ESTIMATE,
 } from '../utils/studioHelpers';
 import { PaidTag } from './CostTag';
 
@@ -771,7 +772,7 @@ export function ReelsStoryboard({ pack, reels, brand, onChange }: ReelsStoryboar
                               ? t.reels.genSceneAiWorking
                               : t.reels.genSceneAiImage}
                           </span>
-                          <PaidTag />
+                          <PaidTag usd={GEMINI_IMAGE_USD_ESTIMATE} />
                         </button>
                         )}
 

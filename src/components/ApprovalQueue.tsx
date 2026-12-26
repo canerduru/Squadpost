@@ -60,6 +60,7 @@ import {
   hasBrandLogo,
   isoToDatetimeLocal,
   resolveXCardShowLogo,
+  GEMINI_IMAGE_USD_ESTIMATE,
 } from '../utils/studioHelpers';
 import { applyXCardResult, countGuardrailWarnings, mergeRenderedXPost, qualityAverage } from '../utils/packOverview';
 import { actionBarModel, packActions, type PackAction } from '../utils/packActions';
@@ -1815,7 +1816,7 @@ export function ApprovalQueue({
                               ? t.carousel.xGenAiWorking
                               : t.carousel.xGenAiImage}
                           </span>
-                          <PaidTag />
+                          <PaidTag usd={GEMINI_IMAGE_USD_ESTIMATE} />
                         </button>
 
                         <button

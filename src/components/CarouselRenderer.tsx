@@ -389,7 +389,7 @@ export function CarouselRenderer({ pack, carousel, brand, onChange }: CarouselRe
                   <Sparkles className="h-3.5 w-3.5" />
                 )}
                 <span>{t.carousel.genAllVisuals}</span>
-                <PaidTag />
+                <PaidTag usd={estimateImageBatchUsd(pendingScenes.length)} />
               </button>
             ))}
 
