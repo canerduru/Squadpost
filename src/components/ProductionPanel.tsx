@@ -52,7 +52,27 @@ function BlurField({
       if (e.target.value !== value) onCommit(e.target.value);
     },
   };
-  return multiline ? <textarea key={value} rows={2} {...props} /> : <input key={value} type="text" {...props} />;
+  return multiline ? (
+    <textarea key={value} rows={2} ref={growToFit} onInput={(e) => growToFit(e.currentTarget)} {...props} />
+  ) : (
+    <input key={value} type="text" {...props} />
+  );
+}
+
+// ponytail: height follows the text on mount and typing, not on window resize; the field stays drag-resizable.
+function growToFit(el: HTMLTextAreaElement | null) {
+  if (!el || el.scrollHeight === 0) return;
+  el.style.height = 'auto';
+  el.style.height = `${el.scrollHeight + 2}px`;
+}
+
+function Labeled({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="space-y-1">
+      <div className="text-xs text-[#666666]">{label}</div>
+      {children}
+    </div>
+  );
 }
 
 function CopyButton({ text, warn }: { text: string; warn: boolean }) {
@@ -276,34 +296,28 @@ export function ProductionPanel({ pack, brand, onUpdatePack, onPatchPack, onFlus
           </div>
         )}
 
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[1040px] border-separate border-spacing-y-1.5 text-left text-xs">
-            <thead className="text-xs text-[#666666]">
-              <tr>
-                <th scope="col" className="w-16 pr-2 font-medium">{t.production.colTime}</th>
-                <th scope="col" className="min-w-[150px] pr-2 font-medium">{t.production.colCamera}</th>
-                <th scope="col" className="min-w-[200px] pr-2 font-medium">{t.production.colAction}</th>
-                <th scope="col" className="w-28 pr-2 font-medium">{t.production.colCharacters}</th>
-                <th scope="col" className="min-w-[240px] pr-2 font-medium">{t.production.colDialogue}</th>
-                <th scope="col" className="min-w-[160px] font-medium">{t.production.colText}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {plan.shots.map((shot) => (
-                <tr key={shot.n} className="align-top">
-                  <td className="pr-2 pt-1.5 font-mono text-xs text-[#666666]">
-                    {shot.startSec}–{shot.endSec}
-                  </td>
-                  <td className="pr-2">
-                    <BlurField value={shot.camera} label={`${t.production.colCamera} ${shot.n}`} onCommit={(camera) => editShot(shot.n, { camera })} multiline />
-                  </td>
-                  <td className="pr-2">
-                    <BlurField value={shot.action} label={`${t.production.colAction} ${shot.n}`} onCommit={(action) => editShot(shot.n, { action })} multiline />
-                  </td>
-                  <td className="pr-2 pt-1.5 font-mono text-xs text-[#111111]">
-                    {shot.characterSlots.map(nameOf).join(', ')}
-                  </td>
-                  <td className="space-y-1 pr-2">
+        {!hasDialogue && <p className="text-xs text-[#666666]">{t.production.silentNote}</p>}
+
+        <ol className="@container space-y-2">
+          {plan.shots.map((shot) => (
+            <li key={shot.n} className="space-y-2 rounded-lg border border-[#EAEAEA] bg-[#FAFAFA] p-3">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                <span className="font-mono text-[#666666]">
+                  {fmt(t.production.durationValue, { sec: `${shot.startSec}–${shot.endSec}` })}
+                </span>
+                <span className="font-mono text-[#111111]">{shot.characterSlots.map(nameOf).join(', ')}</span>
+              </div>
+              <div className="grid gap-2 @2xl:grid-cols-2">
+                <Labeled label={t.production.colCamera}>
+                  <BlurField value={shot.camera} label={`${t.production.colCamera} ${shot.n}`} onCommit={(camera) => editShot(shot.n, { camera })} multiline />
+                </Labeled>
+                <Labeled label={t.production.colAction}>
+                  <BlurField value={shot.action} label={`${t.production.colAction} ${shot.n}`} onCommit={(action) => editShot(shot.n, { action })} multiline />
+                </Labeled>
+              </div>
+              {shot.dialogue.length > 0 && (
+                <Labeled label={t.production.colDialogue}>
+                  <div className="space-y-1">
                     {shot.dialogue.map((d, i) => (
                       <div key={i} className="flex items-center gap-1.5">
                         <span className="shrink-0 font-mono text-xs text-[#666666]">{nameOf(d.slot)}:</span>
@@ -318,19 +332,19 @@ export function ProductionPanel({ pack, brand, onUpdatePack, onPatchPack, onFlus
                         />
                       </div>
                     ))}
-                  </td>
-                  <td>
-                    <BlurField
-                      value={shot.onScreenText}
-                      label={`${t.production.colText} ${shot.n}`}
-                      onCommit={(onScreenText) => editShot(shot.n, { onScreenText })}
-                    />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                  </div>
+                </Labeled>
+              )}
+              <Labeled label={t.production.colText}>
+                <BlurField
+                  value={shot.onScreenText}
+                  label={`${t.production.colText} ${shot.n}`}
+                  onCommit={(onScreenText) => editShot(shot.n, { onScreenText })}
+                />
+              </Labeled>
+            </li>
+          ))}
+        </ol>
 
         <div className="space-y-1.5">
           <SectionTitle>{t.production.castMapTitle}</SectionTitle>
