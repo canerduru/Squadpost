@@ -28,7 +28,7 @@ export function AudienceSection({ draft, setDraft, commitDraft }: AudienceSectio
     for (const [k, v] of Object.entries(patch)) if (!v) delete next[k];
     return { ...draft, customMetadata: next };
   };
-  const [url, setUrl] = useState('');
+  const [url, setUrl] = useState(meta.website ?? '');
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

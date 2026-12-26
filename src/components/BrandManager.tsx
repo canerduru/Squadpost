@@ -1096,7 +1096,7 @@ export function BrandManager({
               />
             </section>
 
-            <AudienceSection draft={draft} setDraft={setDraft} commitDraft={commitDraft} />
+            <AudienceSection key={draft.id} draft={draft} setDraft={setDraft} commitDraft={commitDraft} />
 
             {/* voice.md Editor */}
             <section className="p-6 space-y-3">
